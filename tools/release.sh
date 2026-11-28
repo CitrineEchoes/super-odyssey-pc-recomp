@@ -181,6 +181,12 @@ say "6/7  publishing v$VERSION"
 git push -q origin "$SHA:refs/heads/main"
 gh release create "v$VERSION" "$ZIP" "$APP" --repo "$REPO" --target "$SHA" \
     --title "$VERSION" --notes-file "$NOTES"
+# The macOS DMG (Apple Silicon, ad-hoc signed - no Apple developer account, so not notarized) from the same commit:
+# .github/workflows/macos-build.yml on GitHub's Mac builds it and adds it to this release (~1-2 h, in the background).
+# Not tested before publishing: there's no Mac here, and the Mac build stays experimental.
+gh workflow run macos-build.yml --repo "$REPO" --ref main -f version="$VERSION" &&
+    echo "macOS DMG: building on GitHub, added to the release when done (Actions > macos-build)" ||
+    echo "macOS DMG: the workflow didn't start - run it by hand: gh workflow run macos-build.yml --ref main -f version=$VERSION"
 
 [ -n "${GATE_141:-}" ] && python tools/regression.py accept --out "$WORK/regression"  # (the next release's baseline)
 
