@@ -2693,6 +2693,7 @@ static void prep_seed(void) {
         LOG("[prep] no pipeline seed in this build\n");
 }
 
+void vk_prepare_take_cache(void);  // (below)
 void vk_prepare_before_start(void) {
     char key[64];
     if (!prepare_due(true, key)) return;
@@ -2721,6 +2722,17 @@ void vk_prepare_before_start(void) {
     if (r) SDL_DestroyRenderer(r);
     if (w) SDL_DestroyWindow(w);
     LOG("[prep] before the start: %.1f s\n", (plat_now_ns() - t0) / 1e9);
+    // (a device made before it - the setup page's, when the game code was built first in this process: its pipeline
+    // cache and recorded-pipeline list were read before the preparation wrote them, so the game played without the
+    // prepared pipelines and its exit saved its small cache and list over them - 2026-11-27: 304 MB replaced by 5 MB,
+    // the list by 1 pipeline, and the first play stuttered on ~1,150 driver compiles. As the start page does
+    // (runtime/ui/setup.mm restart_after_prep): the game starts again in a new process, which reads them all.)
+    if ((code == 0 || code == -1) && g_vk.dev) {
+        LOG("[prep] shaders prepared after the device was made: the game starts again in a new process\n");
+        plat_exec(NULL);
+        LOG("[prep] the new process didn't start: the prepared pipeline cache taken in here\n");
+        vk_prepare_take_cache();
+    }
 }
 
 // The setup's last step (runtime/ui/setup.mm): the same full preparation as vk_prepare_before_start - every shader of

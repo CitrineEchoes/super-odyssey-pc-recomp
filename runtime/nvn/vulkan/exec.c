@@ -9012,11 +9012,12 @@ static void draw_(CmdRec *r, bool indexed) {
             c0->height == c1->height && g_draw_fullscreen)
             vkey.glow_comp = fkey.glow_comp = 1;
     }
+    bool want_soft = false;  // (picked below, once the program's own shadow textures are known)
     {   // Shadow edges Soft (settings shadow_soft; ODYSSEY_SOFT_SHADOW=0/1 overrides, tests): the variant whose shadow-map
         // compares are averaged over a small disc (translate.c softShadow)
         static int env = -2;
         if (env == -2) env = getenv("ODYSSEY_SOFT_SHADOW") ? atoi(getenv("ODYSSEY_SOFT_SHADOW")) : -1;
-        if (env >= 0 ? env != 0 : g_settings.shadow_soft != 0) vkey.soft_shadow = fkey.soft_shadow = 1;
+        want_soft = env >= 0 ? env != 0 : g_settings.shadow_soft != 0;
     }
     {   // (#102) a draw into the glow chain drawn larger than the game's (textures.c tex_scalable: its quarter-size
         // R11G11B10F targets at the picture's scale): the variant whose reads cover one game texel each (glowTap)
@@ -9053,6 +9054,31 @@ static void draw_(CmdRec *r, bool indexed) {
         }
     }
     Prog *pr = get_program(st.program, &vkey, &fkey);
+    // Shadow edges Soft: only a fragment program with a shadow-map compare changes (translate.c: c->soft_shadow is used
+    // there alone). Set on every draw's keys, vertex and fragment, it made a variant of every program the game draws -
+    // none of them in the shader preparation, which makes the default ones: a new player with Soft on translated
+    // ~450 programs and built their pipelines while playing (2026-11-27, the owner's new-game recording: hitches turning
+    // the camera at the start; the defaults: 2). The program as prepared first; its soft variant only when its
+    // fragment shader has a shadow texture (known once translated - until then, a draw or two with hard edges).
+    if (want_soft && pr && pr->fi) {
+        bool shadow = false;
+        for (int i = 0; i < pr->fi->ntex && !shadow; i++) shadow = pr->fi->tex[i].shadow;
+        if (shadow) {
+            fkey.soft_shadow = 1;
+            Prog *ps = get_program(st.program, &vkey, &fkey);
+            if (ps) pr = ps;
+            else fkey.soft_shadow = 0;
+            static Prog *logged[8];  // (the first programs that get it, once each: the log shows the variant in use)
+            static int n;
+            bool seen = false;
+            for (int i = 0; i < n; i++) seen |= logged[i] == ps;
+            if (ps && !seen && n < 8) {
+                logged[n++] = ps;
+                LOG("[shadow] soft shadow edges for fs %llx (frame %llu)\n", (unsigned long long)ps->code[1],
+                    (unsigned long long)renderer_present_count());
+            }
+        }
+    }
     int program_step = pr ? atomic_load(&pr->step) : PSTEP_DONE;
     // Pipeline replay only needs the program's published metadata. A ready pipeline can draw while the
     // new program instance is still restoring its own libraries.
