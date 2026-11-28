@@ -509,6 +509,15 @@ First-person view faces Mario's way ||| Visão em primeira pessoa na direção d
 The first-person view (press the right stick) starts looking the way Mario faces. Off: the way the camera was looking, as on the Switch. ||| A visão em primeira pessoa (aperte o analógico direito) começa olhando para onde o Mario está virado. Desligado: para onde a câmera olhava, como no Switch.
 Shake ||| Chacoalhar
 Spin throw ||| Arremesso giratório
+Walk modifier ||| Modificador de caminhada
+Walk modifier mode ||| Modo do modificador de caminhada
+Hold to walk ||| Segurar para andar
+Hold to run ||| Segurar para correr
+Hold to walk (the default). ||| Segurar para andar (o padrão).
+Hold to walk: Mario walks at the Walk speed only while the Walk modifier is held. Hold to run: the other way round - he always walks at that speed, and the Walk modifier lets him run at full speed. Hold to run needs a key or button set in the Controls table, row Walk modifier. ||| Segurar para andar: o Mario anda na Velocidade de caminhada só enquanto o modificador de caminhada está pressionado. Segurar para correr: o contrário - ele sempre anda nessa velocidade, e o modificador o deixa correr na velocidade máxima. Segurar para correr precisa de uma tecla ou botão definido na tabela de Controles, linha Modificador de caminhada.
+Walk speed ||| Velocidade de caminhada
+30% (the default): a slow walk. Higher for a brisker one. ||| 30% (o padrão): uma caminhada lenta. Mais alto para uma mais rápida.
+How fast Mario goes when he is limited to walking, as a share of a full push of the left stick. A key is all or nothing, so this lets a keyboard walk in small steps; on a controller it limits the stick. Set the key (Left Shift by default) or button in the Controls table, row Walk modifier. ||| Com que velocidade o Mario anda quando está limitado a andar, como proporção de um empurrão total do analógico esquerdo. Uma tecla é tudo ou nada, então isso permite ao teclado andar em passos pequenos; no controle, limita o analógico. Defina a tecla (Shift esquerdo por padrão) ou o botão na tabela de Controles, linha Modificador de caminhada.
 Screenshot ||| Captura de tela
 Action ||| Ação
 Press a button or key (Delete clears)... ||| Aperte um botão ou tecla (Delete limpa)...

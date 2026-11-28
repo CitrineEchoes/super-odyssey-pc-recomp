@@ -516,6 +516,15 @@ First-person view faces Mario's way ||| 1인칭 시점이 마리오가 보는 �
 The first-person view (press the right stick) starts looking the way Mario faces. Off: the way the camera was looking, as on the Switch. ||| 1인칭 시점(오른쪽 스틱 누르기)이 마리오가 향한 방향을 보며 시작합니다. 끄기: 카메라가 보던 방향, Switch와 같음.
 Shake ||| 흔들기
 Spin throw ||| 회전 던지기
+Walk modifier ||| 걷기 보조키
+Walk modifier mode ||| 걷기 보조키 방식
+Hold to walk ||| 누르면 걷기
+Hold to run ||| 누르면 달리기
+Hold to walk (the default). ||| 누르면 걷기(기본값).
+Hold to walk: Mario walks at the Walk speed only while the Walk modifier is held. Hold to run: the other way round - he always walks at that speed, and the Walk modifier lets him run at full speed. Hold to run needs a key or button set in the Controls table, row Walk modifier. ||| 누르면 걷기: 걷기 보조키를 누르고 있는 동안에만 마리오가 걷기 속도로 움직입니다. 누르면 달리기: 반대로 항상 그 속도로 걷고, 걷기 보조키를 누르면 전속력으로 달립니다. 누르면 달리기를 쓰려면 조작 표의 '걷기 보조키' 줄에 키나 버튼을 지정해야 합니다.
+Walk speed ||| 걷기 속도
+30% (the default): a slow walk. Higher for a brisker one. ||| 30%(기본값): 천천히 걷기. 더 빠르게 걷고 싶으면 더 높게.
+How fast Mario goes when he is limited to walking, as a share of a full push of the left stick. A key is all or nothing, so this lets a keyboard walk in small steps; on a controller it limits the stick. Set the key (Left Shift by default) or button in the Controls table, row Walk modifier. ||| 걷기만 하도록 제한됐을 때 마리오가 가는 속도로, 왼쪽 스틱을 끝까지 민 것에 대한 비율입니다. 키는 켜짐/꺼짐뿐이라 키보드로 조금씩 걸을 수 있게 해 주며, 컨트롤러에서는 스틱을 제한합니다. 키(기본값은 왼쪽 Shift)나 버튼은 조작 표의 '걷기 보조키' 줄에서 설정하세요.
 Screenshot ||| 스크린샷
 Action ||| 동작
 Press a button or key (Delete clears)... ||| 버튼이나 키를 누르세요 (Delete: 지우기)...

@@ -125,6 +125,9 @@ typedef struct {
     // also presses the game button it is bound to.
     int spin_pad, spin_key;  // the spin throw: the left stick turned a full circle and the throw pressed (hle/input.c)
     int shot_pad, shot_key;  // a screenshot of the window, saved as a PNG in the screenshots folder (platform)
+    int walk_pad, walk_key;  // the walk modifier (#196): held, the left stick is held to walk_speed % of a full tilt (hle/input.c)
+    int walk_mode;           // 0 hold the modifier to walk; 1 hold it to run (the stick is limited unless it is held)
+    int walk_speed;          // percent of a full tilt (15-90; at 10 a straight walk didn't register in the game) the left stick may reach while the walk modifier is held
     int amiibo;              // the virtual amiibo figure (runtime/hle/nfp.c k_figures; 0: none - no NFC reader)
     bool motion_blur;        // the game's blur while the camera turns (on: as the Switch; off: exec.c draw_, the HDR composite)
     int fov;                 // field of view, percent of the game's (100-150; wider in tan space: hle/odyssey_draw.c)

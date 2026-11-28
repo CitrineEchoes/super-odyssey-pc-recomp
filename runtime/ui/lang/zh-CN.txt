@@ -509,6 +509,15 @@ First-person view faces Mario's way ||| 第一人称视角朝向 Mario 的面向
 The first-person view (press the right stick) starts looking the way Mario faces. Off: the way the camera was looking, as on the Switch. ||| 第一人称视角（按下右摇杆）启动时朝向 Mario 的面向。关：朝向镜头原来的方向，与 Switch 相同。
 Shake ||| 摇晃
 Spin throw ||| 旋转投掷
+Walk modifier ||| 步行修饰键
+Walk modifier mode ||| 步行修饰键模式
+Hold to walk ||| 按住步行
+Hold to run ||| 按住奔跑
+Hold to walk (the default). ||| 按住步行（默认）。
+Hold to walk: Mario walks at the Walk speed only while the Walk modifier is held. Hold to run: the other way round - he always walks at that speed, and the Walk modifier lets him run at full speed. Hold to run needs a key or button set in the Controls table, row Walk modifier. ||| 按住步行：只有按住步行修饰键时，Mario 才以步行速度移动。按住奔跑：相反——他始终以该速度步行，按住步行修饰键则以全速奔跑。按住奔跑需要在“操控”表的“步行修饰键”一行中设置按键或按钮。
+Walk speed ||| 步行速度
+30% (the default): a slow walk. Higher for a brisker one. ||| 30%（默认）：缓慢步行。想走快一些就调高。
+How fast Mario goes when he is limited to walking, as a share of a full push of the left stick. A key is all or nothing, so this lets a keyboard walk in small steps; on a controller it limits the stick. Set the key (Left Shift by default) or button in the Controls table, row Walk modifier. ||| Mario 被限制为步行时的移动速度，以左摇杆推到底的比例表示。按键只有开和关两种状态，所以键盘借此可以迈小步；在手柄上则用来限制摇杆。按键（默认左 Shift）或按钮请在“操控”表的“步行修饰键”一行中设置。
 Screenshot ||| 截图
 Action ||| 动作
 Press a button or key (Delete clears)... ||| 请按下一个按键或键位（Delete 清除）……

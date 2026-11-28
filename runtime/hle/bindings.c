@@ -131,14 +131,15 @@ static void result(int kind, int dev, int slot, int other) {
 // ------------------------------------------------------------------ extra actions (shake, spin throw, screenshot)
 int *bind_action_pad(int act) {
     return act == BIND_ACT_SHAKE ? &g_settings.motion_shake_pad : act == BIND_ACT_SPIN ? &g_settings.spin_pad
-         : act == BIND_ACT_SHOT ? &g_settings.shot_pad : NULL;
+         : act == BIND_ACT_SHOT ? &g_settings.shot_pad : act == BIND_ACT_WALK ? &g_settings.walk_pad : NULL;
 }
 int *bind_action_key(int act) {
     return act == BIND_ACT_SHAKE ? &g_settings.motion_shake_key : act == BIND_ACT_SPIN ? &g_settings.spin_key
-         : act == BIND_ACT_SHOT ? &g_settings.shot_key : NULL;
+         : act == BIND_ACT_SHOT ? &g_settings.shot_key : act == BIND_ACT_WALK ? &g_settings.walk_key : NULL;
 }
 const char *bind_action_name(int act) {
-    return act == BIND_ACT_SHAKE ? "Shake" : act == BIND_ACT_SPIN ? "Spin throw" : act == BIND_ACT_SHOT ? "Screenshot" : "?";
+    return act == BIND_ACT_SHAKE ? "Shake" : act == BIND_ACT_SPIN ? "Spin throw" : act == BIND_ACT_SHOT ? "Screenshot"
+         : act == BIND_ACT_WALK ? "Walk modifier" : "?";
 }
 bool bind_action_owns_pad(int host) {
     for (int a = 0; a < BIND_ACT_COUNT; a++) if (host >= 0 && *bind_action_pad(a) == host) return true;
