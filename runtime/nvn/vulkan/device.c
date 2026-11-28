@@ -236,6 +236,20 @@ static void pick_device(void) {
              g_vk.props.vendorID, g_vk.props.deviceID, VK_API_VERSION_MAJOR(g_vk.props.apiVersion),
              VK_API_VERSION_MINOR(g_vk.props.apiVersion), VK_API_VERSION_PATCH(g_vk.props.apiVersion));
     diagnostics_gpu(info);
+#ifndef _WIN32
+    // RADV on Rembrandt (Radeon 660M / 680M, Mesa 26.0.5; #139): the GPU reset at the opening's first 3D frame ("the
+    // context is innocent") with pipeline libraries on and textures' ASTC decoded on the GPU; with both off it plays
+    // (0.9.0 to 1.0.5). Both off there by default (as ODYSSEY_NO_GPL=1 ODYSSEY_ASTC_CPU=1; set in the environment, so the
+    // shader preparation's own processes get them too). ODYSSEY_GPU_QUIRKS=0: not applied (tests).
+    {
+        const char *q = getenv("ODYSSEY_GPU_QUIRKS");
+        if (driver.driverID == VK_DRIVER_ID_MESA_RADV && strstr(g_vk.props.deviceName, "REMBRANDT") && !(q && !atoi(q))) {
+            setenv("ODYSSEY_NO_GPL", "1", 0);
+            setenv("ODYSSEY_ASTC_CPU", "1", 0);
+            LOG("[vk] RADV on Rembrandt: pipeline libraries off, ASTC decoded on the CPU (GPU resets otherwise, #139)\n");
+        }
+    }
+#endif
     uint32_t nq = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(g_vk.phys, &nq, NULL);
     VkQueueFamilyProperties *qp = calloc(nq, sizeof *qp);
