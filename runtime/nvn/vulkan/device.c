@@ -2618,8 +2618,34 @@ static void prep_mark_write(const char *key) {
     FILE *f = fopen(PREPARED_MARK, "w");
     if (f) { fprintf(f, "%s\n%s\n", key, id); fclose(f); }
 }
+// The settings' shader variants (exec.c variants_load: the release's list and the ones this install's play recorded):
+// which list the last preparation made (VARIANTS_MARK). A prepared install whose list has changed since - an update
+// with a longer list, or a setting the player turned on that asked for a version not made yet - gets a short pass of
+// those only at its next start (ODYSSEY_PREP_VARIANTS_ONLY for the pass's process), not the full one.
+#define VARIANTS_MARK "cache/variants-prepared"
+extern uint64_t vk_variants_hash(void);
+static bool g_prep_variants_only;
+bool vk_prepare_variants_only(void) { return g_prep_variants_only; }
+static uint64_t variants_mark_read(void) {
+    unsigned long long h = 0;
+    FILE *f = fopen(VARIANTS_MARK, "r");
+    if (f) { if (fscanf(f, "%llx", &h) != 1) h = 0; fclose(f); }
+    return h;
+}
+static void variants_mark_write(void) {
+    FILE *f = fopen(VARIANTS_MARK, "w");
+    if (f) { fprintf(f, "%016llx\n", (unsigned long long)vk_variants_hash()); fclose(f); }
+}
+static void prep_variants_env(bool on) {
+#ifdef _WIN32
+    _putenv_s("ODYSSEY_PREP_VARIANTS_ONLY", on ? "1" : "");
+#else
+    if (on) setenv("ODYSSEY_PREP_VARIANTS_ONLY", "1", 1); else unsetenv("ODYSSEY_PREP_VARIANTS_ONLY");
+#endif
+}
 static bool prepare_due(bool log, char key[64]) {
     key[0] = 0;
+    g_prep_variants_only = false;  // (set below when only the variants are due)
     damaged_pack_aside();
     // (each way of not preparing says so when asked to log: a Recomp Launcher player's 0.5.1 log, 2026-11-20, had it
     // due at the start page and never run, with no line saying why - ~1,000 shader builds while playing)
@@ -2656,6 +2682,12 @@ static bool prepare_due(bool log, char key[64]) {
             same = !strcmp(have_id, old);
         }
         if (same) {
+            uint64_t vh = vk_variants_hash();
+            g_prep_variants_only = vh && vh != variants_mark_read() && !getenv("ODYSSEY_PREP_NO_VARIANTS");
+            if (g_prep_variants_only) {
+                if (log) LOG("[prep] shader cache found; the settings' shader variants changed: a short pass of those\n");
+                return true;
+            }
             if (log) LOG("[prep] shader cache found; using quick startup\n");
             return false;
         }
@@ -2705,9 +2737,13 @@ void vk_prepare_before_start(void) {
     SDL_Renderer *r = w ? SDL_CreateRenderer(w, "software") : NULL;
     if (w) rt_window_icon(w);
     int code = 0;
+    bool vonly = g_prep_variants_only;  // (the settings' shader variants only: one short pass, see VARIANTS_MARK)
+    prep_variants_env(vonly);
     for (int round = 0; round < 1000 && (code = prep_run(r, t0, "all", "cache/prepare.log")) == 2; round++)
         remove("cache/prepare.progress");
-    if (code == 0 || code == 3) {
+    prep_variants_env(false);
+    if (vonly && code == 3) code = 0;
+    if ((code == 0 || code == 3) && !vonly) {
         for (int round = 0; round < 1000; round++) {
             remove("cache/prepare.progress");
             code = prep_run(r, t0, "recorded", "cache/prepare-pipelines.log");
@@ -2717,6 +2753,7 @@ void vk_prepare_before_start(void) {
     if ((code == 0 || code == -1) && key[0]) {  // (done, or skipped by closing its window: not asked again)
         prep_mark_write(key);
     }
+    if (code == 0 || code == -1) variants_mark_write();
     if (code == 0 || code == -1) remove(PREPARE_REQUEST);  // (done, or skipped by closing its window)
     { extern void prep_window_close(void); prep_window_close(); }
     if (r) SDL_DestroyRenderer(r);
@@ -2760,6 +2797,7 @@ int vk_prepare_install(void (*progress)(int phase, int done, int total), volatil
     pcache_preparing = true;
     int code = vk_prepare_install_passes(exe, progress, cancel);
     pcache_preparing = false;
+    if (code == 0) variants_mark_write();
     if (code == 0 && key[0]) {
         prep_mark_write(key);
         remove(PREPARE_REQUEST);
@@ -2770,14 +2808,16 @@ static int vk_prepare_install_passes(const char *exe, void (*progress)(int phase
     static const char *const passes[] = {"all", "recorded"};
     static const char *const logs[] = {"cache/prepare.log", "cache/prepare-pipelines.log"};
     int code = 0;
-    for (int pass = 0; pass < 2 && code == 0; pass++) {
+    bool vonly = g_prep_variants_only;  // (the settings' shader variants only: the first pass, see VARIANTS_MARK)
+    prep_variants_env(vonly);
+    for (int pass = 0; pass < (vonly ? 1 : 2) && code == 0; pass++) {
         for (int round = 0; round < 1000; round++) {
             remove("cache/prepare.progress");
             const char *argv[] = {exe, "--prepare-shaders", passes[pass], "--data-root", rt_data_root(), NULL};
             PlatProc pr = plat_spawn(argv, logs[pass], true);
-            if (!pr) { LOG("[prep] the preparation's process didn't start\n"); return -2; }
+            if (!pr) { LOG("[prep] the preparation's process didn't start\n"); prep_variants_env(false); return -2; }
             while ((code = plat_proc_wait(pr, false)) < 0) {
-                if (cancel && *cancel) { plat_proc_kill(pr); LOG("[prep] install pass cancelled\n"); return -1; }
+                if (cancel && *cancel) { plat_proc_kill(pr); LOG("[prep] install pass cancelled\n"); prep_variants_env(false); return -1; }
                 FILE *f = fopen("cache/prepare.progress", "r");
                 int d = 0, n = 0, ph = pass ? 2 : 1;
                 if (f) {
@@ -2791,6 +2831,7 @@ static int vk_prepare_install_passes(const char *exe, void (*progress)(int phase
         }
         if (pass == 0 && code == 3) code = 0;  // (3: done, some programs unavailable on this GPU)
     }
+    prep_variants_env(false);
     return code;
 }
 

@@ -3794,6 +3794,107 @@ static void prog_tell_failure(Prog *p) {
         LOG("[shader] FS translate failed: %s (code %llx)\n", p->fi->error, (unsigned long long)p->code[1]);
 }
 
+// ---- shader variants: the settings' own versions of programs, so the shader preparation makes them too
+// The preparation translates every program of the game's archives with the default keys. A setting can make a draw ask
+// for another version of its program (ShaderKey: Shadow edges Soft - soft_shadow; HUD quality High - hud_filter; Bloom
+// quality High - glow_chain; the HDR composite - glow_comp; the window copy dithered or in HDR - rt_kind 3 / 4), which a
+// new player then translated and compiled while playing - at the first draw, a hitch. Each such version the game
+// translates is recorded here (cache/shader-variants.bin: the two shaders by their code bytes, and both keys), and the
+// release ships the list collected with every such setting on (data/shader-variants.bin): the preparation makes each of
+// them for the driver's own disk cache and saves its translation, so the game finds it ready. Only what the player's
+// settings ask for is ever loaded into memory (no pipeline of them in the start-up warm-up; the game's pipeline cache
+// isn't grown).
+typedef struct { uint32_t magic, key_size, count, reserved; } VariantHeader;
+typedef struct { uint64_t vh, fh; ShaderKey vkey, fkey; } VariantRec;
+#define VARIANT_MAGIC 0x31524156u  // "VAR1"
+static uint64_t variant_code_hash(const uint8_t *code, size_t max, int stage) {
+    size_t n = maxwell_code_extent(code, max, stage);
+    uint64_t len = n;
+    return hash_words(hash_words(0x51ADE5ull, &len, sizeof len), code, n);
+}
+static bool key_has_variant(const ShaderKey *k) {
+    bool rt = false;
+    for (int i = 0; i < 8; i++) rt |= k->rt_kind[i] >= 3;
+    return k->hud_filter || k->glow_comp || k->glow_chain || k->soft_shadow || rt;
+}
+static void variant_append(const VariantRec *r);
+static void variant_record(const Prog *p) {
+    if (!key_has_variant(&p->vkey) && !key_has_variant(&p->fkey)) return;
+    VariantRec r;
+    memset(&r, 0, sizeof r);
+    r.vh = variant_code_hash((const uint8_t *)(uintptr_t)p->code[0], p->cmax[0], STAGE_VERTEX);
+    r.fh = variant_code_hash((const uint8_t *)(uintptr_t)p->code[1], p->cmax[1], STAGE_FRAGMENT);
+    r.vkey = p->vkey, r.fkey = p->fkey;
+    r.fkey.vs_out_mask = 0;  // (the key as the game looks the translation up: set from the vertex shader only after)
+    variant_append(&r);
+}
+static void variant_append(const VariantRec *rp) {  // (cache/shader-variants.bin, once per process each)
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static uint64_t seen[4096];
+    static int nseen;
+    VariantRec r = *rp;
+    uint64_t id = hash_words(1, &r, sizeof r);
+    pthread_mutex_lock(&lock);
+    bool dup = false;
+    for (int i = 0; i < nseen && !dup; i++) dup = seen[i] == id;
+    if (!dup && nseen < 4096) {
+        seen[nseen++] = id;
+        mkdir("cache", 0755);
+        FILE *f = fopen("cache/shader-variants.bin", "ab");
+        if (f) {
+            // (the file's size, not ftell after opening: in append mode that is 0 until the first write on Windows,
+            // and each process wrote a header of its own in the middle of the list)
+            fseek(f, 0, SEEK_END);
+            if (ftell(f) == 0) {
+                VariantHeader h = {VARIANT_MAGIC, sizeof(ShaderKey), 0, 0};
+                fwrite(&h, sizeof h, 1, f);
+            }
+            fwrite(&r, sizeof r, 1, f);
+            fclose(f);
+        }
+    }
+    pthread_mutex_unlock(&lock);
+}
+static VariantRec *variants_load(int *n);
+// (device.c: the mark of the variants a preparation made) the list's identity, 0 when there is none
+uint64_t vk_variants_hash(void) {
+    int n;
+    VariantRec *v = variants_load(&n);
+    uint64_t h = n ? hash_words(0x7A41ull, v, (size_t)n * sizeof *v) : 0;
+    free(v);
+    return h;
+}
+// the shipped list and this install's (duplicates kept once); n: how many
+static VariantRec *variants_load(int *n) {
+    *n = 0;
+    VariantRec *out = NULL;
+    int cap = 0;
+    char shipped[1100];
+    const char *files[2] = {rt_resource("shader-variants.bin", "data/shader-variants.bin", shipped, sizeof shipped) ? shipped : NULL,
+                            "cache/shader-variants.bin"};
+    for (int fi = 0; fi < 2; fi++) {
+        FILE *f = files[fi] ? fopen(files[fi], "rb") : NULL;
+        if (!f) continue;
+        VariantHeader h;
+        if (fread(&h, sizeof h, 1, f) == 1 && h.magic == VARIANT_MAGIC && h.key_size == sizeof(ShaderKey)) {
+            VariantRec r;
+            while (fread(&r, sizeof r, 1, f) == 1) {
+                bool dup = false;
+                for (int i = 0; i < *n && !dup; i++) dup = !memcmp(&out[i], &r, sizeof r);
+                if (dup) continue;
+                if (*n == cap) {
+                    VariantRec *m = realloc(out, (size_t)(cap = cap ? cap * 2 : 64) * sizeof *out);
+                    if (!m) break;
+                    out = m;
+                }
+                out[(*n)++] = r;
+            }
+        }
+        fclose(f);
+    }
+    return out;
+}
+
 static void translate_program(void *arg) {
     Prog *p = arg;
     int e = PSTEP_TRANSLATE;
@@ -3809,6 +3910,7 @@ static void translate_program(void *arg) {
     if (tcache_enabled()) {
         p->tkey = tcache_key(p);
         if (tcache_use(p)) {
+            variant_record(p);  // (also when saved before: the list is of what the settings use)
             shader_time_log("saved translation vs+fs", p->code[1], t0);
             atomic_store(&p->step, PSTEP_COMPILE);
             if (t_build_here && !p->huge) compile_program(p);
@@ -3868,6 +3970,7 @@ static void translate_program(void *arg) {
         return;
     }
     p->vs_uses_vid = strstr(p->vi->msl, "gl_VertexIndex") != NULL;
+    variant_record(p);  // (a setting's own version: for the shader preparation - see variants_load)
     // A huge shader: Odyssey has a fragment shader of ~35,700 instructions (~380 KB of code: 3 MB of GLSL, 6.8 MB of
     // SPIR-V; every other one is under 1 MB of SPIR-V). NVIDIA's and AMD's compilers worked on it for minutes and took
     // ~11 GB (it was in players' lists of programs drawn in a scene's first frames: built at every boot). So it is
@@ -3962,6 +4065,8 @@ static Prog *program_for(NvnProgram *np, const ShaderKey *vkey, const ShaderKey 
             (unsigned long long)p->code[1], (unsigned long long)renderer_present_count(), rk);
     }
     if (ahead) atomic_fetch_add(&stat_ahead, 1);
+    // (here too: a program restored from the saved pipelines is never translated - soft shadow edges came only that way)
+    if (!ahead) variant_record(p);
     if (how == PF_AHEAD) queue_translate(translate_program, p, 1);
     else if (how == PF_DRAW && sync_shaders()) prog_need(p);
     else prog_urge(p);
@@ -4485,6 +4590,10 @@ uint64_t prog_key_hash(const NvnProgram *np, const ShaderKey *vkey, const Shader
     uint64_t h = hash_words(0xcbf29ce484222325ull, a, sizeof a);
     h = hash_words(h, vkey, sizeof *vkey);
     h = hash_words(h, fkey->rt_kind, 8);
+    // (and the fragment key's own switches: Shadow edges Soft is set on the fragment key alone - without these its
+    // draws got the program without soft edges)
+    uint8_t fs_bits[4] = {fkey->hud_filter, fkey->glow_comp, fkey->glow_chain, fkey->soft_shadow};
+    h = hash_words(h, fs_bits, sizeof fs_bits);
     h ^= h >> 32;
     return h ? h : 1;
 }
@@ -5294,7 +5403,9 @@ static void *pm_worker(void *arg) {
 
 // The game's RomFS contains NintendoWare BNSH and agl BAHS programs, some inside Yaz0/SARC containers.
 typedef struct { const uint8_t *code; uint32_t size; } PcStage;
-typedef struct { PcStage stages[2]; uint32_t local[3]; bool known; } PcProg;  // (known: compiled for the GPU, pc_add)
+typedef struct { PcStage stages[2]; uint32_t local[3]; bool known; uint16_t file; } PcProg;  // (known: compiled for the GPU, pc_add; file: pc_files)
+static const char *pc_files[4096];  // (the game's files the programs came from: ODYSSEY_PREP_LIST_VARIANTS logs them)
+static int pc_nfiles;
 
 enum { PC_SEEN_SIZE = 1 << 18, PC_ASSET_LIMIT = 512u << 20 };
 static PcProg *pc_progs;
@@ -5302,7 +5413,79 @@ static uint64_t pc_seen[PC_SEEN_SIZE];
 static int pc_n, pc_cap, pc_bnsh, pc_bahs, pc_compute;
 static _Atomic int pc_next, pc_done, pc_items_n, pc_compute_translated;
 static FullPrepItem *pc_items;
+static int pc_items_cap;
 static long pc_huge_limit;
+// (variants_load: the settings' versions of programs, made here too - see there)
+static VariantRec *pc_vars;
+static int pc_nvars;
+static _Atomic int pc_vars_made;
+static void pc_variants(const PcProg *pp) {
+    const PcStage *st = pp->stages;
+    uint64_t vh = variant_code_hash(st[0].code, st[0].size, STAGE_VERTEX), fh = 0;
+    for (int i = 0; i < pc_nvars; i++) {
+        const VariantRec *r = &pc_vars[i];
+        if (r->vh != vh) continue;
+        if (!fh) fh = variant_code_hash(st[1].code, st[1].size, STAGE_FRAGMENT);
+        if (r->fh != fh) continue;
+        ShaderKey vk = r->vkey, fk = r->fkey;
+        ShaderInfo *vi = maxwell_translate(st[0].code, st[0].size, STAGE_VERTEX, &vk), *fi = NULL;
+        if (vi && vi->msl) {
+            fk.vs_out_mask = vi->out_mask;
+            fi = maxwell_translate(st[1].code, st[1].size, STAGE_FRAGMENT, &fk);
+        }
+        if (vi && vi->msl && fi && fi->msl) {
+            bool huge = pc_huge_limit > 0 &&
+                        (strlen(vi->msl) > (size_t)pc_huge_limit || strlen(fi->msl) > (size_t)pc_huge_limit);
+            size_t nv = 0, nf = 0;
+            uint32_t *sv = vk_glsl_to_spirv(vi->msl, STAGE_VERTEX, "vs", &nv);
+            uint64_t kv = vk_spirv_last_key;
+            uint32_t *sf = sv ? vk_glsl_to_spirv(fi->msl, STAGE_FRAGMENT, "fs", &nf) : NULL;
+            uint64_t kf = vk_spirv_last_key;
+            if (sv && sf) {
+                int slot = atomic_fetch_add(&pc_items_n, 1);
+                // (for the driver's own disk cache only, flag 2: not into the game's pipeline cache, read whole into
+                // memory at every start - a player's settings use few of them)
+                if (slot < pc_items_cap) pc_items[slot] = (FullPrepItem){.program = {{kv, kf}}, .huge = huge | 2u};
+                else atomic_fetch_sub(&pc_items_n, 1);
+                tcache_put_setup(&r->vkey, &r->fkey, st[0].code, st[0].size, st[1].code, st[1].size, vi, fi, kv, kf, sv, nv,
+                                 sf, nf, huge);
+                atomic_fetch_add(&pc_vars_made, 1);
+            }
+            free(sv);
+            free(sf);
+        }
+        if (vi) maxwell_free(vi);
+        if (fi) maxwell_free(fi);
+    }
+}
+// ODYSSEY_PREP_LIST_VARIANTS=1 (a developer's run, to complete data/shader-variants.bin): every program of the game whose
+// fragment shader has a shadow-map texture gets its Shadow edges Soft record (cache/shader-variants.bin) - the game asks
+// for exactly those (exec.c draw_) - and the files of the programs the list has are logged, for the variants that depend
+// on how a program is drawn (HUD quality, bloom).
+static void pc_list_variants(const PcProg *pp, const ShaderKey *vkey, const ShaderKey *fkey, const ShaderInfo *fi) {
+    static int on = -1;
+    if (on < 0) on = getenv("ODYSSEY_PREP_LIST_VARIANTS") && atoi(getenv("ODYSSEY_PREP_LIST_VARIANTS"));
+    if (!on) return;
+    const PcStage *st = pp->stages;
+    VariantRec r;
+    memset(&r, 0, sizeof r);
+    r.vh = variant_code_hash(st[0].code, st[0].size, STAGE_VERTEX);
+    r.fh = variant_code_hash(st[1].code, st[1].size, STAGE_FRAGMENT);
+    const char *file = pp->file < pc_nfiles ? pc_files[pp->file] : "?";
+    for (int i = 0; i < pc_nvars; i++)
+        if (pc_vars[i].vh == r.vh && pc_vars[i].fh == r.fh)
+            LOG("[variants] listed: %s%s%s%s in %s\n", pc_vars[i].fkey.hud_filter ? "hud " : "", pc_vars[i].fkey.glow_chain ? "chain " : "",
+                pc_vars[i].fkey.glow_comp ? "comp " : "", pc_vars[i].fkey.soft_shadow ? "soft " : "", file);
+    bool shadow = false;
+    for (int i = 0; i < fi->ntex && !shadow; i++) shadow = fi->tex[i].shadow;
+    if (!shadow) return;
+    r.vkey = *vkey, r.fkey = *fkey;
+    r.fkey.vs_out_mask = 0;
+    r.fkey.soft_shadow = 1;
+    variant_append(&r);
+    LOG("[variants] shadow-map program in %s\n", file);
+}
+
 // Which programs the GPU compile takes (as Odyssey Recomp 0.2.6 / 0.2.7 does, github.com/rwwo8/OdysseyRecomp, MIT): every
 // program is translated and its SPIR-V kept, but the driver compiles - a binary each, minutes on slower PCs, and most
 // of the cache - only the programs drawn before (the shipped list: known_programs.txt, and this player's own:
@@ -5338,7 +5521,7 @@ static bool pc_add(PcStage first, PcStage second, const uint32_t local[3]) {
     memcpy(code, first.code, first.size);
     if (second.size) memcpy(code + first.size, second.code, second.size);
     PcProg *prog = &pc_progs[pc_n++];
-    *prog = (PcProg){.stages = {{code, first.size}, {code + first.size, second.size}}};
+    *prog = (PcProg){.stages = {{code, first.size}, {code + first.size, second.size}}, .file = (uint16_t)(pc_nfiles ? pc_nfiles - 1 : 0)};
     if (pc_all < 0) pc_all = getenv("ODYSSEY_PRECOMPILE_ALL") && atoi(getenv("ODYSSEY_PRECOMPILE_ALL"));
     if (local || pc_all || pc_file_all) prog->known = true;
     else {  // (hashed as a draw hashes it: prog_code_hash, the first 2 KB of each stage up to its constants)
@@ -5494,6 +5677,7 @@ static bool pc_scan_asset(const uint8_t *data, size_t size, void *arg) {
     if (size < 4) return true;
     unsigned next = depth + 1;
     if (!depth) pc_file_all = !strncmp(romfs_visit_name, "EffectPtcl", 10) || !strncmp(romfs_visit_name, "EffectDataBase", 14);
+    if (!depth && pc_nfiles < 4096) pc_files[pc_nfiles++] = strdup(romfs_visit_name);
     if (!memcmp(data, "Yaz0", 4)) {
         if (depth == 8 || size < 16 || data[4] >= PC_ASSET_LIMIT >> 24) return false;
         size_t n;
@@ -5525,9 +5709,17 @@ static void *pc_worker(void *arg) {
     vkey.glsl = fkey.glsl = 1;
     vkey.flip_y = fkey.flip_y = false;   // (Odyssey: nvnDeviceSetWindowOriginMode 1 - as base_keys has it in the game)
     vkey.depth_minus_one = true;         // (depth mode left at 0)
+    // ODYSSEY_PREP_VARIANTS_ONLY=1 (device.c, an install prepared before whose variant list changed): only the listed
+    // settings' versions of programs, a few seconds - not the full pass again
+    static int vonly = -1;
+    if (vonly < 0) vonly = getenv("ODYSSEY_PREP_VARIANTS_ONLY") && atoi(getenv("ODYSSEY_PREP_VARIANTS_ONLY"));
     for (int i; (i = atomic_fetch_add(&pc_next, 1)) < pc_n; atomic_fetch_add(&pc_done, 1)) {
         const PcProg *pp = &pc_progs[i];
         const PcStage *stages = pp->stages;
+        if (vonly) {
+            if (!pp->local[0] && pc_nvars) pc_variants(pp);
+            continue;
+        }
         if (pp->local[0]) {
             ShaderKey key = {.glsl = 1, .split_compute_x = compute_split_x(pp->local)};
             ShaderInfo *cs = maxwell_translate(stages[0].code, stages[0].size, STAGE_COMPUTE, &key);
@@ -5582,6 +5774,7 @@ static void *pc_worker(void *arg) {
             if (sv && sf) pc_items[atomic_fetch_add(&pc_items_n, 1)] = (FullPrepItem){.program = {{kv, kf}}, .huge = huge | (pp->known ? 0u : 2u)};
             if (sv && sf) tcache_put_setup(&vkey, &fkey, stages[0].code, stages[0].size, stages[1].code, stages[1].size, vi, fi,
                                            kv, kf, sv, nv, sf, nf, huge);
+            if (sv && sf) pc_list_variants(pp, &vkey, &fkey, fi);
             free(sv);
             free(sf);
         } else {
@@ -5590,6 +5783,7 @@ static void *pc_worker(void *arg) {
         }
         if (vi) maxwell_free(vi);
         if (fi) maxwell_free(fi);
+        if (pc_nvars) pc_variants(pp);
     }
     return NULL;
 }
@@ -5622,7 +5816,10 @@ static bool precompile_collect(const char *out, int nt) {
         LOG("[precompile] %s\n", ok ? "no programs found" : "could not finish scanning game files");
         goto done;
     }
-    pc_items = calloc((size_t)pc_n, sizeof *pc_items);
+    pc_vars = variants_load(&pc_nvars);  // (the settings' versions of programs: made here too)
+    if (pc_nvars) LOG("[precompile] %d settings' shader variants to make too\n", pc_nvars);
+    pc_items_cap = pc_n + pc_nvars;
+    pc_items = calloc((size_t)pc_items_cap, sizeof *pc_items);
     if (!pc_items) { ok = false; goto done; }
     const char *huge = getenv("ODYSSEY_HUGE_SHADER");
     pc_huge_limit = huge ? atol(huge) : 1536 * 1024;
@@ -5651,7 +5848,10 @@ static bool precompile_collect(const char *out, int nt) {
     if (ok) { remove(out); ok = rename(PRECOMPILE_LIST ".tmp", out) == 0; }
     LOG("[precompile] translated %d of %d graphics and %d of %d compute programs to %d unique entries in %.1f s\n",
         ni - nc, pc_n - pc_compute, nc, pc_compute, unique, (plat_now_ns() - t0) / 1e9);
+    if (pc_nvars) LOG("[precompile] settings' shader variants: %d of %d made (the rest: not in these game files)\n",
+                      atomic_load(&pc_vars_made), pc_nvars);
 done:
+    free(pc_vars), pc_vars = NULL, pc_nvars = 0;
     free(pc_items);
     for (int i = 0; i < pc_n; i++) free((void *)pc_progs[i].stages[0].code);
     free(pc_progs);

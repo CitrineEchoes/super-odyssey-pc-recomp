@@ -694,6 +694,7 @@ void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool, void (*pr
 // bar. Later: the game starts, and the next start asks again.
 #ifndef __APPLE__
 extern "C" bool vk_prepare_due(void);
+extern "C" bool vk_prepare_variants_only(void);  // (device.c: only the settings' shader variants are due)
 extern "C" void vk_prepare_skip_this_start(void);
 enum { PREP_NONE, PREP_ASK, PREP_RUN, PREP_DONE };
 static std::atomic<int> g_prep{PREP_NONE}, g_prep_phase{0}, g_prep_done{0}, g_prep_total{0}, g_prep_code{0};
@@ -1179,8 +1180,12 @@ bool config_run(void) {
     }
     ui_window_init();
 #ifndef __APPLE__
-    if (prep_due && !g_settings.config_at_start) g_prep = PREP_ASK;  // (straight to the question)
+    // (only the settings' shader variants due - a few seconds, device.c VARIANTS_MARK: no question, made right away;
+    // then the game, or back to this page when it is shown at every start)
+    bool variants_only = prep_due && vk_prepare_variants_only();
+    if (prep_due && !g_settings.config_at_start && !variants_only) g_prep = PREP_ASK;  // (straight to the question)
     if (play_prep) { g_prep_stay = false; prep_start(); }  // (--play: no question, compiled, then the game)
+    else if (variants_only) { g_prep_stay = g_settings.config_at_start; prep_start(); }
 #ifndef __APPLE__
     g_prep_due_home = prep_due;
 #endif

@@ -106,6 +106,10 @@ def main():
     ap.add_argument('--cpu-affinity', type=lambda s: int(s, 0),
                     help='Windows processor mask, e.g. 0xffff0000 for logical processors 16-31')
     ap.add_argument('--window', default='1280x720', help='capture dimensions, e.g. 2560x1080 or 3840x1080')
+    ap.add_argument('--env', action='append', default=[], metavar='KEY=VALUE',
+                    help='an extra ODYSSEY_* switch for every run (repeatable)')
+    ap.add_argument('--setting', action='append', default=[], metavar='"key = value"',
+                    help='an extra settings.ini line for every run (repeatable)')
     ap.add_argument('--aspect', choices=('16:9', 'fill'), default='16:9',
                     help='letterbox the original aspect or exercise the game\'s wider camera/HUD path')
     ap.add_argument('--strict-extra-draws', action='store_true',
@@ -133,7 +137,8 @@ def main():
                         'temporal_backend = dlss\ndlss_mode = off\nantialias = off\n'
                         'upscaler = bilinear\naniso = 16\nmotion = 0\nvibration = 0\nmouse_camera = 0\n'
                         'skip_intro = 1\ncheck_updates = 0\n' +
-                        ('aspect = fill\n' if args.aspect == 'fill' else ''), encoding='ascii')
+                        ('aspect = fill\n' if args.aspect == 'fill' else '') +
+                        ''.join(line + '\n' for line in args.setting), encoding='ascii')
     report = {'exe_sha256': sha256(exe), 'game_main_sha256': sha256(data / 'extracted/exefs/main'),
               'settings': settings.read_text(), 'frames': args.frames,
               'warp_frame': args.warp_frame, 'settle_frames': args.settle, 'results': []}
@@ -161,6 +166,9 @@ def main():
                    ODYSSEY_WARP=f'world:{stage}@{args.warp_frame}', ODYSSEY_LOG_STAGES='1',
                    ODYSSEY_WINDOW_SHOT=str(args.frames), ODYSSEY_WINDOW_SHOT_PATH=str(image),
                    ODYSSEY_EXIT_AFTER_SHOT='1', ODYSSEY_LINEAR_WRITEBACK='0')
+        for kv in args.env:
+            k, _, v = kv.partition('=')
+            env[k] = v
         if not args.visible:
             env['ODYSSEY_HIDDEN'] = '1'
         if args.cpu_affinity is not None:
