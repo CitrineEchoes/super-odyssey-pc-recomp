@@ -38,6 +38,7 @@ static _Thread_local bool tick_input_active;
 static _Atomic int32_t key_lx, key_ly, key_rx, key_ry, pad_lx, pad_ly, pad_rx, pad_ry;
 static uint8_t keys_down[BIND_KEY_CODE_COUNT];  // (keys, then the mouse buttons: input_bind.h)
 static _Atomic bool shake_pad_down;  // (the shake button: event thread -> hid_sixaxis_states)
+static _Atomic bool walk_pad_down;   // (the walk modifier's controller button, held: event thread -> fill_state)
 static _Atomic uint64_t shake_inject_until_ns;  // (Homing throw: fill_state -> the motion history, a short shake)
 static _Atomic bool spin_pad_pressed, shot_pad_pressed;  // (the spin throw's / screenshot's button pressed: -> fill_state)
 static _Atomic bool spin_key_pressed, shot_key_pressed;  // (their keys / mouse buttons)
@@ -1179,6 +1180,16 @@ void input_handle_event(const SDL_Event *e) {
             }
             atomic_store(&shake_pad_down, down);
         }
+        {   // the walk modifier's button (Controls: "Walk (hold)"), the same way: a trigger counts past a half pull
+            int b = g_settings.walk_pad;
+            bool down = false;
+            if (pad && b >= 0) {
+                if (b == PADB_LTRIGGER) down = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000;
+                else if (b == PADB_RTRIGGER) down = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000;
+                else if (b < SDL_GAMEPAD_BUTTON_COUNT) down = SDL_GetGamepadButton(pad, (SDL_GamepadButton)b);
+            }
+            atomic_store(&walk_pad_down, down);
+        }
         break;
     case SDL_EVENT_MOUSE_MOTION:
         if (!mouse_held) {
@@ -1525,6 +1536,16 @@ void input_native_tick_end(void) { tick_input_active = false; input_cappy_tick_e
 
 static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }
 
+// The walk modifier (#196, Controls "Walk (hold)"): while its key or button is held the left stick may reach only
+// walk_speed percent of a full tilt - a key is all or nothing, so without it Mario can only run. The cap is on the
+// stick's length, not on each axis: a keyboard's diagonal (both axes at full tilt, length 1.41) then walks as slowly as
+// a straight line, and a controller's stick keeps its direction and its finer steps below the cap.
+static void walk_cap(int32_t *x, int32_t *y) {
+    float cap = (float)g_settings.walk_speed / 100.0f * 32767.0f, len = hypotf((float)*x, (float)*y);
+    if (len <= cap) return;
+    *x = (int32_t)lroundf((float)*x * cap / len), *y = (int32_t)lroundf((float)*y * cap / len);
+}
+
 // A ride recorded once and replayed by scripts (docs/perf-plan-heavy-views.md): ODYSSEY_INPUT_RECORD=<file> writes
 // what the game is given at each poll of player 1's pad - buttons and both sticks as the game gets them (keyboard,
 // mouse camera and controller already combined) - keyed to the stage's gameplay tick (odyssey_stage_ticks) and the
@@ -1682,7 +1703,20 @@ static void fill_state(Cpu *c) {
         if (ht == 16 && !menu) atomic_store(&shake_inject_until_ns, plat_now_ns() + 250000000ull);
     }
     int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx) + script_lx), ly = clamp_axis((menu ? 0 : key_ly + pad_ly) + script_ly);
-    if (spin_now) lx = (int32_t)(sinf(spin_angle) * 32767), ly = (int32_t)(cosf(spin_angle) * 32767);
+    // The walk modifier (Controls, "Walk modifier"). Hold to walk: the limit applies while its key or button is held. Hold
+    // to run: it applies unless that is held - and only once a key or button is set, or nothing could lift it. The
+    // stick-direction buttons below (the game's menus read them) still see the stick as it was pushed, so a limit never
+    // locks the menus.
+    int32_t dir_lx = lx, dir_ly = ly;
+    {
+        bool held = bound_key(g_settings.walk_key) || atomic_load(&walk_pad_down);
+        bool set = g_settings.walk_key > 0 || g_settings.walk_pad >= 0;
+        if (!menu && (g_settings.walk_mode ? set && !held : held)) walk_cap(&lx, &ly);
+    }
+    if (spin_now) {  // (the spin throw is not walked)
+        lx = (int32_t)(sinf(spin_angle) * 32767), ly = (int32_t)(cosf(spin_angle) * 32767);
+        dir_lx = lx, dir_ly = ly;
+    }
     int32_t mrx = 0, mry = 0;
     mouse_stick(&mrx, &mry);  // (sampled even under a menu: its movement there is dropped, not saved up)
     {   // ODYSSEY_LOG_MOUSE=1: the mouse's right stick as the game reads it
@@ -1693,10 +1727,10 @@ static void fill_state(Cpu *c) {
     int32_t rx = clamp_axis((menu ? 0 : key_rx + pad_rx + mrx) + script_rx);
     int32_t ry = clamp_axis((menu ? 0 : key_ry + pad_ry + mry + atomic_load(&menu_map_zoom)) + script_ry);
     // stick directions also appear as buttons (bits 16-23)
-    if (lx < -16000) b |= 1ull << 16;
-    if (ly > 16000) b |= 1ull << 17;
-    if (lx > 16000) b |= 1ull << 18;
-    if (ly < -16000) b |= 1ull << 19;
+    if (dir_lx < -16000) b |= 1ull << 16;
+    if (dir_ly > 16000) b |= 1ull << 17;
+    if (dir_lx > 16000) b |= 1ull << 18;
+    if (dir_ly < -16000) b |= 1ull << 19;
     if (rx < -16000) b |= 1ull << 20;
     if (ry > 16000) b |= 1ull << 21;
     if (rx > 16000) b |= 1ull << 22;

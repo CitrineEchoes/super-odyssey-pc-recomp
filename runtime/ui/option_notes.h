@@ -114,6 +114,8 @@ static const OptionNote k_option_notes[] = {
     {"Switch 2 controllers (Bluetooth)", "", "Off (the default). On to play with a Switch 2 Pro Controller or Joy-Con 2."},
     {"Left stick deadzone", "", "5% (the default). Higher if Mario moves on his own."},
     {"Right stick deadzone", "", "5% (the default). Higher if the camera or the map pointer drifts on its own."},
+    {"Walk modifier mode", "", "Hold to walk (the default)."},
+    {"Walk speed", "", "30% (the default): a slow walk. Higher for a brisker one."},
     {"Stick horizontal speed", "", "100% (the default), then to taste."},
     {"Stick vertical speed", "", "100% (the default), then to taste."},
     {"Invert stick horizontal", "", "Off (as on the Switch)."},

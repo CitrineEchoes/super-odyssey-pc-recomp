@@ -2417,6 +2417,19 @@ static void tab_about(void) {
     opt_int_slider("Right stick range", &g_settings.stick_range_r, 50, 150, 5, 100, "%d%%",
                    "How much of a full tilt the right stick's end gives. Above 100% a full tilt comes before the stick's "
                    "end; below 100% the stick's end gives less.");
+    {
+        static const char *const names[] = {"Hold to walk", "Hold to run"};
+        int i = g_settings.walk_mode ? 1 : 0;
+        if (opt_choice("Walk modifier mode", &i, names, 2, 0,
+                       "Hold to walk: Mario walks at the Walk speed only while the Walk modifier is held. Hold to run: the "
+                       "other way round - he always walks at that speed, and the Walk modifier lets him run at full speed. "
+                       "Hold to run needs a key or button set in the Controls table, row Walk modifier."))
+            g_settings.walk_mode = i;
+    }
+    opt_int_slider("Walk speed", &g_settings.walk_speed, 15, 90, 5, 30, "%d%%",
+                   "How fast Mario goes when he is limited to walking, as a share of a full push of the left stick. A key "
+                   "is all or nothing, so this lets a keyboard walk in small steps; on a controller it limits the stick. "
+                   "Set the key (Left Shift by default) or button in the Controls table, row Walk modifier.");
 
     opt_section("Stick camera");
     opt_int_slider("Stick horizontal speed", &g_settings.stick_camera_x, 25, 400, 5, 100, "%d%%",

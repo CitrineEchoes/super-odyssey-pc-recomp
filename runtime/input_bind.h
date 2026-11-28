@@ -74,7 +74,7 @@ int bind_prompt_host(int slot);
 // Extra actions with a button and a key of their own (settings.h spin_pad...): bind_capture_begin(BIND_DEV_ACT_PAD or
 // BIND_DEV_ACT_KEY, BIND_ACT_*) takes the next press for one of them (Esc cancels, Delete / Backspace clears it). A
 // button or key given to an action is taken from the others, and stops pressing the game button it is bound to.
-enum { BIND_ACT_SHAKE, BIND_ACT_SPIN, BIND_ACT_SHOT, BIND_ACT_COUNT };
+enum { BIND_ACT_SHAKE, BIND_ACT_SPIN, BIND_ACT_SHOT, BIND_ACT_WALK, BIND_ACT_COUNT };
 enum { BIND_DEV_ACT_PAD = 2, BIND_DEV_ACT_KEY = 3 };
 int *bind_action_pad(int act);   // PADB value, -1 none
 int *bind_action_key(int act);   // scancode or BIND_MOUSE_*, 0 none

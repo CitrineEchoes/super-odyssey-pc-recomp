@@ -227,6 +227,11 @@ Fullscreen: F11 or Alt+Enter. Everything can be rebound in the menu.
 The mouse turns the camera while you play: the pointer stays in the window until you open the menu (Esc) or switch to
 another window. Sensitivity, invert up / down, or switching it off: menu > Controls > Mouse.
 
+With a keyboard every key is all or nothing, so Mario can only run. To walk in small steps hold **Left Shift**: it limits
+the left stick to 30% of a full push. In menu > Controls you can set the *Walk speed*, change the key or give the *Walk
+modifier* a controller button, and set *Walk modifier mode* to *Hold to run*: Mario then walks by default and the key
+lets him run.
+
 The game's button icons follow what you play with: after a key press or mouse movement they show the keys you bound
 (WASD for moving, a mouse for the camera), after a controller press that controller's own buttons: Xbox (A B X Y,
 LB / RB / LT / RT), PlayStation (cross circle square triangle, L1 / R1 / L2 / R2) or the Switch's. With two controllers
