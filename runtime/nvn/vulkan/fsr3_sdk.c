@@ -25,7 +25,8 @@ static struct {
     ffxContext context;
     uint64_t version[2];
     bool ml;
-    uint32_t w, h, ow, oh;
+    uint32_t w, h, ow, oh;  // (w / h: the largest render size the context takes - maxRenderSize; ow / oh: the output)
+    uint32_t last_w, last_h;  // (the render size of the last frame dispatched)
 } fsr;
 static atomic_bool ready[2];
 
@@ -66,14 +67,18 @@ void vk_fsr3_init(void) {
         if (major == 3 && minor == 1 && !fsr.version[0]) fsr.version[0] = ids[i];
         if (major == 4 && !fsr.version[1]) fsr.version[1] = ids[i];
     }
-    // FSR 4 only on the GPUs it's made for, RDNA 4 (Radeon RX 9000: device ids 0x7550-0x75ff). AMD's runtime offered
-    // its 4.1.2 provider on an RX 6700 XT (RDNA 2) too, and the picture broke there whenever the game changed its
-    // resolution (#66: blocks on the screen's edges and faces; gone with FSR 4 off). Elsewhere: FSR 3.1.
-    // ODYSSEY_FSR4_ANY_GPU=1: whatever the runtime offers (tests).
-    if (fsr.version[1] && !(getenv("ODYSSEY_FSR4_ANY_GPU") && atoi(getenv("ODYSSEY_FSR4_ANY_GPU")))) {
+    // FSR 4 wherever AMD's runtime offers it on an AMD GPU: RDNA 4, and RX 6000 / 7000 (RDNA 2 / 3), where AMD's
+    // runtime offers its 4.x provider too. 0.4.1 to 1.0.5 took it on RDNA 4 only: on an RX 6700 XT the picture broke
+    // whenever the game changed its render size (#66) - the context was made for one render size and a frame of
+    // another wasn't upscaled at all (vk_fsr3_dispatch: now the largest size, the real one each frame, history reset).
+    // ODYSSEY_FSR4_ANY_GPU=1: also on another vendor's GPU; =0: RDNA 4 only, as before (tests).
+    {
+        const char *e = getenv("ODYSSEY_FSR4_ANY_GPU");
         uint32_t vendor = g_vk.props.vendorID, id = g_vk.props.deviceID;
-        if (!(vendor == 0x1002 && id >= 0x7550 && id <= 0x75ff)) {
-            LOG("[fsr4] offered for %04x:%04x, which isn't an RDNA 4 GPU: FSR 3.1 instead\n", vendor, id);
+        bool rdna4 = vendor == 0x1002 && id >= 0x7550 && id <= 0x75ff;
+        bool ok = e ? (atoi(e) ? true : rdna4) : vendor == 0x1002;
+        if (fsr.version[1] && !ok) {
+            LOG("[fsr4] offered for %04x:%04x: FSR 3.1 instead%s\n", vendor, id, e ? " (ODYSSEY_FSR4_ANY_GPU=0)" : "");
             fsr.version[1] = 0;
         }
     }
@@ -125,6 +130,11 @@ static void input_layouts(VkCommandBuffer cb, const Fsr3Frame *f, bool reading) 
 bool vk_fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *f) {
     bool ml = f->ml && vk_fsr4_available();
     if (!ml && !vk_fsr3_available()) return false;
+    // The context takes any render size up to the largest it was made for (the output's, or the render's when that is
+    // larger): the game lowers its own render size in some scenes (the opening cutscene: 800x450), and a context made
+    // for one size skipped every frame of another (#66). A larger render size or another output: a new context.
+    uint32_t mw = f->w > f->ow ? f->w : f->ow, mh = f->h > f->oh ? f->h : f->oh;
+    if (fsr.context && (f->w > fsr.w || f->h > fsr.h || fsr.ow != f->ow || fsr.oh != f->oh || fsr.ml != ml)) vk_fsr3_release();
     if (!fsr.context) {
         struct ffxCreateBackendVKDesc backend = {.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_VK,
             .deviceContext = {g_vk.dev, g_vk.phys, vkGetDeviceProcAddr}};
@@ -132,7 +142,7 @@ bool vk_fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *f) {
         struct ffxCreateContextDescUpscaleVersion api = {.header = {FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE_VERSION, &version.header}, .version = FFX_UPSCALER_VERSION};
         struct ffxCreateContextDescUpscale desc = {.header = {FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE, ml ? &api.header : &version.header},
             .flags = FFX_UPSCALE_ENABLE_AUTO_EXPOSURE | FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE,
-            .maxRenderSize = {f->w, f->h}, .maxUpscaleSize = {f->ow, f->oh}};
+            .maxRenderSize = {mw, mh}, .maxUpscaleSize = {f->ow, f->oh}};
         ffxReturnCode_t r = fsr.create(&fsr.context, &desc.header, NULL);
         if (r) {
             LOG("[fsr%d] context creation failed: %u\n", ml ? 4 : 3, r);
@@ -142,13 +152,20 @@ bool vk_fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *f) {
             return false;
         }
         fsr.ml = ml;
-        fsr.w = f->w; fsr.h = f->h; fsr.ow = f->ow; fsr.oh = f->oh;
+        fsr.w = mw; fsr.h = mh; fsr.ow = f->ow; fsr.oh = f->oh;
+        fsr.last_w = fsr.last_h = 0;
         struct ffxQueryGetProviderVersion provider = {.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION};
         fsr.query(&fsr.context, &provider.header);
-        LOG("[fsr%d] context created: %ux%u -> %ux%u, provider %s%s\n", ml ? 4 : 3, f->w, f->h, f->ow, f->oh,
+        LOG("[fsr%d] context created: up to %ux%u -> %ux%u, provider %s%s\n", ml ? 4 : 3, mw, mh, f->ow, f->oh,
             provider.versionName ? provider.versionName : "unknown", f->ml && !ml ? " (FSR 4 unavailable: analytical fallback)" : "");
     }
-    if (fsr.w != f->w || fsr.h != f->h || fsr.ow != f->ow || fsr.oh != f->oh) return false;
+    // (a new render size: the history of the old one doesn't line up with it - started again)
+    bool resized = fsr.last_w && (fsr.last_w != f->w || fsr.last_h != f->h);
+    if (resized) {
+        static int n;
+        if (n++ < 8) LOG("[fsr%d] render size %ux%u -> %ux%u: history reset\n", fsr.ml ? 4 : 3, fsr.last_w, fsr.last_h, f->w, f->h);
+    }
+    fsr.last_w = f->w, fsr.last_h = f->h;
     struct ffxDispatchDescUpscale desc = {.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE, .commandList = cb,
         .color = resource(f->color, f->color_format, f->w, f->h, false),
         .depth = resource(f->depth, VK_FORMAT_D32_SFLOAT, f->w, f->h, false),
@@ -157,7 +174,7 @@ bool vk_fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *f) {
         .jitterOffset = {f->jitter[0], f->jitter[1]}, .motionVectorScale = {1, 1},
         .renderSize = {f->w, f->h}, .upscaleSize = {f->ow, f->oh},
         .enableSharpening = f->sharpness > 0, .sharpness = f->sharpness,
-        .frameTimeDelta = f->dt_ms, .preExposure = 1, .reset = f->reset,
+        .frameTimeDelta = f->dt_ms, .preExposure = 1, .reset = f->reset || resized,
         .cameraNear = f->near_z, .cameraFar = f->far_z, .cameraFovAngleVertical = f->fov_y, .viewSpaceToMetersFactor = 0.01f,
         .flags = FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB};
     input_layouts(cb, f, true);
