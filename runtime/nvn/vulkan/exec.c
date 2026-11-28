@@ -4566,7 +4566,7 @@ static void build_pipeline(void *arg) {
     fb_ci.pNext = pi.pNext;
     pi.pNext = &fb_ci;
     uint64_t t0 = plat_now_ns();
-    VkResult r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &pi, NULL, &pp->pipe);
+    VkResult r = vkCreateGraphicsPipelines(g_vk.dev, k->prog->huge ? VK_NULL_HANDLE : g_vk.pcache, 1, &pi, NULL, &pp->pipe);  // (huge_cache)
     shader_time_log("pipeline", k->prog->code[1], t0);
     if (r != VK_SUCCESS) {
         static int n;
@@ -4671,6 +4671,12 @@ _Atomic uint64_t g_lib_miss_us;
 // (the setup's shader pass, pm_worker) a program compiled only for the driver's own disk cache: not into the game's
 // pipeline cache, which the game loads whole at every start - see pc_worker
 static __thread bool t_driver_cache_only;
+// The huge shader (translate_program) is built without the game's pipeline cache, by the driver's own disk cache only:
+// the compile of it - unoptimized, still 40-70 s on RTX 50-series cards - held that cache while it ran, and every other
+// pipeline the game needed meanwhile waited on it, on the render thread: the picture stopped at a scene's first frames,
+// one core busy, "no draw waiting for shaders" (a 2026-11-28 player's log, RTX 5070 Ti, game 1.0.0: 70 s, then 40 s at
+// the next area - census "compiled 11 (70185 ms)"; kertel1991's #188, RTX 5080, never came back)
+static VkPipelineCache huge_cache(const Prog *p) { return p && p->huge ? VK_NULL_HANDLE : g_vk.pcache; }
 static VkPipeline create_lib(VkGraphicsPipelineCreateInfo *pi, VkGraphicsPipelineLibraryFlagsEXT part) {
     return create_lib_in(t_driver_cache_only ? VK_NULL_HANDLE : g_vk.pcache, pi, part);
 }
@@ -5167,9 +5173,13 @@ static VkPipeline shader_lib(Prog *p, bool frag, int fill, bool cached_only) {
 // The two it lacks (a library made once is kept: destroying it gives NVIDIA's memory back only in part, see
 // compile_program). Not cached_only: no libraries = whole pipelines from its modules (no_gpl).
 static void make_shader_libs(Prog *p, bool cached_only) {
+    // (the huge shader: not through the game's pipeline cache - see huge_cache below)
+    bool was = t_driver_cache_only;
+    if (p->huge) t_driver_cache_only = true;
     if (!p->lib_pr[1]) p->lib_pr[1] = shader_lib(p, false, true, cached_only);
     if (!p->lib_fs) p->lib_fs = shader_lib(p, true, true, cached_only);
     if (!cached_only) p->no_gpl = !p->lib_pr[1] || !p->lib_fs;
+    t_driver_cache_only = was;
 }
 
 // ---- shader preparation: translate the game archives and prepare their pipeline libraries before a fresh install boots.
@@ -5853,12 +5863,21 @@ static VkPipeline fragment_output_lib_(const PipeKey *k) {
 }
 
 // The draw's pipeline from the four parts (render thread). false: no libraries for it - build it whole (build_pipeline).
+static bool link_pipeline(Pipe *pp);
+// (a worker's job: a pipeline from its program's libraries, else built whole - the huge shader's, off the render thread)
+static void link_or_build_pipeline(void *arg) {
+    Pipe *pp = arg;
+    if (!(g_vk.gpl && link_pipeline(pp))) build_pipeline(pp);
+}
 static bool link_pipeline(Pipe *pp) {
     PipeKey *k = &pp->k;
     Prog *p = k->prog;
     if (p->no_gpl || !p->lib_fs) return false;
     if (!p->lib_pr[k->poly_fill]) {  // (line mode, depth clamp - shadow maps: compiled when first needed)
+        bool was = t_driver_cache_only;
+        if (p->huge) t_driver_cache_only = true;  // (huge_cache)
         p->lib_pr[k->poly_fill] = shader_lib(p, false, k->poly_fill, false);
+        t_driver_cache_only = was;
         if (!p->lib_pr[k->poly_fill]) return false;
     }
     VkPipeline libs[4] = {vertex_input_lib(k), p->lib_pr[k->poly_fill], p->lib_fs, fragment_output_lib(k)};
@@ -5877,7 +5896,7 @@ static bool link_pipeline(Pipe *pp) {
     if (gpl_lto() == 1 || (gpl_lto() == 2 && k->ncolor == 0 && p->fs_discard))
         pi.flags |= VK_PIPELINE_CREATE_LINK_TIME_OPTIMIZATION_BIT_EXT;
     uint64_t t0 = plat_now_ns();
-    VkResult r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &pi, NULL, &pp->pipe);
+    VkResult r = vkCreateGraphicsPipelines(g_vk.dev, huge_cache(p), 1, &pi, NULL, &pp->pipe);
     shader_time_log("link", p->code[1], t0);
     if (r != VK_SUCCESS) {
         static int n;
@@ -9318,8 +9337,13 @@ static void draw_(CmdRec *r, bool indexed) {
         if (logp < 0) logp = getenv("ODYSSEY_LOG_PROGS") != NULL;
         if (logp) LOG("[prog] pipe vs=%llx fs=%llx frame %llu ready %d\n", (unsigned long long)pr->code[0],
                       (unsigned long long)pr->code[1], (unsigned long long)renderer_present_count(), atomic_load(&pr->state));
-        if (g_vk.gpl && link_pipeline(pp)) {}
-        else if (pr->huge || !sync_shaders()) queue_job(build_pipeline, pp, 0);
+        // (the huge shader: its link too on a worker, its draws skipped until it is ready. Linked here, on the render
+        // thread, it stopped the picture for 40-70 s at a scene's first frames on RTX 50-series cards - one core
+        // busy, "no draw waiting for shaders" - twice in a 2026-11-28 player's log (RTX 5070 Ti, game 1.0.0), and
+        // kertel1991's (#188, RTX 5080) never came back; an RTX 4090 links it at once)
+        if (pr->huge) queue_job(link_or_build_pipeline, pp, 0);
+        else if (g_vk.gpl && link_pipeline(pp)) {}
+        else if (!sync_shaders()) queue_job(build_pipeline, pp, 0);
         else run_job(build_pipeline, pp);
     }
 have_pipe:
