@@ -916,7 +916,7 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
     uint64_t total = linear ? layer_size : tegra_total_size(&t->layout);
     if (linear && (t->layout.layers != 1 || t->layout.depth != 1 || t->layout.levels != 1 ||
         t->stride < ((uint64_t)t->width + fi->bw - 1) / fi->bw * fi->bpb ||
-        (t->pool && (t->pool_offset > t->pool->size || total > t->pool->size - t->pool_offset)))) return;
+        (t->pool && (t->pool_offset > t->pool_size || total > t->pool_size - t->pool_offset)))) return;
     b->checked_frame = frame;
     prof_tex_checks++;
     if (full_hash_budget_frame != frame) { full_hash_budget_frame = frame; full_hash_budget = 4 << 20; }

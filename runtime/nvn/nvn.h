@@ -28,8 +28,9 @@ typedef struct NvnTexture {
     uint8_t swizzle[4];
     uint64_t stride;
     uint64_t addr;  // guest address of texel storage
-    NvnPool *pool;
+    NvnPool *pool;  // (as made: the pool can be finalized - freed - before the texture; never read through, see pool_size)
     uint64_t pool_offset;
+    uint64_t pool_size;  // the pool's size when the texture was made (#205: read through pool after the pool was gone)
     void *backend;  // renderer-side texture
     uint64_t debug_id;
     char label[64];

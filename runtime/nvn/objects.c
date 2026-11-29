@@ -848,6 +848,7 @@ static NvnTexture *texture_from_builder(uint64_t b) {
     t->pool = pool ? HOST(NvnPool, pool) : NULL;
     t->pool_offset = G(uint64_t, b, 0x40);
     t->addr = t->pool ? t->pool->storage + t->pool_offset : 0;
+    t->pool_size = t->pool ? t->pool->size : 0;
     builder_layout(b, &t->layout);
     if (nvn_flags_linear(t->flags)) t->stride = builder_pitch(b, &t->layout);
     t->debug_id = next_debug_id++;

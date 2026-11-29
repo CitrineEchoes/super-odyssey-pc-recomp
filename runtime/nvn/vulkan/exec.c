@@ -8135,7 +8135,7 @@ static void linear_writeback(void) {
         // SetStride alone does not select pitch-linear storage (see builder_storage_size).
         // In particular agl can leave a pitch on a block-linear render target. Copying
         // stride * height there writes beyond the allocation the builder requested.
-        if (!t || !(t->flags & 0x10) || !t->pool || t->pool_offset > t->pool->size) continue;
+        if (!t || !(t->flags & 0x10) || !t->pool || t->pool_offset > t->pool_size) continue;
         TexBackend *b = t ? (TexBackend *)t->backend : NULL;
         const FormatInfo *fi = t ? t->layout.fmt : NULL;
         // (only the formats the game's CPU readers take: F16 - R16F, RG16F, RGBA16F - and RGBA8. The R32F linear targets
@@ -8146,7 +8146,7 @@ static void linear_writeback(void) {
             continue;
         uint64_t row = (uint64_t)t->width * fi->bpb;
         if (!t->height || t->stride < row || t->stride / fi->bpb > UINT32_MAX || t->addr < HEAP_BASE) continue;
-        uint64_t available = t->pool->size - t->pool_offset;
+        uint64_t available = t->pool_size - t->pool_offset;
         // The final row has no trailing padding in VkBufferImageCopy's destination range.
         if (row > available || (t->height > 1 && t->stride > (available - row) / (t->height - 1))) continue;
         uint64_t off = t->addr - HEAP_BASE, size = t->stride * (uint64_t)(t->height - 1) + row;
