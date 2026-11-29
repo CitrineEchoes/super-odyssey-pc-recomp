@@ -6,18 +6,23 @@
 #
 #   1. Bump runtime/version.h and runtime/platform/windows.rc; commit locally.
 #   2. Push that commit to ci/release-<version> (not main): GitHub builds the Windows zip and the Linux AppImage on
-#      clean machines. Download both.
+#      clean machines. Download both. The catalog probe (step 5) starts on the AppImage right away, beside step 3.
 #   3. Windows: run the downloaded zip's exe on a copied save until it is playing in Cap Kingdom (a first run after a
 #      change to the game code's sources rebuilds that code first, as players' setups do) and take a screenshot.
 #      3b/3c. The zip's setup shader passes on a fresh cache: the pipeline seed must still build, and a new player's
-#      play from that cache must translate (almost) no shaders itself.
+#      play from that cache must translate (almost) no shaders itself. Only when what they guard changed since the
+#      last release (the shader translator, the seed, the shader lists) or with FULL=1.
 #   3d. Regression checks against the last release (tools/regression.py): no failed shaders, the kingdoms' pictures,
-#      a ride on 8 threads, Continue on a set of saves, the AMD dust - before anything is published.
-#   4. Linux: if the Steam Deck (DECK) answers, start the AppImage there with no Vulkan driver and normally - each must
-#      show a window - and play it for 2 minutes from the installed save. Skipped with a warning when it doesn't.
+#      a ride on 8 threads, Continue on a set of saves, the AMD dust. Only with FULL=1 (~45 min).
+#   4. Linux on the Steam Deck (DECK): the AppImage with no Vulkan driver and normally, then 2 minutes of play. Only
+#      with WITH_DECK=1 (a change that is the Deck's own).
 #   5. The AppImage catalog's own test (the private probe repository) on the downloaded AppImage, before publishing.
 #   6. Only if all passed: push the commit to main and create the GitHub release with both packages.
 #   7. The probe again on the published file; the ci/ branch and the staging build are removed.
+#
+# The owner, 2026-11-29: a release takes ~20 minutes at most - the regression checks and the Deck took it to ~3 hours.
+# By default: the build (~8 min), the Windows play (~3 min), the probe beside it, publishing, the last probe (~2 min).
+# FULL=1 tools/release.sh ...: every check as before.
 #
 # Look at the screenshots it names before telling anyone: it checks "runs and shows a window", not "looks right".
 #
@@ -37,6 +42,8 @@ NOTES=${2:?usage: tools/release.sh <version> <release-notes.md>}
 SEEDDATA=${SEEDDATA:-$TESTDATA}
 [ -f "$SEEDDATA/extracted/romfs.bin" ] || { echo "no $SEEDDATA/extracted/romfs.bin: set SEEDDATA (tools/release.local.sh) to game files set up by the setup"; exit 1; }
 DECK=${DECK:-}
+FULL=${FULL:-0}
+WITH_DECK=${WITH_DECK:-$FULL}
 REPO=Simon3Sarkis/super-odyssey-pc-recomp
 PROBE=Simon3Sarkis/sopr-catalog-probe
 BRANCH=ci/release-$VERSION
@@ -50,10 +57,25 @@ say() { echo; echo "== $*"; }
 trap '[ -e "$WORK/seedcheck/extracted" ] && cmd /c rmdir "$(cygpath -w "$WORK/seedcheck/extracted")" > /dev/null 2>&1; echo "(work folder kept: $WORK)"' EXIT
 
 probe() {  # url -> runs the catalog probe on it, fails unless both of its checks find the window
+    probe_start "$1" && probe_wait
+}
+PROBE_RUN=
+probe_start() {  # url -> starts the probe (PROBE_RUN: its run)
+    local before; before=$(gh run list --repo "$PROBE" --workflow probe.yml --limit 1 --json databaseId -q '.[0].databaseId')
     gh workflow run probe.yml --repo "$PROBE" -f "url=$1" >/dev/null
-    sleep 12
-    local id; id=$(gh run list --repo "$PROBE" --workflow probe.yml --limit 1 --json databaseId -q '.[0].databaseId')
-    gh run watch "$id" --repo "$PROBE" --exit-status >/dev/null
+    PROBE_RUN=
+    for i in $(seq 1 24); do
+        sleep 5
+        PROBE_RUN=$(gh run list --repo "$PROBE" --workflow probe.yml --limit 1 --json databaseId -q '.[0].databaseId')
+        [ -n "$PROBE_RUN" ] && [ "$PROBE_RUN" != "$before" ] && return 0
+    done
+    return 1
+}
+probe_wait() { gh run watch "$PROBE_RUN" --repo "$PROBE" --exit-status >/dev/null; }
+# whether files changed since the last release (the tag before this version): what 3b / 3c guard
+changed_since_last() {
+    local last; last=$(git describe --tags --abbrev=0 --match 'v*' HEAD~1 2>/dev/null) || return 0
+    ! git diff --quiet "$last" HEAD -- "$@"
 }
 
 say "1/7  version $VERSION"
@@ -79,6 +101,11 @@ gh run download "$RUN" --repo "$REPO" -D "$WORK"
 ZIP=$(ls "$WORK"/windows-zip/*-"$VERSION"-windows.zip)
 APP=$(ls "$WORK"/linux-appimage/*-"$VERSION"-linux-x86_64.AppImage)
 echo "built: $(basename "$ZIP"), $(basename "$APP")"
+# (the catalog probe of step 5 runs on GitHub meanwhile: its result is waited for there)
+gh release delete staging --repo "$PROBE" -y --cleanup-tag 2>/dev/null || true
+gh release create staging --repo "$PROBE" --prerelease --title staging --notes "release.sh staging build, not a release" "$APP" >/dev/null
+probe_start "https://github.com/$PROBE/releases/download/staging/$(basename "$APP" | tr ' ' '.')" ||
+    { echo "the catalog probe didn't start - not releasing"; exit 1; }
 
 say "3/7  Windows: the zip's exe, playing in Cap Kingdom"
 mkdir -p "$WORK/win" && /c/Windows/System32/tar.exe -xf "$ZIP" -C "$WORK/win"
@@ -91,6 +118,9 @@ grep -aE "FATAL|\*\*\* " "$WORK/windows.log" && { echo "the Windows run hit an e
 [ -f "$WORK/windows-play.png" ] || { echo "the Windows run never reached gameplay ($WORK/windows.log)"; exit 1; }
 echo "ok: $(grep -a fps "$WORK/windows.log" | tail -1 | cut -c1-50); look at $WORK/windows-play.png"
 
+SHADER_SRCS=(runtime/nvn/maxwell runtime/nvn/vulkan/shaders.c runtime/nvn/vulkan/known_programs.txt data/pipeline-seed.bin.zst
+             data/shader-variants.bin data/shader-fills.bin data/prep-index.bin)
+if [ "$FULL" = 1 ] || changed_since_last "${SHADER_SRCS[@]}"; then
 say "3b/7  Windows: the shipped pipeline seed against this build's shaders"
 # The setup compiles the pipelines in pipeline-seed.bin ahead. Its recipes name translated shaders by key, so a change
 # to the shader translator can leave them pointing at nothing: 0.5.0 shipped a seed whose recipes were 63% unusable
@@ -136,20 +166,29 @@ echo "$CENSUS"; grep -a "\[census\] compiled" "$WORK/play.log" | tail -1
 TN=$(echo "$CENSUS" | sed -E 's/.*not prepared ([0-9]+).*/\1/')
 [ "$TN" -le 50 ] || { echo "the game translated $TN shaders a setup should have - not releasing ($WORK/play.log)"; exit 1; }
 echo ok
+else
+say "3b-3c/7  skipped: no change to the shader translator, the seed or the shader lists since the last release (FULL=1 runs them)"
+fi
 
-say "3d/7  regression checks against the last release (tools/regression.py)"
 # Shaders that fail (1.0.3 shipped 20 its own logs showed), every kingdom's picture against the last release's, a 90 s
 # ride on 8 threads (#177's stutter), Continue on a set of saves, the AMD dust (#103). Test copies only: GATE_* in
-# tools/release.local.sh. The results become the next release's baseline after publishing (step 6).
-if [ -n "${GATE_141:-}" ]; then
+# tools/release.local.sh. The results become the next release's baseline after publishing (step 6). FULL=1 only.
+REGRESSION=0
+if [ "$FULL" != 1 ]; then
+    say "3d/7  regression checks skipped (FULL=1 runs them, ~45 min)"
+elif [ -n "${GATE_141:-}" ]; then
+    say "3d/7  regression checks against the last release (tools/regression.py)"
+    REGRESSION=1
     python tools/regression.py check --exe "$WORK/win/Super Odyssey PC Recomp/SuperOdysseyRecomp.exe" --out "$WORK/regression"         --log "$WORK/windows.log" --log "$WORK/seed-all.log" --log "$WORK/seed-recorded.log" --log "$WORK/play.log" ||
         { echo "regression checks failed - not releasing ($WORK/regression: results.json, tour-*/report.html)"; exit 1; }
 else
     echo "WARNING: no GATE_141 in tools/release.local.sh - regression checks skipped"
 fi
 
-say "4/7  Linux on the Steam Deck"
-if [ -n "$DECK" ] && timeout 15 $SSH "$DECK" true 2>/dev/null; then
+if [ "$WITH_DECK" != 1 ]; then
+say "4/7  Steam Deck skipped (WITH_DECK=1 runs it, for a change that is the Deck's own)"
+elif [ -n "$DECK" ] && timeout 15 $SSH "$DECK" true 2>/dev/null; then
+    say "4/7  Linux on the Steam Deck"
     # (one fixed name the Deck's scripts use: ~/sopr/ai-case.sh, ~/sopr/deck-boot-ov.sh - its test data folder, never
     # the real install; a game code rebuild there takes ~20 min before its 2 minutes of play)
     timeout 300 $SCP "$APP" "$DECK:sopr/build/release-check.AppImage"
@@ -170,11 +209,8 @@ else
     echo "WARNING: the Steam Deck isn't reachable - the Linux build is covered only by the catalog probe below"
 fi
 
-say "5/7  the AppImage catalog's test, before publishing"
-gh release delete staging --repo "$PROBE" -y --cleanup-tag 2>/dev/null || true
-gh release create staging --repo "$PROBE" --prerelease --title staging --notes "release.sh staging build, not a release" "$APP" >/dev/null
-probe "https://github.com/$PROBE/releases/download/staging/$(basename "$APP" | tr ' ' '.')" ||
-    { echo "the catalog probe failed on the build - not releasing"; exit 1; }
+say "5/7  the AppImage catalog's test, before publishing (started after the build)"
+probe_wait || { echo "the catalog probe failed on the build - not releasing"; exit 1; }
 echo ok
 
 say "6/7  publishing v$VERSION"
@@ -188,7 +224,7 @@ gh workflow run macos-build.yml --repo "$REPO" --ref main -f version="$VERSION" 
     echo "macOS DMG: building on GitHub, added to the release when done (Actions > macos-build)" ||
     echo "macOS DMG: the workflow didn't start - run it by hand: gh workflow run macos-build.yml --ref main -f version=$VERSION"
 
-[ -n "${GATE_141:-}" ] && python tools/regression.py accept --out "$WORK/regression"  # (the next release's baseline)
+[ "$REGRESSION" = 1 ] && python tools/regression.py accept --out "$WORK/regression"  # (the next release's baseline)
 
 say "7/7  the catalog's test on the published file"
 if probe "https://github.com/$REPO/releases/download/v$VERSION/$(basename "$APP" | tr ' ' '.')"; then
