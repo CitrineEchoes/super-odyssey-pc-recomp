@@ -694,9 +694,10 @@ static struct {
 // Bluetooth bursts, mixed with the game's clock whenever the sensor went quiet for 20 ms - one counter flipped the shake
 // every third state of either, so the 15 ms rhythm the game takes for a spin came out uneven (#204: the spin 20% of the
 // time; #168: holding it rolled less and less). Without a gyro (the clock that worked) nothing changes.
+static _Atomic uint64_t flick_inject_until_ns;  // (the spin throw button: a sideways flick until then - motion_push)
 static bool shake_held(uint64_t now) {
     return (!g_settings.shake_homing && (atomic_load(&shake_pad_down) || bound_key(g_settings.motion_shake_key))) ||
-           now < atomic_load(&shake_inject_until_ns);
+           now < atomic_load(&shake_inject_until_ns) || now < atomic_load(&flick_inject_until_ns);
 }
 // One 5 ms state into the history (motion_lock held): the readings now, through the menu gate, or the shake
 static void motion_push(uint64_t now) {
@@ -779,9 +780,29 @@ static void motion_push(uint64_t now) {
     // Cappy and then asks for a short shake here, which with Cappy out is the homing attack)
     bool held = shake_held(now);
     if (held && !menu_input_captured()) {
+        // The game's motion (al::JoyPadAccelPoseAnalyzer, 1.0.0 0x8656e0): a swing is the acceleration's rise, gravity
+        // taken out through the controller's pose; its direction - which throw it is - is the turn rate averaged over
+        // six states, (-y, -x) turned by the pose's roll (calcHistory 0x864b80, PlayerInput::getSwingThrowDir /
+        // isThrowTypeLeftRight / isThrowTypeRolling): a turn about y is sideways (the spin throw), about x up / down,
+        // none at all a plain throw. The shake turned about z only, its sign flipping every 15 ms - a direction of zero:
+        // mostly plain throws, a spin only when the real gyro's noise tipped it (#204, #145), and the real pose (how the
+        // controller was held) turned it into an up throw. Now the pose is held at rest while it shakes, and the spin
+        // throw button flicks: the same shake (the swing), turning steadily about y.
+        // (the Shake button too: with Cappy on Mario's head a shake is the spin throw #204 expected; out, the homing
+        // attack, and held while rolling, the rolls - neither asks for a direction. ODYSSEY_SHAKE_TURN_Z=1: about z, as before)
+        static int turn_z = -1;
+        if (turn_z < 0) turn_z = getenv("ODYSSEY_SHAKE_TURN_Z") && atoi(getenv("ODYSSEY_SHAKE_TURN_Z"));
+        bool flick = now < atomic_load(&flick_inject_until_ns) || !turn_z;
         bool flip = (mot.shake_ticks++ / 3) & 1;
         f[0] = 0, f[1] = flip ? 3.5f : -3.5f, f[2] = -1;
-        f[3] = 0, f[4] = 0, f[5] = flip ? 1.5f : -1.5f;
+        f[3] = 0, f[4] = flick ? 4.0f : 0, f[5] = flick ? 0 : flip ? 1.5f : -1.5f;
+        static int keep_pose = -1;  // (ODYSSEY_SHAKE_KEEP_POSE=1: the real pose kept, as before)
+        if (keep_pose < 0) keep_pose = getenv("ODYSSEY_SHAKE_KEEP_POSE") && atoi(getenv("ODYSSEY_SHAKE_KEEP_POSE"));
+        if (!keep_pose) {
+            f[6] = f[7] = f[8] = 0;
+            for (int i = 0; i < 9; i++) f[9 + i] = i % 4 == 0 ? 1.0f : 0.0f;
+            f[10] = 1e-6f, f[12] = -1e-6f;  // (exactly the identity reads as "no data": see above)
+        }
     } else mot.shake_ticks = 0;
     mot.hist_head = (mot.hist_head + 1) % 32;
     memcpy(mot.hist[mot.hist_head].f, f, sizeof f);
@@ -1688,7 +1709,10 @@ static void fill_state(Cpu *c) {
         static int spin_stick = -1;
         if (spin_stick < 0) spin_stick = getenv("ODYSSEY_SPIN_STICK") && atoi(getenv("ODYSSEY_SPIN_STICK"));
         if (spin_press && !menu && !spin_stick) {
-            atomic_store(&shake_inject_until_ns, plat_now_ns() + 250000000ull);
+            // (a sideways flick, not a shake: see motion_push. ODYSSEY_SPIN_SHAKE=1: the shake, as 1.0.9)
+            static int spin_shake = -1;
+            if (spin_shake < 0) spin_shake = getenv("ODYSSEY_SPIN_SHAKE") && atoi(getenv("ODYSSEY_SPIN_SHAKE"));
+            atomic_store(spin_shake ? &shake_inject_until_ns : &flick_inject_until_ns, plat_now_ns() + 250000000ull);
             spin_press = false;
         }
         if (spin_press && !menu && (!spin_at || tick + 1 - spin_at > 24)) spin_at = tick + 1;
