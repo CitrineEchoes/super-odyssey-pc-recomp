@@ -196,6 +196,12 @@ static void signal_guest_event(Cpu *c, uint64_t event) {
 }
 
 static void ok(Cpu *c) { c->x[0] = 0; }
+// ODYSSEY_LOG_MOVIE=1: seeks, the end of a file, and the decoder's input around the end (looping videos, #200)
+static bool movie_dbg(void) {
+    static int v = -1;
+    if (v < 0) v = getenv("ODYSSEY_LOG_MOVIE") != NULL;
+    return v;
+}
 
 // ------------------------------------------------------------------ Extractor
 typedef struct {
@@ -282,7 +288,7 @@ static void ex_fill(Extractor *e) {
         g_skip_held = held, g_skip_pressed_at = pressed_at;
     }
     while (!e->have_pkt && !e->eof) {
-        if (av_read_frame(e->fmt, e->pkt) < 0) { e->eof = true; break; }
+        if (av_read_frame(e->fmt, e->pkt) < 0) { e->eof = true; if (movie_dbg()) LOG("[movie] end of file\n"); break; }
         if (e->selected & (1ull << e->pkt->stream_index)) e->have_pkt = true;
         else av_packet_unref(e->pkt);
     }
@@ -360,10 +366,15 @@ static void ex_select_track(Cpu *c) {
     c->x[0] = 0;
 }
 
+// The end of the file: movie::Status 0x2000, end of stream. The game's player (1.4.1 0x7000458940) loops a looping
+// video only on that status - its extractor seeked back to 0 (SeekTo) and read on; any other status sends the decoder
+// the end of the stream. With 1 here, a looping video played once and its screen stayed blank (#200: the cake video in
+// Shiveria Town's hall), the player sending the end of the stream for ever.
+#define MOVIE_STATUS_END_OF_STREAM 0x2000
 static void ex_get_sample_track(Cpu *c) {
     Extractor *e = self_state(c);
     ex_fill(e);
-    if (!e->have_pkt) { c->x[0] = 1; return; }
+    if (!e->have_pkt) { c->x[0] = e->eof ? MOVIE_STATUS_END_OF_STREAM : 1; return; }
     uint64_t t = 0;
     for (int i = 0; i < e->ntracks; i++) if (e->map[i] == e->pkt->stream_index) t = (uint64_t)i;
     *(uint64_t *)(uintptr_t)c->x[1] = t;
@@ -374,7 +385,7 @@ static void ex_read(Cpu *c) {
     Extractor *e = self_state(c);
     MBuffer b = buf_load(c->x[1]);
     ex_fill(e);
-    if (!e->have_pkt) { c->x[0] = 1; return; }
+    if (!e->have_pkt) { c->x[0] = e->eof ? MOVIE_STATUS_END_OF_STREAM : 1; return; }
     uint32_t n = (uint32_t)e->pkt->size;
     if (n > b.capacity) { LOG("[movie] packet %u > buffer %llu\n", n, b.capacity); n = (uint32_t)b.capacity; }
     memcpy((void *)(uintptr_t)b.base, e->pkt->data, n);
@@ -406,7 +417,8 @@ static void ex_seek(Cpu *c) {
     if (!e->fmt) { c->x[0] = 1; return; }
     if (e->have_pkt) { av_packet_unref(e->pkt); e->have_pkt = false; }
     e->eof = false;
-    av_seek_frame(e->fmt, -1, (int64_t)c->x[1], AVSEEK_FLAG_BACKWARD);
+    int sr = av_seek_frame(e->fmt, -1, (int64_t)c->x[1], AVSEEK_FLAG_BACKWARD);
+    if (movie_dbg()) LOG("[movie] seek to %lld us (mode %llu): %d\n", (long long)c->x[1], (unsigned long long)c->x[2], sr);
     c->x[0] = 0;
 }
 
@@ -736,6 +748,12 @@ static void dec_send_input(Cpu *c) {
     int idx = (int)c->x[1], off = (int)c->x[2], size = (int)c->x[3];
     int64_t time = (int64_t)c->x[4];
     uint32_t flags = (uint32_t)c->x[5];
+    if (movie_dbg()) {
+        static int n;
+        if ((flags || size <= 0 || n_frames >= 620) && n++ < 80)
+            LOG("[movie] %s send: idx %d size %d time %lld flags %x (frames %llu, lr %llx)\n", d->video ? "video" : "audio", idx, size,
+                (long long)time, flags, (unsigned long long)n_frames, (unsigned long long)c->x[30]);
+    }
     // The decode is host work, done in the game's decoder thread: its emulated core is handed on meanwhile, as the
     // Switch's hardware decoder runs beside the CPU. Held, the thread kept the game's main thread waiting for its core
     // while a tutorial video played: Cap Kingdom ran ~50 FPS for its first seconds (kernel.c core gates).
@@ -782,6 +800,11 @@ static void dec_acquire_output(Cpu *c) {
     memmove(d->ready, d->ready + 1, --d->nready * sizeof *d->ready);
     int remaining = d->nready;
     pthread_mutex_unlock(&d->lock);
+    if (movie_dbg() && (r.flags & MOVIE_EOS)) {
+        static int n;
+        if (n++ < 6) LOG("[movie] %s output: end of stream handed out (time %lld, lr %llx)\n", d->video ? "video" : "audio",
+                         (long long)r.time, (unsigned long long)c->x[30]);
+    }
     *(int32_t *)(uintptr_t)c->x[1] = r.idx;
     if (c->x[2]) *(int64_t *)(uintptr_t)c->x[2] = r.time;
     if (c->x[3]) *(uint32_t *)(uintptr_t)c->x[3] = r.flags;
@@ -943,11 +966,19 @@ HLE_FUNC("_ZN5movie9ExtractorC1ENS_13ContainerTypeENS_9CacheSizeE", movie_extrac
     movie_track(0, e, true);
 }
 
+static void dec_slot_log(Cpu *c, int slot) {
+    if (movie_dbg()) LOG("[movie] decoder slot %d called (x1 %llx x2 %llx)\n", slot, (unsigned long long)c->x[1], (unsigned long long)c->x[2]);
+    c->x[0] = 0;
+}
+static void dec_slot7(Cpu *c) { dec_slot_log(c, 7); }
+static void dec_slot8(Cpu *c) { dec_slot_log(c, 8); }
+static void dec_slot16(Cpu *c) { dec_slot_log(c, 16); }
+
 HLE_FUNC("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatE", movie_decoder_ctor2) {
     if (!g_dec_vt2) {
         HostFn f[19] = {dec_dtor, dec_dtor, dec_configure, dec_register_events, dec_get_output_format,
-                        dec_start, dec_stop, ok, ok, dec_acquire_input, dec_get_input_buffer, dec_send_input,
-                        dec_acquire_output, dec_get_output_buffer, dec_output_buffer_size, dec_release_output, ok,
+                        dec_start, dec_stop, dec_slot7, dec_slot8, dec_acquire_input, dec_get_input_buffer, dec_send_input,
+                        dec_acquire_output, dec_get_output_buffer, dec_output_buffer_size, dec_release_output, dec_slot16,
                         movie_log_slot, dec_get_output_buffer_format};
         g_dec_vt2 = make_vtable(f, 19, "Decoder2");
     }
