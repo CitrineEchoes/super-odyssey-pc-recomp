@@ -531,8 +531,12 @@ static void create_device(void) {
     // Vulkan 1.3.215: #122) and the current one too (0.9.0 had it off on the legacy one only: #148, same address).
     // Left off on every Intel Windows driver: the shadow map clips casters past its range instead, as before 0.3.1.
     // ODYSSEY_DEPTH_CLAMP=1 / =0 still forces it on / off (exec.c).
+    // (#163, #199: with it left off in our pipelines only, 1.0.0 and 1.0.2 still crashed at the same address - in
+    // vkCmdBeginRendering of the game's first shadow-map pass, right after its nvnCommandBufferSetDepthClamp - on the
+    // legacy driver; the device's feature was still enabled. Now not enabled either.)
     if (g_vk.props.vendorID == 0x8086 && !getenv("ODYSSEY_DEPTH_CLAMP")) {
         g_vk.features_depth_clamp = false;
+        b->depthClamp = VK_FALSE;
         LOG("[vk] depth clamp: off on this Intel driver (Vulkan %u.%u.%u; Intel's Windows drivers crash with it)\n",
             VK_API_VERSION_MAJOR(g_vk.props.apiVersion), VK_API_VERSION_MINOR(g_vk.props.apiVersion), VK_API_VERSION_PATCH(g_vk.props.apiVersion));
     }
