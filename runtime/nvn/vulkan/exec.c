@@ -6345,7 +6345,12 @@ static bool link_pipeline(Pipe *pp);
 // (a worker's job: a pipeline from its program's libraries, else built whole - the huge shader's, off the render thread)
 static void link_or_build_pipeline(void *arg) {
     Pipe *pp = arg;
-    if (!(g_vk.gpl && link_pipeline(pp))) build_pipeline(pp);
+    bool linked = g_vk.gpl && link_pipeline(pp);
+    if (!linked) build_pipeline(pp);
+    static _Atomic int n;
+    if (pp->async_link && !pp->k.prog->huge && atomic_fetch_add(&n, 1) < 8)
+        LOG("[shader] program fs=%llx: its fill-mode %d pipeline %s on a worker (state %d)\n",
+            (unsigned long long)pp->k.prog->code[1], pp->k.poly_fill, linked ? "linked" : "built whole", atomic_load(&pp->state));
 }
 static bool link_pipeline(Pipe *pp) {
     PipeKey *k = &pp->k;
