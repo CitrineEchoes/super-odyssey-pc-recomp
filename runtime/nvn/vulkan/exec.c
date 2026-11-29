@@ -1860,9 +1860,28 @@ static bool built(_Atomic int *state, Prog *p) {
             (unsigned long long)renderer_present_count());
     if (s == 0 && (sync_shaders() || g_draw_must_wait)) {
         uint64_t t0 = plat_now_ns();
+        // A frame's draws wait 300 ms at most between them (#210): a build that takes longer - a library the driver
+        // compiles, ~3 s each on RTX 50-series cards - leaves its draw out of this frame instead of holding the picture
+        // (each draw waited up to 10 s). ODYSSEY_BUILD_WAIT_MS=<ms> a frame (10000: as before).
+        static uint64_t budget_frame = ~0ull, budget_used_ns;
+        static double budget_ms = -1;
+        if (budget_ms < 0) { const char *e = getenv("ODYSSEY_BUILD_WAIT_MS"); budget_ms = e ? atof(e) : 300.0; }
+        uint64_t fr = renderer_present_count();
+        if (fr != budget_frame) budget_frame = fr, budget_used_ns = 0;
+        uint64_t budget_ns = (uint64_t)(budget_ms * 1e6);
+        uint64_t limit = budget_used_ns < budget_ns ? budget_ns - budget_used_ns : 0;
+        if (limit > 10000000000ull) limit = 10000000000ull;
         kernel_block_begin();  // (the core's other threads run meanwhile: loading)
         atomic_store(&g_wait_prog, (uintptr_t)p), atomic_store(&g_wait_since, t0);  // (stall_watch)
-        while ((s = atomic_load(state)) == 0 && plat_now_ns() - t0 < 10000000000ull) SDL_DelayNS(200000);
+        while ((s = atomic_load(state)) == 0 && plat_now_ns() - t0 < limit) SDL_DelayNS(200000);
+        budget_used_ns += plat_now_ns() - t0;
+        if (s == 0) {
+            atomic_store(&g_frame_incomplete, true);  // (this frame isn't shown: the window keeps the last one, as above)
+            if (p) remember_frame_hold(p);
+            static int n;
+            if (n++ < 8) LOG("[shtime] frame %llu: a draw's build still running after the frame's %.0f ms wait: drawn when ready\n",
+                             (unsigned long long)fr, budget_ms);
+        }
         atomic_store(&g_wait_since, 0);
         if (plat_now_ns() - t0 >= 1000000000ull) wait_report(p, (plat_now_ns() - t0) / 1e6, s);
         if (shader_time_ms() >= 0 && (plat_now_ns() - t0) / 1e6 >= shader_time_ms())
@@ -4100,7 +4119,16 @@ static void prog_need(Prog *p) {
     t_build_here = true;
     if (atomic_load(&p->step) == PSTEP_TRANSLATE) translate_program(p);  // (a huge one goes on off-thread from there)
     if (atomic_load(&p->step) == PSTEP_COMPILE && !p->huge) compile_program(p);
-    if (atomic_load(&p->step) == PSTEP_LIBS && !p->huge) build_libs(p);
+    // The libraries the driver has saved are taken here; one it must compile goes to a worker - the draw waits for it
+    // within the frame's budget (built). Compiled here, one after another, a scene's first frame stood 41 s on an
+    // RTX 5070 Ti (#210: 18 libraries, ~3 s each on RTX 50-series drivers; the workers make them side by side).
+    // ODYSSEY_SYNC_LIBS_HERE=1: compiled here, as before.
+    static int libs_here = -1;
+    if (libs_here < 0) libs_here = getenv("ODYSSEY_SYNC_LIBS_HERE") && atoi(getenv("ODYSSEY_SYNC_LIBS_HERE"));
+    if (atomic_load(&p->step) == PSTEP_LIBS && !p->huge) {
+        if (libs_here) build_libs(p);
+        else if (!libs_from_cache(p)) prog_urge(p);
+    }
     t_build_here = false;
 }
 
@@ -5302,6 +5330,12 @@ static VkPipeline shader_lib_make(Prog *p, bool frag, int fill, bool cached_only
                     p->code[1], t0);
     // (a library the driver found in the game's pipeline cache counts as "from cache", as a cached_only one: they were all
     // "compiled" before - 1,456 in a new player's opening that were cache hits, 2026-11-24)
+    {   // ODYSSEY_TEST_LIB_DELAY_MS=<ms> (tests): each library the driver compiles takes this much longer - an RTX 50-series
+        // driver's ~3 s on a fast PC (#210)
+        static double delay = -1;
+        if (delay < 0) delay = getenv("ODYSSEY_TEST_LIB_DELAY_MS") ? atof(getenv("ODYSSEY_TEST_LIB_DELAY_MS")) : 0;
+        if (delay > 0 && lib && !capture_only && !cached_only && !t_lib_hit && !g_vk.headless) SDL_DelayNS((uint64_t)(delay * 1e6));
+    }
     if (!capture_only) build_census(p, cached_only || (lib && t_lib_hit) ? 2 : 1, t0);
     return lib;
 }
