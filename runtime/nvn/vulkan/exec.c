@@ -3856,12 +3856,100 @@ static void variant_append(const VariantRec *rp) {  // (cache/shader-variants.bi
     pthread_mutex_unlock(&lock);
 }
 static VariantRec *variants_load(int *n);
-// (device.c: the mark of the variants a preparation made) the list's identity, 0 when there is none
+
+// ---- shader fill versions: programs drawn with depth clamp (the sun's shadow maps) or as lines, so the shader
+// preparation makes those pre-rasterization libraries too. A library is compiled per fill mode (PipeKey.poly_fill:
+// bit 0 fill, bit 1 depth clamp), and the preparation made only the usual one (fill, no clamp): a shadow map's first
+// draw of a program compiled its depth-clamp version then. A few ms on most GPUs; on RTX 50-series cards some took
+// seconds - #160, 1.0.6, RTX 5070 Ti: the picture stood 30 s on arriving in Metro Kingdom, six such compiles
+// (census "compiled other 6 (30427 ms)") during its first shadow-map frame. Each one a draw asks for is recorded here
+// (cache/shader-fills.bin: the program as VariantRec, and the fill modes it was drawn with), the release ships the
+// list collected on tours (data/shader-fills.bin), and the preparation makes them (pc_fills). One not made yet is
+// compiled on a worker while its draws are skipped (draw_), never on the render thread.
+typedef struct { VariantRec prog; uint32_t fills, reserved; } FillRec;  // (fills: bit f = poly_fill f)
+#define FILLS_MAGIC 0x314C4946u  // "FIL1"
+static void fill_record(const Prog *p, int fill) {
+    if (g_vk.headless || fill == 1 || fill < 0 || fill > 3) return;
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static uint64_t seen[4096];
+    static int nseen;
+    FillRec r;
+    memset(&r, 0, sizeof r);
+    r.prog.vh = variant_code_hash((const uint8_t *)(uintptr_t)p->code[0], p->cmax[0], STAGE_VERTEX);
+    r.prog.fh = variant_code_hash((const uint8_t *)(uintptr_t)p->code[1], p->cmax[1], STAGE_FRAGMENT);
+    r.prog.vkey = p->vkey, r.prog.fkey = p->fkey;
+    r.prog.fkey.vs_out_mask = 0;  // (as variant_record)
+    r.fills = 1u << fill;
+    uint64_t id = hash_words(2, &r, sizeof r);
+    pthread_mutex_lock(&lock);
+    static bool loaded;  // (what the file has from earlier runs: not written again - it grew by the same records each start)
+    if (!loaded) {
+        loaded = true;
+        FILE *f = fopen("cache/shader-fills.bin", "rb");
+        VariantHeader h;
+        if (f && fread(&h, sizeof h, 1, f) == 1 && h.magic == FILLS_MAGIC && h.key_size == sizeof(ShaderKey))
+            for (FillRec o; nseen < 4096 && fread(&o, sizeof o, 1, f) == 1;) seen[nseen++] = hash_words(2, &o, sizeof o);
+        if (f) fclose(f);
+    }
+    bool dup = false;
+    for (int i = 0; i < nseen && !dup; i++) dup = seen[i] == id;
+    if (!dup && nseen < 4096) {
+        seen[nseen++] = id;
+        mkdir("cache", 0755);
+        FILE *f = fopen("cache/shader-fills.bin", "ab");
+        if (f) {
+            fseek(f, 0, SEEK_END);  // (see variant_append)
+            if (ftell(f) == 0) {
+                VariantHeader h = {FILLS_MAGIC, sizeof(ShaderKey), 0, 0};
+                fwrite(&h, sizeof h, 1, f);
+            }
+            fwrite(&r, sizeof r, 1, f);
+            fclose(f);
+        }
+    }
+    pthread_mutex_unlock(&lock);
+}
+// the shipped list and this install's, one record per program (its fill modes merged); n: how many
+static FillRec *fills_load(int *n) {
+    *n = 0;
+    FillRec *out = NULL;
+    int cap = 0;
+    char shipped[1100];
+    const char *files[2] = {rt_resource("shader-fills.bin", "data/shader-fills.bin", shipped, sizeof shipped) ? shipped : NULL,
+                            "cache/shader-fills.bin"};
+    for (int fi = 0; fi < 2; fi++) {
+        FILE *f = files[fi] ? fopen(files[fi], "rb") : NULL;
+        if (!f) continue;
+        VariantHeader h;
+        if (fread(&h, sizeof h, 1, f) == 1 && h.magic == FILLS_MAGIC && h.key_size == sizeof(ShaderKey)) {
+            FillRec r;
+            while (fread(&r, sizeof r, 1, f) == 1) {
+                int i = 0;
+                while (i < *n && memcmp(&out[i].prog, &r.prog, sizeof r.prog)) i++;
+                if (i < *n) { out[i].fills |= r.fills & 0xDu; continue; }
+                if (*n == cap) {
+                    FillRec *m = realloc(out, (size_t)(cap = cap ? cap * 2 : 64) * sizeof *out);
+                    if (!m) break;
+                    out = m;
+                }
+                r.fills &= 0xDu;  // (0, 2, 3: fill mode 1 is made anyway)
+                r.reserved = 0;
+                out[(*n)++] = r;
+            }
+        }
+        fclose(f);
+    }
+    return out;
+}
+// (device.c: the mark of the variants a preparation made) the lists' identity, 0 when there are none
 uint64_t vk_variants_hash(void) {
-    int n;
+    int n, nf;
     VariantRec *v = variants_load(&n);
+    FillRec *fl = fills_load(&nf);
     uint64_t h = n ? hash_words(0x7A41ull, v, (size_t)n * sizeof *v) : 0;
+    if (nf) h = hash_words(h ^ 0xF111ull, fl, (size_t)nf * sizeof *fl);
     free(v);
+    free(fl);
     return h;
 }
 // the shipped list and this install's (duplicates kept once); n: how many
@@ -4571,7 +4659,9 @@ typedef struct {
     uint32_t write_mask[8];
 } PipeKey;
 
-typedef struct { PipeKey k; VkPipeline pipe; _Atomic int state; bool recorded, first_scene; } Pipe;  // state: 0 building, 1 ready, 2 failed
+// state: 0 building, 1 ready, 2 failed. async_link: built on a worker and its draws skipped until ready, never waited
+// for (the huge shader; a fill mode's first library - see FillRec)
+typedef struct { PipeKey k; VkPipeline pipe; _Atomic int state; bool recorded, first_scene, async_link; } Pipe;
 #define PIPE_TAB 65536  // (as PROG_TAB)
 static struct { uint64_t key; Pipe *pipe; } pipe_tab[PIPE_TAB];
 
@@ -4780,6 +4870,9 @@ _Atomic uint64_t g_lib_miss_us;
 // (the setup's shader pass, pm_worker) a program compiled only for the driver's own disk cache: not into the game's
 // pipeline cache, which the game loads whole at every start - see pc_worker
 static __thread bool t_driver_cache_only;
+// (draw_: a fill mode's library at its first draw, see FillRec) cached_only also takes the library's saved pipeline
+// binary - a file read and the driver's creation from it, a few ms; no compile
+static __thread bool t_cached_takes_binary;
 // The huge shader (translate_program) is built without the game's pipeline cache, by the driver's own disk cache only:
 // the compile of it - unoptimized, still 40-70 s on RTX 50-series cards - held that cache while it ran, and every other
 // pipeline the game needed meanwhile waited on it, on the render thread: the picture stopped at a scene's first frames,
@@ -5137,7 +5230,7 @@ static VkPipeline shader_lib_make(Prog *p, bool frag, int fill, bool cached_only
     // whole picture)
     bool driver_miss = false;
     if (capture_only && !pbin) return VK_NULL_HANDLE;
-    if (pbin && !capture_only && (!cached_only || g_draw_must_wait)) {
+    if (pbin && !capture_only && (!cached_only || g_draw_must_wait || t_cached_takes_binary)) {
         pi.pNext = &f2;
         VkPipeline lib = lib_from_binary(p, &pi, frag, fill, part, &driver_miss);
         pi.pNext = f2.pNext;
@@ -5293,7 +5386,10 @@ static void make_shader_libs(Prog *p, bool cached_only) {
 
 // ---- shader preparation: translate the game archives and prepare their pipeline libraries before a fresh install boots.
 typedef struct { uint64_t spv[2]; } PrepItem;
+// huge: bit 0 the huge shader, bit 1 for the driver's own disk cache only, bits 4-7 fill modes, bit 8 only those (pc_fills)
 typedef struct { PrepItem program; uint32_t local[3], huge; } FullPrepItem;
+#define PREP_FILLS_SHIFT 4
+#define PREP_FILLS_ONLY 0x100u
 #define PRECOMPILE_LIST "cache/precompile-v3.list"  // (v3: device.c PREPARED_MARK)
 #define PRECOMPILE_NEXT "cache/precompile-v3.next"
 
@@ -5380,10 +5476,23 @@ static void *pm_worker(void *arg) {
             if (p->vs && p->fs) {
                 p->layout = make_layout(p, 2, VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT);
                 t_driver_cache_only = (item->huge & 2) != 0;
-                VkPipeline libs[2] = {shader_lib(p, false, true, false), shader_lib(p, true, true, false)};
+                VkPipeline libs[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+                if (item->huge & PREP_FILLS_ONLY) {
+                    // (pc_fills: the program's pre-rasterization library in its other fill modes - a shadow map's depth
+                    // clamp; its usual libraries come from its own entry)
+                    ok = true;
+                    for (int f = 0; f < 4; f++) {
+                        if (!(item->huge >> PREP_FILLS_SHIFT & (1u << f)) || f == 1) continue;
+                        VkPipeline lib = shader_lib(p, false, f, false);
+                        ok = ok && lib;
+                        if (lib) vkDestroyPipeline(g_vk.dev, lib, NULL);
+                    }
+                } else {
+                    libs[0] = shader_lib(p, false, true, false), libs[1] = shader_lib(p, true, true, false);
+                    ok = libs[0] && libs[1];
+                }
                 t_driver_cache_only = false;
                 if (item->huge & 2) atomic_fetch_add(&pm_driver_only, 1);
-                ok = libs[0] && libs[1];
                 for (int k = 0; k < 2; k++) if (libs[k]) vkDestroyPipeline(g_vk.dev, libs[k], NULL);
                 vkDestroyPipelineLayout(g_vk.dev, p->layout, NULL);
                 for (int k = 0; k < 2; k++) vkDestroyDescriptorSetLayout(g_vk.dev, p->set_layout[k], NULL);
@@ -5419,6 +5528,50 @@ static long pc_huge_limit;
 static VariantRec *pc_vars;
 static int pc_nvars;
 static _Atomic int pc_vars_made;
+// (fills_load: programs drawn in other fill modes - shadow maps' depth clamp - their libraries in those made too:
+// FullPrepItem.huge bits 4-7 = the fill modes, bit 8 = only those, see pm_worker)
+static FillRec *pc_fills_list;
+static int pc_nfills;
+static _Atomic int pc_fills_made;
+static void pc_fills(const PcProg *pp) {
+    const PcStage *st = pp->stages;
+    uint64_t vh = variant_code_hash(st[0].code, st[0].size, STAGE_VERTEX), fh = 0;
+    for (int i = 0; i < pc_nfills; i++) {
+        const FillRec *r = &pc_fills_list[i];
+        if (r->prog.vh != vh || !r->fills) continue;
+        if (!fh) fh = variant_code_hash(st[1].code, st[1].size, STAGE_FRAGMENT);
+        if (r->prog.fh != fh) continue;
+        ShaderKey vk = r->prog.vkey, fk = r->prog.fkey;
+        ShaderInfo *vi = maxwell_translate(st[0].code, st[0].size, STAGE_VERTEX, &vk), *fi = NULL;
+        if (vi && vi->msl) {
+            fk.vs_out_mask = vi->out_mask;
+            fi = maxwell_translate(st[1].code, st[1].size, STAGE_FRAGMENT, &fk);
+        }
+        if (vi && vi->msl && fi && fi->msl) {
+            bool huge = pc_huge_limit > 0 &&
+                        (strlen(vi->msl) > (size_t)pc_huge_limit || strlen(fi->msl) > (size_t)pc_huge_limit);
+            size_t nv = 0, nf = 0;
+            uint32_t *sv = huge ? NULL : vk_glsl_to_spirv(vi->msl, STAGE_VERTEX, "vs", &nv);  // (the huge one: the game's)
+            uint64_t kv = vk_spirv_last_key;
+            uint32_t *sf = sv ? vk_glsl_to_spirv(fi->msl, STAGE_FRAGMENT, "fs", &nf) : NULL;
+            uint64_t kf = vk_spirv_last_key;
+            if (sv && sf) {
+                int slot = atomic_fetch_add(&pc_items_n, 1);
+                // (into the game's pipeline cache as its usual library is: a few dozen, small)
+                if (slot < pc_items_cap)
+                    pc_items[slot] = (FullPrepItem){.program = {{kv, kf}}, .huge = (r->fills << PREP_FILLS_SHIFT) | PREP_FILLS_ONLY};
+                else atomic_fetch_sub(&pc_items_n, 1);
+                tcache_put_setup(&r->prog.vkey, &r->prog.fkey, st[0].code, st[0].size, st[1].code, st[1].size, vi, fi, kv, kf,
+                                 sv, nv, sf, nf, false);
+                atomic_fetch_add(&pc_fills_made, 1);
+            }
+            free(sv);
+            free(sf);
+        }
+        if (vi) maxwell_free(vi);
+        if (fi) maxwell_free(fi);
+    }
+}
 static void pc_variants(const PcProg *pp) {
     const PcStage *st = pp->stages;
     uint64_t vh = variant_code_hash(st[0].code, st[0].size, STAGE_VERTEX), fh = 0;
@@ -5718,6 +5871,7 @@ static void *pc_worker(void *arg) {
         const PcStage *stages = pp->stages;
         if (vonly) {
             if (!pp->local[0] && pc_nvars) pc_variants(pp);
+            if (!pp->local[0] && pc_nfills) pc_fills(pp);
             continue;
         }
         if (pp->local[0]) {
@@ -5784,6 +5938,7 @@ static void *pc_worker(void *arg) {
         if (vi) maxwell_free(vi);
         if (fi) maxwell_free(fi);
         if (pc_nvars) pc_variants(pp);
+        if (pc_nfills) pc_fills(pp);
     }
     return NULL;
 }
@@ -5818,7 +5973,9 @@ static bool precompile_collect(const char *out, int nt) {
     }
     pc_vars = variants_load(&pc_nvars);  // (the settings' versions of programs: made here too)
     if (pc_nvars) LOG("[precompile] %d settings' shader variants to make too\n", pc_nvars);
-    pc_items_cap = pc_n + pc_nvars;
+    pc_fills_list = fills_load(&pc_nfills);  // (programs' shadow-map / line-mode libraries: made here too)
+    if (pc_nfills) LOG("[precompile] %d programs' shadow-map or line-mode libraries to make too\n", pc_nfills);
+    pc_items_cap = pc_n + pc_nvars + 2 * pc_nfills;  // (a program can be in several of the game's files)
     pc_items = calloc((size_t)pc_items_cap, sizeof *pc_items);
     if (!pc_items) { ok = false; goto done; }
     const char *huge = getenv("ODYSSEY_HUGE_SHADER");
@@ -5851,7 +6008,10 @@ static bool precompile_collect(const char *out, int nt) {
     if (pc_nvars) LOG("[precompile] settings' shader variants: %d of %d made (the rest: not in these game files)\n",
                       atomic_load(&pc_vars_made), pc_nvars);
 done:
+    if (pc_nfills) LOG("[precompile] shadow-map / line-mode libraries: %d of %d programs made (the rest: not in these game files)\n",
+                       atomic_load(&pc_fills_made), pc_nfills);
     free(pc_vars), pc_vars = NULL, pc_nvars = 0;
+    free(pc_fills_list), pc_fills_list = NULL, pc_nfills = 0;
     free(pc_items);
     for (int i = 0; i < pc_n; i++) free((void *)pc_progs[i].stages[0].code);
     free(pc_progs);
@@ -6079,6 +6239,7 @@ static bool link_pipeline(Pipe *pp) {
         p->lib_pr[k->poly_fill] = shader_lib(p, false, k->poly_fill, false);
         t_driver_cache_only = was;
         if (!p->lib_pr[k->poly_fill]) return false;
+        if (!p->huge) fill_record(p, k->poly_fill);  // (for the next preparation: see FillRec)
     }
     VkPipeline libs[4] = {vertex_input_lib(k), p->lib_pr[k->poly_fill], p->lib_fs, fragment_output_lib(k)};
     if (!libs[0] || !libs[3]) return false;
@@ -9541,13 +9702,34 @@ static void draw_(CmdRec *r, bool indexed) {
         // thread, it stopped the picture for 40-70 s at a scene's first frames on RTX 50-series cards - one core
         // busy, "no draw waiting for shaders" - twice in a 2026-11-28 player's log (RTX 5070 Ti, game 1.0.0), and
         // kertel1991's (#188, RTX 5080) never came back; an RTX 4090 links it at once)
-        if (pr->huge) queue_job(link_or_build_pipeline, pp, 0);
+        // (a fill mode whose library this program has no version of yet - a shadow map's depth clamp, see FillRec: made
+        // on a worker as the huge shader's link, the draws skipped meanwhile. Compiled here, six of them stopped the
+        // picture for 30 s on an RTX 5070 Ti, #160)
+        // A prepared one (saved binary, or the pipeline cache) is taken here at once: a shadow left out for a frame at
+        // every scene's start otherwise. (ODYSSEY_FILL_LIB_INLINE=1: compiled here, as before - tests.)
+        static int fill_inline = -1;
+        if (fill_inline < 0) fill_inline = getenv("ODYSSEY_FILL_LIB_INLINE") && atoi(getenv("ODYSSEY_FILL_LIB_INLINE"));
+        int fill = k.poly_fill & 3;
+        bool fill_lib_due = !pr->huge && !fill_inline && g_vk.gpl && !pr->no_gpl && pr->lib_fs && !pr->lib_pr[fill];
+        if (fill_lib_due && g_pcache_had_data) {  // (the cached-only lookup: with a pipeline cache from before only, see shader_lib_make)
+            t_cached_takes_binary = true;
+            VkPipeline lib = shader_lib(pr, false, fill, true);
+            t_cached_takes_binary = false;
+            // (a worker making it meanwhile gets the same library: shader_lib shares one per content, slib_claim)
+            if (lib) { if (!pr->lib_pr[fill]) pr->lib_pr[fill] = lib; fill_lib_due = false; fill_record(pr, fill); }
+        }
+        if (fill_lib_due) {
+            static int n;
+            if (n++ < 8) LOG("[shader] program fs=%llx: its %s library is made on a worker (its draws skipped until then)\n",
+                             (unsigned long long)pr->code[1], fill & 2 ? "depth-clamp (shadow map)" : "line-mode");
+        }
+        if (pr->huge || fill_lib_due) { pp->async_link = true; queue_job(link_or_build_pipeline, pp, 0); }
         else if (g_vk.gpl && link_pipeline(pp)) {}
         else if (!sync_shaders()) queue_job(build_pipeline, pp, 0);
         else run_job(build_pipeline, pp);
     }
 have_pipe:
-    if (!(pr->huge ? atomic_load(&pp->state) == 1 : built(&pp->state, pr))) { stat_skipped++; return; }
+    if (!(pr->huge || pp->async_link ? atomic_load(&pp->state) == 1 : built(&pp->state, pr))) { stat_skipped++; return; }
     if (recordable && !pp->recorded) {
         pipe_recipe_remember(&recipe);
         pp->recorded = true;
