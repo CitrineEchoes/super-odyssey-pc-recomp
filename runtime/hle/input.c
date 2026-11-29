@@ -689,6 +689,15 @@ static struct {
          .gate.last = {[2] = -1, [9] = 1, [13] = 1, [17] = 1}};
 
 #define MOTION_TICK_NS 5000000ull  // (200 Hz, as the Switch's)
+// The Shake button / key shaking now (or a homing throw's short shake). While it does, the motion states come from the
+// game's clock alone, 200 a second as without a gyro: with a gyro controller they came at the sensor's clock, in its
+// Bluetooth bursts, mixed with the game's clock whenever the sensor went quiet for 20 ms - one counter flipped the shake
+// every third state of either, so the 15 ms rhythm the game takes for a spin came out uneven (#204: the spin 20% of the
+// time; #168: holding it rolled less and less). Without a gyro (the clock that worked) nothing changes.
+static bool shake_held(uint64_t now) {
+    return (!g_settings.shake_homing && (atomic_load(&shake_pad_down) || bound_key(g_settings.motion_shake_key))) ||
+           now < atomic_load(&shake_inject_until_ns);
+}
 // One 5 ms state into the history (motion_lock held): the readings now, through the menu gate, or the shake
 static void motion_push(uint64_t now) {
     float f[18] = {0};
@@ -768,8 +777,7 @@ static void motion_push(uint64_t now) {
     // with or without a gyro, and with Motion controls off.
     // (Homing throw - Controls, shake_homing, #137: the button and key don't shake by themselves; fill_state throws
     // Cappy and then asks for a short shake here, which with Cappy out is the homing attack)
-    bool held = (!g_settings.shake_homing && (atomic_load(&shake_pad_down) || bound_key(g_settings.motion_shake_key))) ||
-                now < atomic_load(&shake_inject_until_ns);
+    bool held = shake_held(now);
     if (held && !menu_input_captured()) {
         bool flip = (mot.shake_ticks++ / 3) & 1;
         f[0] = 0, f[1] = flip ? 3.5f : -3.5f, f[2] = -1;
@@ -937,7 +945,10 @@ static void motion_event(const SDL_GamepadSensorEvent *e) {
         // the 200 Hz history at the sensor's clock: the states due up to this sample, with what it reads
         if (!mot.tick_sensor_ns || t < mot.tick_sensor_ns - MOTION_TICK_NS || t - mot.tick_sensor_ns > 100000000ull)
             mot.tick_sensor_ns = t;
-        for (int n = 0; mot.tick_sensor_ns <= t && n < 32; n++, mot.tick_sensor_ns += MOTION_TICK_NS) motion_push(host_now);
+        // (while the Shake button / key shakes, the states come from the game's clock alone - hid_sixaxis_states, as
+        // without a gyro: see shake_held)
+        if (shake_held(host_now)) mot.tick_sensor_ns = t;
+        else for (int n = 0; mot.tick_sensor_ns <= t && n < 32; n++, mot.tick_sensor_ns += MOTION_TICK_NS) motion_push(host_now);
     }
     static int log = -1;  // ODYSSEY_LOG_MOTION=1: the readings once a second
     static uint64_t logged;
@@ -1006,7 +1017,7 @@ HLE_FUNC("_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19
     // in one burst: within 20 ms these states were filled at the game's clock between its reports, a repeat of the
     // last reading, and aiming with it stuttered. Its reports carry their own times, so it gets 60 ms.)
     uint64_t live_ns = motion_src_id && switch2_owns(motion_src_id) ? 60000000ull : 20000000ull;
-    bool sensor_live = live && mot.has_gyro && mot.last_push_ns && now - mot.last_push_ns < live_ns;
+    bool sensor_live = live && mot.has_gyro && mot.last_push_ns && now - mot.last_push_ns < live_ns && !shake_held(now);
     if (!sensor_live) {
         uint64_t prev = mot.last_push_ns;
         uint64_t due = prev && now > prev ? (now - prev) / MOTION_TICK_NS : 1;
