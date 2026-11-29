@@ -12,6 +12,9 @@ const uint8_t *sarc_find(const uint8_t *d, size_t n, const char *name, size_t *s
 typedef bool (*RomfsFileVisitor)(const uint8_t *data, size_t size, void *arg);
 bool romfs_visit_files(const char *image, RomfsFileVisitor visit, void *arg);
 extern const char *romfs_visit_name;  // (during romfs_visit_files) the file's name, without its folder: "EffectPtcl.szs"
+// (romfs_visit_files) when set, a file is read and visited only if this says so - by its name and size (the shader
+// preparation's short pass: only the archives holding the programs it makes)
+extern bool (*romfs_visit_want)(const char *name, uint64_t size);
 bool sarc_visit_files(const uint8_t *data, size_t size, RomfsFileVisitor visit, void *arg);
 bool nso_visit_segments(const char *path, RomfsFileVisitor visit, void *arg);
 // (mods) a new SARC: the mod's files, then the files only the game's own archive has; NULL with *added 0: none missing

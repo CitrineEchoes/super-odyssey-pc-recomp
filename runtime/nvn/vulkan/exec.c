@@ -5656,8 +5656,104 @@ static uint32_t pc_le32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return
 static uint64_t pc_le64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
 static bool pc_span(size_t size, uint64_t off, uint64_t len) { return off <= size && len <= size - off; }
 
+// ---- the preparation's index: which of the game's files holds each graphics program - its vertex shader's code hash
+// (as the lists have it, variant_code_hash) and the file's name and size (prep_file_id; the same in every copy of a
+// game version). A full pass saves this install's (cache/prep-index.bin); the release ships one for 1.0.0 and 1.4.1
+// (data/prep-index.bin), so the first short pass after an update - one made before the index existed - is short too.
+typedef struct { uint64_t vh, file; } PrepIndexRec;
+typedef struct { uint32_t magic, count, reserved[2]; } PrepIndexHeader;
+#define PREP_INDEX_MAGIC 0x31584950u  // "PIX1"
+static PrepIndexRec *pi_recs;
+static int pi_n, pi_cap;
+static uint64_t pc_cur_file;   // (pc_scan_asset: the game's file being read)
+static uint64_t *pi_want;      // (the short pass: the files to read, sorted)
+static int pi_nwant;
+static uint64_t prep_file_id(const char *name, uint64_t size) {
+    return hash_words(size + 0x5F11Eull, name, strlen(name)) | 1;
+}
+static int pi_cmp(const void *a, const void *b) {
+    const PrepIndexRec *x = a, *y = b;
+    return x->vh != y->vh ? (x->vh < y->vh ? -1 : 1) : x->file != y->file ? (x->file < y->file ? -1 : 1) : 0;
+}
+static int u64_cmp(const void *a, const void *b) {
+    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+    return x != y ? (x < y ? -1 : 1) : 0;
+}
+static void pi_add(uint64_t vh, uint64_t file) {
+    if (pi_n == pi_cap) {
+        PrepIndexRec *m = realloc(pi_recs, (size_t)(pi_cap = pi_cap ? pi_cap * 2 : 8192) * sizeof *pi_recs);
+        if (!m) return;
+        pi_recs = m;
+    }
+    pi_recs[pi_n++] = (PrepIndexRec){vh, file};
+}
+static int pi_unique(PrepIndexRec *r, int n) {
+    qsort(r, (size_t)n, sizeof *r, pi_cmp);
+    int u = 0;
+    for (int i = 0; i < n; i++) if (!u || pi_cmp(&r[i], &r[u - 1])) r[u++] = r[i];
+    return u;
+}
+static void prep_index_save(void) {
+    pi_n = pi_unique(pi_recs, pi_n);
+    FILE *f = pi_n ? fopen("cache/prep-index.bin.tmp", "wb") : NULL;
+    if (!f) return;
+    PrepIndexHeader h = {PREP_INDEX_MAGIC, (uint32_t)pi_n, {0, 0}};
+    bool ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(pi_recs, sizeof *pi_recs, (size_t)pi_n, f) == (size_t)pi_n;
+    ok = fclose(f) == 0 && ok;
+    if (ok) { remove("cache/prep-index.bin"); ok = rename("cache/prep-index.bin.tmp", "cache/prep-index.bin") == 0; }
+    if (!ok) remove("cache/prep-index.bin.tmp");
+}
+static PrepIndexRec *prep_index_load(int *n) {  // (the shipped index and this install's, sorted by vh)
+    *n = 0;
+    PrepIndexRec *out = NULL;
+    char shipped[1100];
+    const char *files[2] = {rt_resource("prep-index.bin", "data/prep-index.bin", shipped, sizeof shipped) ? shipped : NULL,
+                            "cache/prep-index.bin"};
+    for (int fi = 0; fi < 2; fi++) {
+        FILE *f = files[fi] ? fopen(files[fi], "rb") : NULL;
+        if (!f) continue;
+        PrepIndexHeader h;
+        if (fread(&h, sizeof h, 1, f) == 1 && h.magic == PREP_INDEX_MAGIC && h.count && h.count < (1u << 22)) {
+            PrepIndexRec *m = realloc(out, (size_t)(*n + (int)h.count) * sizeof *out);
+            if (m) { out = m; *n += (int)fread(out + *n, sizeof *out, h.count, f); }
+        }
+        fclose(f);
+    }
+    if (*n) *n = pi_unique(out, *n);
+    return out;
+}
+// (the short pass) the files holding the listed programs, from the index; false: no index - every file is read
+static bool prep_want_files(void) {
+    int n;
+    PrepIndexRec *idx = prep_index_load(&n);
+    if (!n || (!pc_nvars && !pc_nfills)) { free(idx); return false; }
+    int nl = pc_nvars + pc_nfills, unknown = 0;
+    pi_want = malloc(sizeof *pi_want * (size_t)(n < 4096 ? n : 4096));
+    for (int i = 0; pi_want && i < nl; i++) {
+        uint64_t vh = i < pc_nvars ? pc_vars[i].vh : pc_fills_list[i - pc_nvars].prog.vh;
+        int lo = 0, hi = n;  // (the first record with this vh)
+        while (lo < hi) { int mid = (lo + hi) / 2; if (idx[mid].vh < vh) lo = mid + 1; else hi = mid; }
+        if (lo == n || idx[lo].vh != vh) { unknown++; continue; }
+        for (int j = lo; j < n && idx[j].vh == vh && pi_nwant < 4096; j++) pi_want[pi_nwant++] = idx[j].file;
+    }
+    free(idx);
+    if (!pi_nwant) { free(pi_want), pi_want = NULL; return false; }
+    qsort(pi_want, (size_t)pi_nwant, sizeof *pi_want, u64_cmp);
+    int u = 0;
+    for (int i = 0; i < pi_nwant; i++) if (!u || pi_want[i] != pi_want[u - 1]) pi_want[u++] = pi_want[i];
+    pi_nwant = u;
+    LOG("[precompile] %d of the game's files hold the %d listed programs%s\n", pi_nwant, nl - unknown,
+        unknown ? " (some listed programs are in none of the indexed files)" : "");
+    return true;
+}
+static bool prep_file_wanted(const char *name, uint64_t size) {
+    uint64_t id = prep_file_id(name, size);
+    return bsearch(&id, pi_want, (size_t)pi_nwant, sizeof *pi_want, u64_cmp) != NULL;
+}
+
 static bool pc_add(PcStage first, PcStage second, const uint32_t local[3]) {
     if (!first.size || (!second.size && !local)) return true;
+    if (second.size) pi_add(variant_code_hash(first.code, first.size, STAGE_VERTEX), pc_cur_file);  // (prep_index)
     uint64_t h = hash_words(first.size, first.code, first.size);
     h = hash_words(h ^ second.size, second.code, second.size);
     if (local) h = hash_words(h, local, 3 * sizeof *local);
@@ -5835,6 +5931,7 @@ static bool pc_scan_asset(const uint8_t *data, size_t size, void *arg) {
     unsigned next = depth + 1;
     if (!depth) pc_file_all = !strncmp(romfs_visit_name, "EffectPtcl", 10) || !strncmp(romfs_visit_name, "EffectDataBase", 14);
     if (!depth && pc_nfiles < 4096) pc_files[pc_nfiles++] = strdup(romfs_visit_name);
+    if (!depth) pc_cur_file = prep_file_id(romfs_visit_name, size);  // (romfs_visit_files gives the whole file at depth 0)
     if (!memcmp(data, "Yaz0", 4)) {
         if (depth == 8 || size < 16 || data[4] >= PC_ASSET_LIMIT >> 24) return false;
         size_t n;
@@ -5958,8 +6055,25 @@ static int pc_compare_items(const void *a, const void *b) {
 static bool precompile_collect(const char *out, int nt) {
     uint64_t t0 = plat_now_ns();
     unsigned depth = 0;
-    LOG("[precompile] scanning extracted/romfs.bin for shader archives\n");
+    // (ODYSSEY_PREP_SKIP_VARIANTS / _FILLS, device.c: the short pass of a list that changed leaves out the other)
+    const char *skip_v = getenv("ODYSSEY_PREP_SKIP_VARIANTS"), *skip_f = getenv("ODYSSEY_PREP_SKIP_FILLS");
+    if (!(skip_v && atoi(skip_v))) pc_vars = variants_load(&pc_nvars);  // (the settings' versions of programs: made here too)
+    if (!(skip_f && atoi(skip_f))) pc_fills_list = fills_load(&pc_nfills);  // (programs' shadow-map / line-mode libraries: made here too)
+    // The short pass reads only the game's files that hold the listed programs (prep_index); a full pass reads all of
+    // them and saves the index. (Reading every archive was most of a short pass: 8 of 10.8 s on the PC, ~50 s on the
+    // Steam Deck.)
+    const char *vo = getenv("ODYSSEY_PREP_VARIANTS_ONLY");
+    bool filtered = vo && atoi(vo) && prep_want_files();
+    if (filtered) romfs_visit_want = prep_file_wanted;
+    LOG("[precompile] scanning extracted/romfs.bin for shader archives%s\n", filtered ? " (only the files holding the listed programs)" : "");
     bool ok = romfs_visit_files("extracted/romfs.bin", pc_scan_asset, &depth);
+    romfs_visit_want = NULL;
+    if (ok && filtered && !pc_n) {  // (none of the files found: another version of the game files - read them all)
+        LOG("[precompile] the listed programs' files aren't in these game files: reading all of them\n");
+        filtered = false;
+        ok = romfs_visit_files("extracted/romfs.bin", pc_scan_asset, &depth);
+    }
+    if (ok && !filtered) prep_index_save();
     static const char *const modules[] = {"rtld", "main", "sdk", "subsdk0"};
     for (size_t i = 0; ok && i < sizeof modules / sizeof *modules; i++) {
         char path[64];
@@ -5975,11 +6089,7 @@ static bool precompile_collect(const char *out, int nt) {
         LOG("[precompile] %s\n", ok ? "no programs found" : "could not finish scanning game files");
         goto done;
     }
-    // (ODYSSEY_PREP_SKIP_VARIANTS / _FILLS, device.c: the short pass of a list that changed leaves out the other)
-    const char *skip_v = getenv("ODYSSEY_PREP_SKIP_VARIANTS"), *skip_f = getenv("ODYSSEY_PREP_SKIP_FILLS");
-    if (!(skip_v && atoi(skip_v))) pc_vars = variants_load(&pc_nvars);  // (the settings' versions of programs: made here too)
     if (pc_nvars) LOG("[precompile] %d settings' shader variants to make too\n", pc_nvars);
-    if (!(skip_f && atoi(skip_f))) pc_fills_list = fills_load(&pc_nfills);  // (programs' shadow-map / line-mode libraries: made here too)
     if (pc_nfills) LOG("[precompile] %d programs' shadow-map or line-mode libraries to make too\n", pc_nfills);
     pc_items_cap = pc_n + pc_nvars + 2 * pc_nfills;  // (a program can be in several of the game's files)
     pc_items = calloc((size_t)pc_items_cap, sizeof *pc_items);
@@ -6018,6 +6128,8 @@ done:
                        atomic_load(&pc_fills_made), pc_nfills);
     free(pc_vars), pc_vars = NULL, pc_nvars = 0;
     free(pc_fills_list), pc_fills_list = NULL, pc_nfills = 0;
+    free(pi_recs), pi_recs = NULL, pi_n = pi_cap = 0;
+    free(pi_want), pi_want = NULL, pi_nwant = 0;
     free(pc_items);
     for (int i = 0; i < pc_n; i++) free((void *)pc_progs[i].stages[0].code);
     free(pc_progs);

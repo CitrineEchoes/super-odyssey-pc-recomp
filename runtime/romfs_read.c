@@ -73,6 +73,7 @@ done:
 }
 
 const char *romfs_visit_name = "";
+bool (*romfs_visit_want)(const char *name, uint64_t size);
 
 bool romfs_visit_files(const char *image, RomfsFileVisitor visit, void *arg) {
     FILE *f = fopen(image, "rb");
@@ -94,6 +95,13 @@ bool romfs_visit_files(const char *image, RomfsFileVisitor visit, void *arg) {
         uint64_t offset = le64(entry + 8), size = le64(entry + 0x10);
         if (size < 4) continue;
         if (size > (512u << 20) || offset > UINT64_MAX - data_off) goto done;
+        if (romfs_visit_want) {
+            char wn[256];
+            size_t wl = name_size < sizeof wn - 1 ? (size_t)name_size : sizeof wn - 1;
+            memcpy(wn, entry + 0x20, wl);
+            wn[wl] = 0;
+            if (!romfs_visit_want(wn, size)) continue;
+        }
         if ((size_t)size > capacity) {
             uint8_t *larger = realloc(data, (size_t)size);
             if (!larger) goto done;
