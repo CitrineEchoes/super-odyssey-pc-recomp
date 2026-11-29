@@ -122,6 +122,15 @@ void plat_thread_realtime(uint64_t period_ns) {
     (void)period_ns;
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 }
+int plat_thread_boost_begin(void) {
+    int old = GetThreadPriority(GetCurrentThread());
+    if (old != THREAD_PRIORITY_ERROR_RETURN && old < THREAD_PRIORITY_TIME_CRITICAL)
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    return old;
+}
+void plat_thread_boost_end(int old) {
+    if (old != THREAD_PRIORITY_ERROR_RETURN && old < THREAD_PRIORITY_TIME_CRITICAL) SetThreadPriority(GetCurrentThread(), old);
+}
 
 // ---- process
 // Release builds are GUI-subsystem executables (no console window): stdout / stderr go to SuperOdysseyRecomp.log next to the

@@ -929,6 +929,7 @@ static void wav_header(FILE *f, uint32_t bytes) {
 // (the sound device's thread) each pull of the mixer's stream: additional_amount > 0 is what it wanted and the stream
 // didn't have - SDL plays silence there, an audible gap (#83 / #84 crackling). Counted for the log (renderer_tick).
 static _Atomic uint64_t g_device_short;
+static _Atomic uint64_t g_update_hold_max;  // (the game's RequestUpdate: its longest hold of the mixer's lock in the window, ns)
 static void SDLCALL device_pull(void *userdata, SDL_AudioStream *stream, int additional_amount, int total_amount) {
     (void)userdata, (void)stream, (void)total_amount;
     if (additional_amount > 0) atomic_fetch_add(&g_device_short, 1);
@@ -955,10 +956,12 @@ static void *renderer_tick(void *arg) {
     if (!getenv("ODYSSEY_AUDIO_PRIO") || atoi(getenv("ODYSSEY_AUDIO_PRIO"))) plat_thread_realtime((uint64_t)N * 1000000000ull / r->sample_rate);
     uint64_t dry = 0, dry_total = 0, dry_t0 = 0, blocks = 0;
     uint64_t w_sync = 0, w_lock = 0, w_mix = 0, w_gap = 0, last_put = 0, w_klock = 0;  // (the window's longest waits, ns)
+    int period_bytes = 0;  // (one device period, as the game's samples: the queue grows by it - below)
     if (r->stream) {
         SDL_AudioSpec dev;
         int dev_frames = 0;
         if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(r->stream), &dev, &dev_frames) && dev_frames > 0) {
+            period_bytes = dev_frames * (int)r->sample_rate / (dev.freq ? dev.freq : 48000) * nch * (int)sizeof(float);
             int t = (periods * dev_frames * (int)r->sample_rate / (dev.freq ? dev.freq : 48000) + (int)N) * nch * (int)sizeof(float);
             if (t > target) target = t;
             LOG("[audren] device %d Hz (%s), %d frames/period; queue target %d samples\n", dev.freq,
@@ -1034,9 +1037,23 @@ static void *renderer_tick(void *arg) {
             last_put = tnow;
             if (!dry_t0) dry_t0 = tnow;
             if (tnow - dry_t0 >= 10000000000ull) {
+                uint64_t hold = atomic_exchange(&g_update_hold_max, 0);
                 if (dry) LOG("[audren] the sound device ran dry %llu times in 10 s (%llu in all); longest: between blocks %.1f ms, "
-                             "waiting for the game %.1f, for the lock %.1f, mixing %.1f, signalling %.1f\n", (unsigned long long)dry,
-                             (unsigned long long)dry_total, w_gap / 1e6, w_sync / 1e6, w_lock / 1e6, w_mix / 1e6, w_klock / 1e6);
+                             "waiting for the game %.1f, for the lock %.1f (the game's update held it %.1f), mixing %.1f, signalling %.1f\n",
+                             (unsigned long long)dry, (unsigned long long)dry_total, w_gap / 1e6, w_sync / 1e6, w_lock / 1e6, hold / 1e6,
+                             w_mix / 1e6, w_klock / 1e6);
+                // The queue grows by a device period after 10 s that ran dry 3 times or more, up to 6 periods (~75 ms
+                // on Windows): a slow CPU loading the next kingdom kept the game's audio thread away longer than the
+                // 25 ms queue lasts, and the travel cutscenes stuttered throughout (#209, Ryzen 5 4500U). A PC that
+                // never runs dry keeps the short queue. ODYSSEY_AUDIO_GROW=0: fixed, as before.
+                static int grow = -1;
+                if (grow < 0) grow = !getenv("ODYSSEY_AUDIO_GROW") || atoi(getenv("ODYSSEY_AUDIO_GROW"));
+                if (grow && dry >= 3 && period_bytes > 0 && periods < 6) {
+                    periods++;
+                    target += period_bytes;
+                    LOG("[audren] the sound ran dry %llu times: queue now %d device periods (%d samples)\n", (unsigned long long)dry,
+                        periods, target / (nch * (int)sizeof(float)));
+                }
                 dry = 0, dry_t0 = tnow, w_sync = w_lock = w_mix = w_gap = w_klock = 0;
             }
             apply_gain(r->stream);
@@ -1227,7 +1244,15 @@ static void request_update(Renderer *r, IpcReq *req, IpcResp *resp) {
     uint32_t *oh = (uint32_t *)op;
     oh[0] = h[0];
     uint32_t o = 0x40;
+    // (#209: the mixer - a realtime thread - waits on this lock, and the game's thread holding it, at its own normal
+    // priority, was switched out by a busy CPU in the middle: held 188 ms on two cores while a kingdom loaded, the sound
+    // ran dry throughout the travel cutscene. The game's thread now runs this short section at the mixer's priority.
+    // ODYSSEY_AUDIO_BOOST=0: as before.)
+    static int boost_on = -1;
+    if (boost_on < 0) boost_on = !getenv("ODYSSEY_AUDIO_BOOST") || atoi(getenv("ODYSSEY_AUDIO_BOOST"));
+    int boost_old = boost_on ? plat_thread_boost_begin() : 0;
     pthread_mutex_lock(&r->lock);
+    uint64_t t_held = plat_now_ns();  // (how long the game's update holds the mixer's lock: g_update_hold_max)
     // memory pools: acknowledge attach/detach requests
     const uint8_t *pin = ip + 0x40 + behavior_sz;
     oh[2] = npools * 0x10;
@@ -1311,7 +1336,12 @@ static void request_update(Renderer *r, IpcReq *req, IpcResp *resp) {
         }
     }
     uint64_t elapsed = r->elapsed_frames;
+    {
+        uint64_t held = plat_now_ns() - t_held, m = atomic_load(&g_update_hold_max);
+        while (held > m && !atomic_compare_exchange_weak(&g_update_hold_max, &m, held)) {}
+    }
     pthread_mutex_unlock(&r->lock);
+    if (boost_on) plat_thread_boost_end(boost_old);
     oh[8] = perf_sz ? 0x10 : 0;
     o += oh[8];
     oh[1] = 0xB0;  // behavior / error info

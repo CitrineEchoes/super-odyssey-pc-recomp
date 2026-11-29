@@ -112,6 +112,8 @@ void plat_thread_realtime(uint64_t period_ns) {
     thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&pol,
                       THREAD_TIME_CONSTRAINT_POLICY_COUNT);
 }
+int plat_thread_boost_begin(void) { return 0; }  // (see platform.h)
+void plat_thread_boost_end(int old) { (void)old; }
 
 bool plat_is_steam_deck(void) { return false; }
 
