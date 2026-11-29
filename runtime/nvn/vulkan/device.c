@@ -2636,26 +2636,40 @@ static void prep_mark_write(const char *key) {
 // which list the last preparation made (VARIANTS_MARK). A prepared install whose list has changed since - an update
 // with a longer list, or a setting the player turned on that asked for a version not made yet - gets a short pass of
 // those only at its next start (ODYSSEY_PREP_VARIANTS_ONLY for the pass's process), not the full one.
+// The programs' shadow-map / line-mode libraries (exec.c FillRec) have a mark of their own (FILLS_MARK), and the short
+// pass makes only the list that changed: with one mark for both, the first shadow-map list (an update from 1.0.6) had
+// the Steam Deck remake all 599 variants too - 85 s before the game started.
 #define VARIANTS_MARK "cache/variants-prepared"
-extern uint64_t vk_variants_hash(void);
-static bool g_prep_variants_only;
+#define FILLS_MARK "cache/fills-prepared"
+extern uint64_t vk_variants_hash(void), vk_fills_hash(void);
+static bool g_prep_variants_only, g_prep_skip_variants, g_prep_skip_fills;
 bool vk_prepare_variants_only(void) { return g_prep_variants_only; }
-static uint64_t variants_mark_read(void) {
+static uint64_t mark_read(const char *path) {
     unsigned long long h = 0;
-    FILE *f = fopen(VARIANTS_MARK, "r");
+    FILE *f = fopen(path, "r");
     if (f) { if (fscanf(f, "%llx", &h) != 1) h = 0; fclose(f); }
     return h;
 }
+static void mark_write(const char *path, uint64_t h) {
+    FILE *f = fopen(path, "w");
+    if (f) { fprintf(f, "%016llx\n", (unsigned long long)h); fclose(f); }
+}
 static void variants_mark_write(void) {
-    FILE *f = fopen(VARIANTS_MARK, "w");
-    if (f) { fprintf(f, "%016llx\n", (unsigned long long)vk_variants_hash()); fclose(f); }
+    mark_write(VARIANTS_MARK, vk_variants_hash());
+    mark_write(FILLS_MARK, vk_fills_hash());
+}
+static void prep_env_set(const char *name, bool on) {
+#ifdef _WIN32
+    _putenv_s(name, on ? "1" : "");
+#else
+    if (on) setenv(name, "1", 1); else unsetenv(name);
+#endif
 }
 static void prep_variants_env(bool on) {
-#ifdef _WIN32
-    _putenv_s("ODYSSEY_PREP_VARIANTS_ONLY", on ? "1" : "");
-#else
-    if (on) setenv("ODYSSEY_PREP_VARIANTS_ONLY", "1", 1); else unsetenv("ODYSSEY_PREP_VARIANTS_ONLY");
-#endif
+    prep_env_set("ODYSSEY_PREP_VARIANTS_ONLY", on);
+    // (the short pass: the list that hasn't changed is left out - exec.c precompile_collect)
+    prep_env_set("ODYSSEY_PREP_SKIP_VARIANTS", on && g_prep_skip_variants);
+    prep_env_set("ODYSSEY_PREP_SKIP_FILLS", on && g_prep_skip_fills);
 }
 static bool prepare_due(bool log, char key[64]) {
     key[0] = 0;
@@ -2696,10 +2710,14 @@ static bool prepare_due(bool log, char key[64]) {
             same = !strcmp(have_id, old);
         }
         if (same) {
-            uint64_t vh = vk_variants_hash();
-            g_prep_variants_only = vh && vh != variants_mark_read() && !getenv("ODYSSEY_PREP_NO_VARIANTS");
+            uint64_t vh = vk_variants_hash(), fh = vk_fills_hash();
+            bool vchg = vh && vh != mark_read(VARIANTS_MARK), fchg = fh && fh != mark_read(FILLS_MARK);
+            g_prep_variants_only = (vchg || fchg) && !getenv("ODYSSEY_PREP_NO_VARIANTS");
+            g_prep_skip_variants = !vchg, g_prep_skip_fills = !fchg;
             if (g_prep_variants_only) {
-                if (log) LOG("[prep] shader cache found; the settings' shader variants changed: a short pass of those\n");
+                if (log) LOG("[prep] shader cache found; %s changed: a short pass of those\n",
+                             vchg && fchg ? "the settings' shader variants and the shadow-map shaders"
+                                          : vchg ? "the settings' shader variants" : "the shadow-map shaders");
                 return true;
             }
             if (log) LOG("[prep] shader cache found; using quick startup\n");

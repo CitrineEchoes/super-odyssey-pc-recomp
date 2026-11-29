@@ -3941,14 +3941,18 @@ static FillRec *fills_load(int *n) {
     }
     return out;
 }
-// (device.c: the mark of the variants a preparation made) the lists' identity, 0 when there are none
+// (device.c: the marks of what a preparation made) each list's identity, 0 when there is none
 uint64_t vk_variants_hash(void) {
-    int n, nf;
+    int n;
     VariantRec *v = variants_load(&n);
-    FillRec *fl = fills_load(&nf);
     uint64_t h = n ? hash_words(0x7A41ull, v, (size_t)n * sizeof *v) : 0;
-    if (nf) h = hash_words(h ^ 0xF111ull, fl, (size_t)nf * sizeof *fl);
     free(v);
+    return h;
+}
+uint64_t vk_fills_hash(void) {
+    int n;
+    FillRec *fl = fills_load(&n);
+    uint64_t h = n ? hash_words(0xF111ull, fl, (size_t)n * sizeof *fl) : 0;
     free(fl);
     return h;
 }
@@ -5971,9 +5975,11 @@ static bool precompile_collect(const char *out, int nt) {
         LOG("[precompile] %s\n", ok ? "no programs found" : "could not finish scanning game files");
         goto done;
     }
-    pc_vars = variants_load(&pc_nvars);  // (the settings' versions of programs: made here too)
+    // (ODYSSEY_PREP_SKIP_VARIANTS / _FILLS, device.c: the short pass of a list that changed leaves out the other)
+    const char *skip_v = getenv("ODYSSEY_PREP_SKIP_VARIANTS"), *skip_f = getenv("ODYSSEY_PREP_SKIP_FILLS");
+    if (!(skip_v && atoi(skip_v))) pc_vars = variants_load(&pc_nvars);  // (the settings' versions of programs: made here too)
     if (pc_nvars) LOG("[precompile] %d settings' shader variants to make too\n", pc_nvars);
-    pc_fills_list = fills_load(&pc_nfills);  // (programs' shadow-map / line-mode libraries: made here too)
+    if (!(skip_f && atoi(skip_f))) pc_fills_list = fills_load(&pc_nfills);  // (programs' shadow-map / line-mode libraries: made here too)
     if (pc_nfills) LOG("[precompile] %d programs' shadow-map or line-mode libraries to make too\n", pc_nfills);
     pc_items_cap = pc_n + pc_nvars + 2 * pc_nfills;  // (a program can be in several of the game's files)
     pc_items = calloc((size_t)pc_items_cap, sizeof *pc_items);
