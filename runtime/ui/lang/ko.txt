@@ -535,12 +535,149 @@ The game holds Snapshot Mode (D-pad Down) to 30 FPS. On: it runs at 60 FPS like 
 Shadow distance ||| 그림자 거리
 Very high (4x) ||| 매우 높음 (4x)
 How far from the camera the sun's shadows are drawn: farther objects keep their shadows. The same shadow map then covers more ground, so shadows near Mario get softer - raise Shadow quality with it. Switch: as on the Switch. Changes at once. ||| 카메라에서 얼마나 멀리까지 태양 그림자를 그릴지 정합니다: 더 먼 물체도 그림자를 유지합니다. 같은 그림자 맵이 더 넓은 땅을 덮으므로 마리오 근처 그림자는 더 부드러워집니다 - 그림자 품질도 함께 올리세요. Switch: Switch와 같음. 바로 적용됩니다.
-<<<<<<< ours
 Shake button and key ||| 흔들기 버튼과 키
 Homing throw ||| 호밍 던지기
 What the shake button and key do. Shake: the controller shaken while held, as on the Switch - with Cappy on Mario's head that is a spin throw; with Cappy out, a homing attack; and the shake moves (shaking a pole, rolling faster). Homing throw: one press throws Cappy and sends it homing at the nearest target (with Cappy already out: the homing attack alone) - never a spin; the Spin throw button does that (#137). ||| 흔들기 버튼과 키가 하는 일입니다. 흔들기: 누르고 있는 동안 컨트롤러를 흔드는 것으로, Switch와 같습니다 - 캐피가 마리오 머리에 있으면 회전 던지기, 캐피를 던진 상태면 호밍 공격, 그리고 흔들기 동작(기둥 흔들기, 더 빨리 구르기)이 됩니다. 호밍 던지기: 한 번 누르면 캐피를 던지고 가장 가까운 목표로 호밍시킵니다(캐피가 이미 나가 있으면 호밍 공격만) - 회전은 하지 않습니다. 회전 던지기 버튼이 그 일을 합니다 (#137).
-=======
 Switch 2 controllers (Bluetooth) ||| Switch 2 컨트롤러 (블루투스)
 The Switch 2 Pro Controller and Joy-Con 2 over Bluetooth, with their gyro and the game's HD rumble - no other program needed. Applies at the next start. Then hold the small Sync button on the controller until its lights sweep; after that any button reconnects it. Don't pair it in Windows' Bluetooth settings: the game connects it. ||| Switch 2 Pro 컨트롤러와 Joy-Con 2를 블루투스로 연결합니다. 자이로와 게임의 HD 진동까지 지원하며 다른 프로그램은 필요 없습니다. 다음 실행부터 적용됩니다. 그다음 컨트롤러의 작은 Sync 버튼을 표시등이 흐를 때까지 누르세요. 이후에는 아무 버튼이나 누르면 다시 연결됩니다. Windows 블루투스 설정에서 페어링하지 마세요: 게임이 직접 연결합니다.
 Off (the default). On to play with a Switch 2 Pro Controller or Joy-Con 2. ||| 꺼짐 (기본값). Switch 2 Pro 컨트롤러나 Joy-Con 2로 플레이하려면 켜세요.
->>>>>>> theirs
+%s   %.0f%%   about %d min left ||| %s   %.0f%%   약 %d분 남음
+A second CPU thread hands the drawing commands to the graphics driver while the first prepares the next ones: more FPS in busy places (148 -> 179 at 240 FPS on a fast PC). Uses one more CPU core. Off by default: it has caused rare crashes and, on the Steam Deck, a GPU reset. If you see flickering, missing objects, a frozen picture or crashes, set it to Off. ||| 두 번째 CPU 스레드가 그리기 명령을 그래픽 드라이버에 넘기는 동안 첫 번째 스레드는 다음 명령을 준비합니다. 복잡한 곳에서 FPS가 오릅니다 (빠른 PC, 240 FPS 기준 148 -> 179). CPU 코어를 하나 더 씁니다. 기본값은 꺼짐: 드물게 충돌을 일으켰고, Steam Deck에서는 GPU 리셋이 있었습니다. 깜박임, 사라지는 물체, 멈춘 화면이나 충돌이 보이면 꺼짐으로 두세요.
+All set. The game is installed and its shaders are compiled. ||| 모두 준비되었습니다. 게임이 설치되었고 셰이더가 컴파일되었습니다.
+Any hit defeats Link. ||| 한 번만 맞아도 쓰러집니다.
+At next start ||| 다음 실행 시
+Bloom ||| 블룸
+Blowout ||| 하이라이트 날림
+Brazilian translation ||| 브라질 포르투갈어 번역
+Brighter (higher) or softer (lower) bright parts. 50: as the game. ||| 밝은 부분을 더 밝게(높게) 또는 부드럽게(낮게). 50: 게임 그대로.
+Buttons for shake, spin throw and screenshot ||| 흔들기, 회전 던지기, 스크린샷 버튼
+Calibrate ||| 보정
+Calibrating... ||| 보정 중...
+Cancel ||| 취소
+Colour grading ||| 색 보정
+Connected controller ||| 연결된 컨트롤러
+Contrast ||| 대비
+Copied: paste it into the bug report (Ctrl+V). ||| 복사되었습니다: 버그 신고에 붙여 넣으세요 (Ctrl+V).
+Copy last crash report ||| 마지막 충돌 보고서 복사
+Copying... ||| 복사 중...
+Could not copy. Attach the file instead: ||| 복사하지 못했습니다. 대신 파일을 첨부하세요:
+Creates one text file with the saved settings, log, hardware/driver and fault details, and copies its text: paste it into the bug report. Includes local paths; nothing is uploaded. ||| 저장된 설정, 로그, 하드웨어/드라이버, 오류 정보를 담은 텍스트 파일 하나를 만들고 그 내용을 복사합니다: 버그 신고에 붙여 넣으세요. 로컬 경로가 포함되며, 아무것도 업로드되지 않습니다.
+Darkens the places light reaches less: the corners between steps and walls, the ground under Mario, enemies and objects, folds and gaps. It gives the scene more depth. Not in the Switch version: an addition (GTAO, worked out from the scene's depth each frame). High: at full resolution, about 1 ms a frame at 1440p on a fast graphics card. Medium: worked out at half the resolution each way, a little softer, about a quarter of the cost. Less with an Upscale method. Off: as on the Switch. Changes at once. ||| 빛이 덜 닿는 곳을 어둡게 합니다: 계단과 벽 사이의 모서리, 마리오와 적과 물체 아래의 바닥, 주름과 틈. 장면에 깊이감을 더합니다. Switch 버전에는 없는 추가 기능입니다 (GTAO, 매 프레임 장면의 깊이로 계산). 높음: 전체 해상도, 빠른 그래픽 카드에서 1440p 기준 프레임당 약 1 ms. 중간: 가로세로 절반 해상도로 계산, 조금 더 부드럽고 비용은 약 4분의 1. 업스케일 방식을 쓰면 더 적습니다. 꺼짐: Switch와 같음. 바로 바뀝니다.
+Deepens the darkest shades toward black, against a washed-out look. 0: off. ||| 가장 어두운 부분을 검정 쪽으로 더 깊게 해 물 빠진 듯한 느낌을 줄입니다. 0: 꺼짐.
+Defaults restored. ||| 기본값으로 되돌렸습니다.
+Delete ||| 삭제
+Difficulty ||| 난이도
+Done ||| 완료
+Enter your name ||| 이름을 입력하세요
+Every colour grading setting back to the game's own picture. ||| 모든 색 보정 설정을 게임 본래의 화면으로 되돌립니다.
+Every setting goes back to the default: the game looks and runs as on the Switch, fullscreen at your display's resolution. ||| 모든 설정이 기본값으로 돌아갑니다: 게임이 Switch처럼 보이고 동작하며, 디스플레이 해상도의 전체 화면으로 실행됩니다.
+Exposure ||| 노출
+F1 > Updates to install it ||| F1 > 업데이트에서 설치하세요
+FSR 1 RCAS sharpening. 0% bypasses the pass. ||| FSR 1 RCAS 선명화. 0%이면 이 단계를 건너뜁니다.
+FSR 2 mode ||| FSR 2 모드
+FSR 3.1 mode ||| FSR 3.1 모드
+FSR 4 mode ||| FSR 4 모드
+Faster kingdom arrival ||| 더 빠른 왕국 도착
+Field of view ||| 시야각
+Flare ||| 플레어
+For a problem with the menu (a press acting twice, the cursor jumping): records every press of the controller, mouse, touch screen and keyboard, and what the menu did with it, to a text file. Choose it, do what shows the problem, then choose it again to stop, and attach the file to the bug report. It keeps recording with the menu closed, until you stop it or quit. Nothing is uploaded. ||| 메뉴 문제(한 번 눌렀는데 두 번 동작, 커서가 튐)를 위한 기능: 컨트롤러, 마우스, 터치스크린, 키보드의 모든 입력과 메뉴가 그것으로 한 일을 텍스트 파일에 기록합니다. 선택한 뒤 문제가 보이는 동작을 하고, 다시 선택해 멈춘 다음 그 파일을 버그 신고에 첨부하세요. 메뉴를 닫아도 멈추거나 종료할 때까지 계속 기록합니다. 아무것도 업로드되지 않습니다.
+Frame generation ||| 프레임 생성
+Game brightness ||| 게임 밝기
+Getting the game code ready for this version. ||| 이 버전에 맞게 게임 코드를 준비하는 중입니다.
+Graphics card ||| 그래픽 카드
+Graphics memory ||| 그래픽 메모리
+Graphics memory for the picture: ||| 화면용 그래픽 메모리:
+Graphics memory for the shadow maps: ||| 그림자 맵용 그래픽 메모리:
+Guide ||| 가이드
+HDR: the brightest colours fade to white, as overexposed film. 0: off. ||| HDR: 가장 밝은 색이 과다 노출된 필름처럼 흰색으로 바랩니다. 0: 꺼짐.
+HDR: the colour of the restored highlights - higher keeps more of the light's own colour, lower turns them toward white. 50: as the game's curve has them. ||| HDR: 되살린 하이라이트의 색 - 높으면 빛 본래의 색을 더 남기고, 낮으면 흰색 쪽으로 바뀝니다. 50: 게임의 곡선 그대로.
+HDR: the game's tone curve up to its highlights, then on up to Peak brightness - the highlights the Switch flattens into white keep their detail and colour. Vanilla: the game's own curve, nothing above its white (the SDR picture shown on an HDR display). ||| HDR: 하이라이트까지는 게임의 톤 곡선을, 그 위로는 최대 밝기까지 이어 갑니다 - Switch에서 흰색으로 뭉개지는 하이라이트가 디테일과 색을 유지합니다. 바닐라: 게임 본래의 곡선, 흰색 위로는 없음 (HDR 디스플레이에 보이는 SDR 화면).
+Highlight saturation ||| 하이라이트 채도
+Highlights ||| 하이라이트
+How bright the HUD, the game's menus and this menu are. Lower it if they glare next to the scene. ||| HUD, 게임 메뉴, 이 메뉴의 밝기입니다. 장면 옆에서 눈부시면 낮추세요.
+How bright the game's white is in the 3D picture ("paper white"). 203: the HDR reference; higher for a bright room. ||| 3D 화면에서 게임의 흰색 밝기("종이 흰색")입니다. 203: HDR 기준값. 밝은 방이라면 더 높게.
+How colourful the scene is: 0 black and white, 100 twice as vivid. 50: as the game. ||| 장면의 채도입니다: 0은 흑백, 100은 두 배 선명. 50: 게임 그대로.
+How far the camera turns left and right for a mouse movement. The camera turns as far as the mouse moves, at once - no easing as with a stick. ||| 마우스 움직임에 따라 카메라가 좌우로 도는 정도입니다. 카메라는 마우스가 움직인 만큼 바로 돕니다 - 스틱처럼 부드럽게 가속되지 않습니다.
+How far the camera turns up and down for a mouse movement. ||| 마우스 움직임에 따라 카메라가 위아래로 도는 정도입니다.
+How far the left stick moves before it counts. Raise it if Mario moves on his own. The default is 5%. ||| 왼쪽 스틱이 얼마나 움직여야 입력으로 인정되는지입니다. 마리오가 저절로 움직이면 높이세요. 기본값은 5%입니다.
+How far the right stick moves before it counts. Raise it if the camera or the map pointer moves on its own (the map's pointer drifting away from what you select is a sign of it). The default is 5%. ||| 오른쪽 스틱이 얼마나 움직여야 입력으로 인정되는지입니다. 카메라나 지도 포인터가 저절로 움직이면 높이세요 (선택한 곳에서 지도 포인터가 벗어나는 것이 그 신호입니다). 기본값은 5%입니다.
+How fast the right stick turns the main gameplay camera left and right. Mario's movement and menu navigation keep their normal controls. ||| 오른쪽 스틱으로 게임 카메라를 좌우로 돌리는 속도입니다. 마리오의 이동과 메뉴 조작은 평소 그대로입니다.
+How fast the right stick turns the main gameplay camera up and down. ||| 오른쪽 스틱으로 게임 카메라를 위아래로 돌리는 속도입니다.
+How long the game spends at start getting the pipelines it has seen ready, so effects don't stutter the first time they appear. Each one keeps some graphics driver memory. Short (the default): up to 1 GB, the first scene's and the most recent - as smooth as more in our tests, with the least memory. Normal: up to 15 s and 3 GB. Long: up to 30 s and 12 GB (at most half of this PC's memory). Applies at the next start. ||| 게임이 시작할 때 이전에 본 파이프라인을 준비하는 데 쓰는 시간입니다. 효과가 처음 나올 때 끊기지 않게 합니다. 하나마다 그래픽 드라이버 메모리를 조금씩 씁니다. 짧게 (기본값): 최대 1 GB, 첫 장면과 최근 것 - 우리 테스트에서는 더 많이 준비할 때만큼 부드러웠고 메모리는 가장 적게 씁니다. 보통: 최대 15초, 3 GB. 길게: 최대 30초, 12 GB (이 PC 메모리의 절반까지). 다음 실행부터 적용됩니다.
+How much of a full tilt the left stick's end gives. Above 100% a full tilt comes before the stick's end (a worn or small stick that doesn't reach it); below 100% the stick's end gives less. ||| 왼쪽 스틱을 끝까지 밀었을 때 최대 기울기의 몇 %가 되는지입니다. 100%보다 높으면 스틱 끝에 닿기 전에 최대 기울기가 됩니다 (닳았거나 작아서 끝까지 닿지 않는 스틱). 100%보다 낮으면 스틱 끝에서도 덜 기울어집니다.
+How much of a full tilt the right stick's end gives. Above 100% a full tilt comes before the stick's end; below 100% the stick's end gives less. ||| 오른쪽 스틱을 끝까지 밀었을 때 최대 기울기의 몇 %가 되는지입니다. 100%보다 높으면 스틱 끝에 닿기 전에 최대 기울기가 되고, 100%보다 낮으면 스틱 끝에서도 덜 기울어집니다.
+How much of the world the camera shows. 100%: as on the Switch. Higher: a wider view (the camera itself stays where it is), which can help on large or ultrawide screens and with motion sickness. Every camera - play, cutscenes, Snapshot Mode. Changes at once. ||| 카메라가 보여 주는 세계의 범위입니다. 100%: Switch와 같음. 높게: 더 넓은 시야 (카메라 위치는 그대로) - 큰 화면이나 울트라와이드 화면, 멀미에 도움이 될 수 있습니다. 모든 카메라 - 플레이, 컷신, 스냅샷 모드. 바로 바뀝니다.
+How sharp the 3D image is - each choice shows the size it renders at in this window and picture shape. Shown as your screen's resolution: that resolution (at least the Switch's 1600 x 900). 100% (the default): exactly your screen's pixels (Steam Deck: 1280 x 800). 75% / 50% / 25%: a share of the display, for slower machines; the fixed sizes render at exactly that, above the screen's for a sharper picture (supersampling). ||| 3D 화면의 선명도입니다 - 각 선택지는 이 창과 화면 비율에서 렌더링되는 크기를 보여 줍니다. 화면 해상도로 표시된 것: 그 해상도 (최소 Switch의 1600 x 900). 100% (기본값): 화면의 픽셀 그대로 (Steam Deck: 1280 x 800). 75% / 50% / 25%: 디스플레이의 일부, 느린 기기용. 고정 크기는 정확히 그 크기로 렌더링하며, 화면보다 크면 더 선명한 화면이 됩니다 (슈퍼샘플링).
+How strong the controller's rumble is. ||| 컨트롤러 진동의 세기입니다.
+How the picture is upscaled to the window. Off: the game renders plainly at the internal resolution and is scaled with plain bilinear filtering. AMD FSR 1: edge-aware upscaling and sharpening of each frame - set Internal resolution below your screen's (75% for example). AMD FSR 2: temporal upscaling and anti-aliasing - the game renders fewer pixels and FSR 2 rebuilds the picture at the display resolution from several frames, sharper than a plain upscale. Changes during play. ||| 화면을 창 크기로 업스케일하는 방식입니다. 꺼짐: 게임이 내부 해상도로 그대로 렌더링되고 일반 쌍선형 필터로 확대됩니다. AMD FSR 1: 프레임마다 가장자리를 고려한 업스케일과 선명화 - 내부 해상도를 화면보다 낮게 설정하세요 (예: 75%). AMD FSR 2: 시간적 업스케일과 안티앨리어싱 - 게임은 더 적은 픽셀을 렌더링하고 FSR 2가 여러 프레임으로 디스플레이 해상도의 화면을 다시 만들어, 일반 확대보다 선명합니다. 플레이 중에 바뀝니다.
+If a motion move goes the wrong way on your controller: X turns tilting forward / back the other way round. ||| 컨트롤러의 모션 동작이 반대로 움직인다면: X는 앞뒤 기울기를 반대로 바꿉니다.
+If a motion move goes the wrong way on your controller: Y turns turning left / right the other way round. ||| 컨트롤러의 모션 동작이 반대로 움직인다면: Y는 좌우 회전을 반대로 바꿉니다.
+Installed ||| 설치됨
+Installing. ||| 설치 중.
+Its folder is open: attach the file ||| 폴더가 열렸습니다: 파일을 첨부하세요
+Jolts smaller than this are not passed on to the game, so the controller's own rumble (hidden moons nearby) or bumping it doesn't throw Cappy. Raise it until rumble no longer throws; real shakes then need to be a little stronger. 0.0 G passes everything on, as the Switch does. ||| 이보다 작은 흔들림은 게임에 전달되지 않습니다. 그래서 컨트롤러 자체의 진동(근처에 숨겨진 문)이나 부딪힘으로 캐피를 던지지 않습니다. 진동으로 더 이상 던지지 않을 때까지 높이세요. 그러면 실제로 흔들 때 조금 더 세게 흔들어야 합니다. 0.0 G는 Switch처럼 모두 전달합니다.
+Kept: your controls, languages, graphics card and volume. Your current settings are saved as a backup file next to settings.ini. ||| 유지되는 것: 조작, 언어, 그래픽 카드, 음량. 현재 설정은 settings.ini 옆에 백업 파일로 저장됩니다.
+Keyboard and mouse ||| 키보드와 마우스
+Left stick ||| 왼쪽 스틱
+Lifts (higher) or deepens (lower) the dark parts. 50: as the game. ||| 어두운 부분을 밝게(높게) 또는 더 어둡게(낮게). 50: 게임 그대로.
+Mods - restart the game to apply ||| 모드 - 적용하려면 게임을 다시 시작하세요
+Moving the mouse left turns the camera right instead. ||| 마우스를 왼쪽으로 움직이면 카메라가 오른쪽으로 돕니다.
+Native AA ||| 네이티브 AA
+Native AA: renders at the display resolution, anti-aliasing only. Quality (1.5x), Balanced (1.7x) and Performance (2x): render at lower resolutions - less work for the GPU. Changes during play. ||| 네이티브 AA: 디스플레이 해상도로 렌더링하고 안티앨리어싱만 합니다. 품질 (1.5x), 균형 (1.7x), 성능 (2x): 더 낮은 해상도로 렌더링 - GPU 부담이 적습니다. 플레이 중에 바뀝니다.
+Near the limit: the game may stutter or stop. Lower Internal resolution, Shadow quality, the upscaler or frame generation, or set Memory use to Low. ||| 한계에 가깝습니다: 게임이 끊기거나 멈출 수 있습니다. 내부 해상도, 그림자 품질, 업스케일러나 프레임 생성을 낮추거나, 메모리 사용을 낮음으로 설정하세요.
+Nothing of the game is included, and nothing is uploaded anywhere: your game file and keys are only read on this PC. The install takes about the size of the game plus a few GB (the recompiled code and the compiled shaders). ||| 게임 데이터는 포함되어 있지 않으며 아무것도 업로드되지 않습니다: 게임 파일과 키는 이 PC에서만 읽습니다. 설치에는 게임 크기에 몇 GB를 더한 공간이 필요합니다 (재컴파일된 코드와 컴파일된 셰이더).
+Nothing of the game is included, and nothing is uploaded anywhere: your game files are only read on this PC. The install takes about the size of the game plus a few GB (the recompiled code and the compiled shaders). ||| 게임 데이터는 포함되어 있지 않으며 아무것도 업로드되지 않습니다: 게임 파일은 이 PC에서만 읽습니다. 설치에는 게임 크기에 몇 GB를 더한 공간이 필요합니다 (재컴파일된 코드와 컴파일된 셰이더).
+OK ||| 확인
+On: the game's colours as an SDR display shows them (gamma 2.2) - its intended contrast, deeper shadows. Off: the sRGB curve - lifted, greyer shadows. ||| 켜짐: SDR 디스플레이가 보여 주는 게임의 색 (감마 2.2) - 의도된 대비, 더 깊은 그림자. 꺼짐: sRGB 곡선 - 들뜬, 더 회색빛 그림자.
+On: the lighting the game sets up on the first frame of a kingdom is built with less GPU work, for a shorter hitch as it appears. Turn it off if the lighting looks wrong right after arriving somewhere. settings.ini has a line for each of its four parts (arrival_mip_views, arrival_barriers, arrival_precreate, arrival_submit). Changes at once. ||| 켜짐: 왕국의 첫 프레임에 게임이 만드는 조명을 더 적은 GPU 작업으로 만들어, 나타날 때의 끊김이 짧아집니다. 어딘가에 도착한 직후 조명이 이상해 보이면 끄세요. settings.ini에는 네 부분 각각의 줄이 있습니다 (arrival_mip_views, arrival_barriers, arrival_precreate, arrival_submit). 바로 바뀝니다.
+One-hit KO ||| 한 방 KO
+Peak brightness ||| 최대 밝기
+Press a button (or a key)... ||| 버튼(또는 키)을 누르세요...
+Press a key or mouse button... ||| 키나 마우스 버튼을 누르세요...
+Progress since your last save will be lost. ||| 마지막 저장 이후의 진행은 사라집니다.
+Quit game? ||| 게임을 종료할까요?
+Reconstruction sharpening (RCAS). 0% bypasses it. ||| 재구성 선명화 (RCAS). 0%이면 건너뜁니다.
+Record menu input ||| 메뉴 입력 기록
+Recording ||| 기록 중
+Regular rendering ||| 일반 렌더링
+Reset colour grading ||| 색 보정 초기화
+Reset controller to defaults ||| 컨트롤러를 기본값으로 초기화
+Reset keyboard to defaults ||| 키보드를 기본값으로 초기화
+Restore defaults ||| 기본값 복원
+Right stick ||| 오른쪽 스틱
+SDR gamma emulation ||| SDR 감마 재현
+Saturation ||| 채도
+Select a cell, then press any button, key or mouse button (Delete clears it). It then no longer presses the game button it was bound to. ||| 칸을 선택한 다음 아무 버튼, 키, 마우스 버튼을 누르세요 (Delete로 지웁니다). 그러면 원래 할당되어 있던 게임 버튼은 더 이상 눌리지 않습니다.
+Shadow edges ||| 그림자 가장자리
+Shadows ||| 그림자
+Show last crash report file ||| 마지막 충돌 보고서 파일 보기
+Show recording file ||| 기록 파일 보기
+Show report file ||| 보고서 파일 보기
+Soft: shadow edges fade over a short distance instead of stepping from light to dark, which also hides the shadow maps' stair steps. The softness stays the same at every Shadow quality. Costs a little GPU time. Switch: as on the Switch. Changes at once (its shaders are made as they're first drawn). ||| 부드럽게: 그림자 가장자리가 밝음에서 어둠으로 뚝 끊기지 않고 짧은 거리에 걸쳐 흐려지며, 그림자 맵의 계단 현상도 가려 줍니다. 부드러움은 모든 그림자 품질에서 같습니다. GPU 시간을 조금 씁니다. Switch: Switch와 같음. 바로 바뀝니다 (셰이더는 처음 그려질 때 만들어집니다).
+Space ||| 스페이스
+Start ||| 시작
+Steeper (higher) or flatter (lower) around mid grey. 50: as the game. ||| 중간 회색 주변을 더 가파르게(높게) 또는 평평하게(낮게). 50: 게임 그대로.
+Super Mario Odyssey, recompiled to run natively on PC - from your own copy of the game. ||| 슈퍼 마리오 오디세이를 PC에서 네이티브로 실행되도록 재컴파일 - 직접 가진 게임으로.
+System memory ||| 시스템 메모리
+THE GAME CRASHED LAST TIME ||| 지난번에 게임이 충돌했습니다
+The available rendering path. Unsupported experimental techniques do not run on incompatible hardware. ||| 사용할 수 있는 렌더링 경로입니다. 지원되지 않는 실험적 기법은 호환되지 않는 하드웨어에서 실행되지 않습니다.
+The backup couldn't be written: nothing was changed. ||| 백업을 쓸 수 없었습니다: 아무것도 바뀌지 않았습니다.
+The controller's rumble, as the game sends it (the Switch's HD rumble on the controller's motors). Off: no rumble at all. DualSense and Switch Pro controllers use their own motors through it. ||| 게임이 보내는 컨트롤러 진동입니다 (Switch의 HD 진동을 컨트롤러의 모터로). 꺼짐: 진동 없음. DualSense와 Switch Pro 컨트롤러는 자체 모터로 진동합니다.
+The game draws its glow (bloom, light shafts) as a small image, a quarter or an eighth of its picture's width, and stretches it over the screen; its edges along bright sky and lights then show small steps, more visible next to a sharp high-resolution picture. High: the glow is drawn at the picture's resolution, keeping the game's shape and strength, and stretched with a smoother filter, so its edges fade evenly. High also smooths the hazy far horizon behind the kingdoms (a small picture stretched over the sky, whose texels show as blocks and blobs). Costs a little GPU time. Off: no glow at all (not as the game looks). Switch: as on the Switch. The glow's resolution changes from the next area loaded, the rest at once. ||| 게임은 빛 번짐(블룸, 빛줄기)을 화면 너비의 4분의 1이나 8분의 1 크기의 작은 이미지로 그려 화면 전체로 늘립니다. 그래서 밝은 하늘과 조명을 따라 가장자리에 작은 계단이 보이며, 선명한 고해상도 화면 옆에서 더 잘 보입니다. 높음: 빛 번짐을 화면 해상도로 그려 게임의 모양과 세기를 유지하고 더 부드러운 필터로 늘려, 가장자리가 고르게 흐려집니다. 높음은 왕국 뒤 흐릿한 먼 지평선(하늘 위로 늘린 작은 이미지로, 텍셀이 덩어리처럼 보임)도 부드럽게 합니다. GPU 시간을 조금 씁니다. 꺼짐: 빛 번짐 없음 (게임 본래 모습이 아님). Switch: Switch와 같음. 빛 번짐 해상도는 다음에 불러오는 지역부터, 나머지는 바로 바뀝니다.
+The game's glow around bright things: 0 none, 100 twice as strong. 50: as the game. ||| 밝은 것 주위의 빛 번짐: 0은 없음, 100은 두 배. 50: 게임 그대로.
+The main gameplay camera only. The game's own camera inversion options also apply. ||| 게임 카메라에만 적용됩니다. 게임 자체의 카메라 반전 옵션도 함께 적용됩니다.
+The monitor's refresh rate in exclusive fullscreen (windowed and borderless use the desktop's: change it in your system's display settings). Until you pick one: the highest rate your monitor offers that is a multiple of the frame rate (120 Hz on a 144 Hz monitor at 60 FPS), so every frame is shown for the same time - the smoothest picture. Other rates (144 Hz at 60 FPS) show frames for uneven times: judder. ||| 전용 전체 화면에서의 모니터 주사율입니다 (창 모드와 테두리 없는 창은 데스크톱의 주사율을 씁니다: 시스템 디스플레이 설정에서 바꾸세요). 고르기 전에는: 모니터가 제공하는 주사율 중 프레임 속도의 배수인 가장 높은 값 (60 FPS일 때 144 Hz 모니터에서는 120 Hz) - 모든 프레임이 같은 시간 동안 보여 가장 부드럽습니다. 다른 주사율(60 FPS에서 144 Hz)은 프레임이 고르지 않게 보입니다: 저더.
+The rendering path in use. ||| 사용 중인 렌더링 경로입니다.
+The report file: ||| 보고서 파일:
+The scene's light before the game's tone curve, as a camera's exposure. 100%: as the game. Changes the 3D picture only (the HUD stays), in SDR and HDR. ||| 게임의 톤 곡선 전 장면의 빛, 카메라 노출과 같습니다. 100%: 게임 그대로. 3D 화면만 바꾸며 (HUD는 그대로), SDR과 HDR 모두 적용됩니다.
+The shader preparation pass will run the next time the game starts (a window shows the progress; a few minutes). Quit and start the game again to do it now. Select again to cancel. ||| 다음에 게임을 시작할 때 셰이더 준비 단계가 실행됩니다 (창에 진행 상황이 표시되며 몇 분 걸립니다). 지금 하려면 게임을 종료하고 다시 시작하세요. 취소하려면 다시 선택하세요.
+This happens once: the game data is checked and written, the game code is recompiled for this PC, and every shader is compiled ahead so the game doesn't stutter later. You can keep using your PC meanwhile. ||| 한 번만 진행됩니다: 게임 데이터를 확인해 쓰고, 이 PC에 맞게 게임 코드를 재컴파일하고, 나중에 끊기지 않도록 모든 셰이더를 미리 컴파일합니다. 그동안 PC를 계속 사용할 수 있습니다.
+This install has none of the game's videos: they show black. To get them back, delete the extracted folder and start again with your game files. ||| 이 설치에는 게임 영상이 없어 검은 화면으로 나옵니다. 되찾으려면 extracted 폴더를 지우고 게임 파일로 다시 시작하세요.
+This takes a few minutes, once. ||| 한 번, 몇 분 걸립니다.
+To report it: copy the report's text and paste it into the bug report, or attach the file. ||| 신고하려면: 보고서 내용을 복사해 버그 신고에 붙여 넣거나, 파일을 첨부하세요.
+Tone mapper ||| 톤 매퍼
+Translation installed. Restart to load Portuguese text. ||| 번역이 설치되었습니다. 포르투갈어 텍스트를 불러오려면 다시 시작하세요.
+UI brightness ||| UI 밝기
+Upscaler status ||| 업스케일러 상태
+XeSS mode ||| XeSS 모드
+Your display's brightest, in nits (its HDR peak; Windows' HDR Calibration app measures it). The brightest highlights roll off to it instead of clipping. ||| 디스플레이의 최대 밝기(니트)입니다 (HDR 최대치; Windows의 HDR 보정 앱으로 잴 수 있습니다). 가장 밝은 하이라이트가 잘리지 않고 이 값까지 부드럽게 줄어듭니다.
