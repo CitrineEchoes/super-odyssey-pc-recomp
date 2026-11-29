@@ -697,6 +697,9 @@ static _Atomic bool autosave_pcache;  // (this autosave writes the pipeline cach
 void vk_pipeline_recipes_save(void);
 void vk_pipeline_prewarm(bool build);
 static bool recovering_pipeline_cache;
+static bool prewarm_held;  // (the start-up warm-up held while a shader preparation is due: see vk_init's end)
+static bool prep_due_at_start;  // (vk_cache_crash_guard)
+bool vk_prepare_due(void);
 static _Atomic bool autosave_running;
 static _Atomic uint64_t autosave_ns;  // (how long the last one took: a big cache is saved less often)
 static void *autosave_thread(void *a) {
@@ -793,6 +796,9 @@ void vk_cache_crash_guard(void) {
         }
         if (d) closedir(d);
     }
+    // (asked before the marker below: with it written, prepare_due takes this start for one that ended early - the
+    // warm-up's hold, vk_init's end)
+    prep_due_at_start = !recovering_pipeline_cache && vk_prepare_due();
     mkdir("cache", 0755);
     FILE *f = fopen(CACHE_START_MARKER, "w");
     if (f) {
@@ -2509,7 +2515,15 @@ void ui_window_init(void) {
     vk_shaders_init();
     if (!plat_configure_mode()) {  // (the configuration program draws no game: nothing to warm up)
         vk_shader_cache_migrate();  // (cache/spirv into cache/shaders.pack, in the background)
-        vk_pipeline_prewarm(!recovering_pipeline_cache);
+        // A shader preparation due: the start page prepares, then the game starts again in a new process (setup.mm
+        // restart_after_prep) - a warm-up here was for nothing, and on Windows this process waits for the new one with
+        // all it built: #206, a second "Super Odyssey PC Recomp" holding 3.2 GB beside the game (1,042 pipelines and
+        // 757 libraries, 51 s of compiles before the page showed). It waits for vk_prepare_before_start: run there
+        // if the game goes on in this process (Later, or no restart). ODYSSEY_PREWARM_BEFORE_PREP=1: at once, as before.
+        if (prep_due_at_start && !getenv("ODYSSEY_PREWARM_BEFORE_PREP")) {
+            prewarm_held = true;
+            LOG("[vk] warm-up held: a shader preparation is due (it runs if the game goes on in this process)\n");
+        } else vk_pipeline_prewarm(!recovering_pipeline_cache);
     }
     vk_start_ok();
 }
@@ -2758,7 +2772,18 @@ static void prep_seed(void) {
 }
 
 void vk_prepare_take_cache(void);  // (below)
+static void prepare_before_start(void);
 void vk_prepare_before_start(void) {
+    prepare_before_start();
+    // (the game goes on in this process - the start page's preparation would have started a new one: the warm-up held
+    // at the device's start runs now, with what the preparation made)
+    if (prewarm_held) {
+        prewarm_held = false;
+        LOG("[vk] the held warm-up runs now\n");
+        vk_pipeline_prewarm(!recovering_pipeline_cache);
+    }
+}
+static void prepare_before_start(void) {
     char key[64];
     if (!prepare_due(true, key)) return;
     prep_seed();

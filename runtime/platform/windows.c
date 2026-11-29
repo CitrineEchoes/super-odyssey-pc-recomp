@@ -524,6 +524,9 @@ void plat_exec(char *const argv[]) {
     }
     if (!ok) return;
     CloseHandle(pi.hThread);
+    // (this process only waits from here on: its memory given back to Windows - #206, the waiting process showed 3.2 GB
+    // in Task Manager beside the game; what it touches again comes back from the page file)
+    SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
     WaitForSingleObject(pi.hProcess, INFINITE);
     DWORD code = 0;
     GetExitCodeProcess(pi.hProcess, &code);
