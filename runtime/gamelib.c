@@ -154,6 +154,13 @@ static bool lib_file_ok(const char *path) {
         uint16_t shentsize = h[0x3a] | h[0x3b] << 8, shnum = h[0x3c] | h[0x3d] << 8;
         ok = shoff && (long long)(shoff + (uint64_t)shentsize * shnum) <= size;
     }
+#if defined(__APPLE__)
+    if (n >= 32) {  // Mach-O 64 (zig cc on macOS): magic, ncmds at 16, sizeofcmds at 20
+        uint32_t magic, ncmds, sizeofcmds;
+        memcpy(&magic, h, 4); memcpy(&ncmds, h + 16, 4); memcpy(&sizeofcmds, h + 20, 4);
+        ok = magic == 0xfeedfacfu && ncmds > 0 && 32 + (long long)sizeofcmds <= size;
+    }
+#endif
 #endif
     if (!ok) LOG("[gamelib] %s is damaged (%lld bytes): built again\n", path, size);
     return ok;
