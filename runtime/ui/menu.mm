@@ -6,6 +6,7 @@
 #import <Metal/Metal.h>
 #endif
 #include <string>
+#include "../hle/dsu.h"
 #include <SDL3/SDL.h>
 #include <ctype.h>
 #include <math.h>
@@ -2345,6 +2346,16 @@ static void tab_about(void) {
                        "Lay the controller flat and still, then press it: its gyro's offset at rest is measured (2 "
                        "seconds) and saved. Use it if the game sees motion while the controller lies still."))
             input_motion_calibrate();
+    }
+    {   // DSU motion (runtime/hle/dsu.c, #156)
+        int st = dsu_status();
+        opt_toggle("Motion from a DSU server", &g_settings.dsu, false,
+                   st == 2 ? "Receiving motion from the DSU server." :
+                   g_settings.dsu ? "Waiting for a DSU server on this PC (127.0.0.1, port 26760; settings.ini dsu_host, dsu_port, "
+                                    "dsu_slot change it)." :
+                   "Gyro and accelerometer from a DSU (cemuhook) server - DS4Windows, BetterJoy, SteamDeckGyroDSU, Handheld "
+                   "Companion - instead of the controller: for controllers whose motion the game can't read itself, such "
+                   "as with Steam Input on. When the server stops sending, the controller's own sensors are used again.");
     }
     {   // the virtual amiibo (runtime/hle/nfp.c, #48)
         static const char *names[32];

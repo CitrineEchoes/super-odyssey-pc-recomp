@@ -22,6 +22,7 @@
 #include "../kernel.h"
 #include "../nvn/kbprompts.h"
 #include "motion_gate.h"
+#include "dsu.h"
 #include "../switch2.h"
 
 enum {
@@ -913,9 +914,39 @@ static void rotate_dir(float *R, const float w[3]) {
     memcpy(R, o, sizeof o);
 }
 
+// Motion from a DSU server (#156, hle/dsu.c): its samples arrive as sensor events from DSU_JOYSTICK_ID. The first one
+// makes it the motion source (the controller's own sensors switched off); SDL_SENSOR_INVALID from it (the server quiet
+// for a second, or the setting off) gives the controller's own back (motion_open).
+static void motion_use_dsu(void) {
+    if (motion_src_id && motion_src_id != DSU_JOYSTICK_ID) {
+        SDL_Gamepad *g = SDL_GetGamepadFromID(motion_src_id);
+        if (g) SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_ACCEL, false), SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_GYRO, false);
+    }
+    motion_src_id = DSU_JOYSTICK_ID;
+    pthread_mutex_lock(&motion_lock);
+    mot.on = true;
+    memset(mot.accel, 0, sizeof mot.accel);
+    mot.accel[2] = -1;
+    memset(mot.gyro, 0, sizeof mot.gyro);
+    memset(mot.angle, 0, sizeof mot.angle);
+    static const float id[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    memcpy(mot.dir, id, sizeof id);
+    mot.gyro_ns = 0;
+    motion_gate_init(&mot.gate);
+    memset(&mot.bias, 0, sizeof mot.bias);
+    memcpy(mot.bias.bias, g_settings.motion_gyro_bias, sizeof mot.bias.bias);
+    motion_gate_settle(&mot.gate, plat_now_ns());
+    mot.has_gyro = true;
+    memset(mot.err_i, 0, sizeof mot.err_i);
+    mot.tick_sensor_ns = 0;
+    pthread_mutex_unlock(&motion_lock);
+    LOG("[input] motion: from the DSU server\n");
+}
+
 static void motion_event(const SDL_GamepadSensorEvent *e) {
-    if (!pad || !motion_src_id || motion_src_id != e->which) return;
-    if (e->sensor == SDL_SENSOR_ACCEL && motion_src_id != SDL_GetGamepadID(pad) && !e->data[0] && !e->data[1] && !e->data[2])
+    bool dsu = e->which == DSU_JOYSTICK_ID;
+    if ((!pad && !dsu) || !motion_src_id || motion_src_id != e->which) return;
+    if (!dsu && e->sensor == SDL_SENSOR_ACCEL && motion_src_id != SDL_GetGamepadID(pad) && !e->data[0] && !e->data[1] && !e->data[2])
         steam_deck_imu_on();  // (the Deck's own controller under Steam Input, its sensor switched off by Steam)
     const float G = SDL_STANDARD_GRAVITY, TURN = 6.28318531f;
     pthread_mutex_lock(&motion_lock);
@@ -1134,6 +1165,7 @@ static void use_pad(SDL_Gamepad *p) {
 void input_cappy_test_primary(uint32_t id) { use_pad(SDL_GetGamepadFromID(id)); }
 
 void input_handle_event(const SDL_Event *e) {
+    dsu_start();  // (the DSU client's thread, once: it waits while the setting is off)
     if (input_cappy_event(e)) return;
     static bool scanned;  // pads present at startup: their ADDED event may have gone to the start screen's loop
     if (!scanned) {
@@ -1189,6 +1221,10 @@ void input_handle_event(const SDL_Event *e) {
         recompute_pad();
         break;
     case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+        if (e->gsensor.which == DSU_JOYSTICK_ID) {  // (hle/dsu.c)
+            if (e->gsensor.sensor == SDL_SENSOR_INVALID) { if (motion_src_id == DSU_JOYSTICK_ID) motion_open(); break; }
+            if (motion_src_id != DSU_JOYSTICK_ID) motion_use_dsu();
+        }
         motion_event(&e->gsensor);
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
