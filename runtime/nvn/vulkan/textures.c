@@ -403,6 +403,33 @@ static void create_image(NvnTexture *t, TexBackend *b) {
         }
     }
     bool depthfmt = renderer_format_is_depth(t->format);
+    {   // SNORM targets on drivers that can't draw into them (#163, #199: Intel UHD 620's Windows driver crashed in
+        // vkCmdBeginRendering of the game's first G-buffer pass - its normals target, R16G16_SNORM, was made without
+        // colour-attachment use and still drawn into). Such a texture gets a float format the driver can draw into, the
+        // same values (-1..1); the game's bytes go through guest_format, converted, as for the deband targets above.
+        // ODYSSEY_TEST_NO_RENDER_FMT=<VkFormat>: behave as if that format couldn't be drawn into (tests).
+        static int test_fmt = -2;
+        if (test_fmt == -2) { const char *e = getenv("ODYSSEY_TEST_NO_RENDER_FMT"); test_fmt = e ? atoi(e) : -1; }
+        VkFormat sub = VK_FORMAT_UNDEFINED;
+        switch (vf) {
+        case VK_FORMAT_R8_SNORM: sub = VK_FORMAT_R16_SFLOAT; break;
+        case VK_FORMAT_R8G8_SNORM: sub = VK_FORMAT_R16G16_SFLOAT; break;
+        case VK_FORMAT_R8G8B8A8_SNORM: sub = VK_FORMAT_R16G16B16A16_SFLOAT; break;
+        case VK_FORMAT_R16_SNORM: sub = VK_FORMAT_R32_SFLOAT; break;
+        case VK_FORMAT_R16G16_SNORM: sub = VK_FORMAT_R32G32_SFLOAT; break;
+        case VK_FORMAT_R16G16B16A16_SNORM: sub = VK_FORMAT_R32G32B32A32_SFLOAT; break;
+        default: break;
+        }
+        const VkFormatFeatureFlags blit = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+        if (sub && !b->guest_format && samples == 1 &&
+            ((int)vf == test_fmt || !format_supports(vf, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) &&
+            format_supports(vf, blit) && format_supports(sub, need | blit | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) {
+            static int nlog;
+            if (nlog++ < 10) LOG("[vk] format %d (nvn %#x) can't be drawn into here: %d instead (%ux%u)\n", vf, t->format, sub, tw, th);
+            b->guest_format = vf;
+            vf = sub;
+        }
+    }
     VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (depthfmt) usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     else if (format_supports(vf, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -980,7 +1007,8 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
                 t->width, t->height, t->format, t->layout.levels, t->layout.layers, (unsigned long long)t->addr,
                 (unsigned long long)total, (unsigned long long)h, t->flags, (unsigned long long)frame);
     }
-    if (b->format != mf.vf && !b->astc_bw) return;  // unsupported format: nothing sensible to copy
+    bool snorm_sub = b->guest_format == mf.vf && !b->debandable && !b->hdr_window;  // (create_image: SNORM drawn as floats)
+    if (b->format != mf.vf && !b->astc_bw && !snorm_sub) return;  // unsupported format: nothing sensible to copy
     // ODYSSEY_LOG_UPLOAD_MS=<ms>: uploads that took longer (texture, format, size, the ASTC decode's share)
     static double log_up = -2;
     if (log_up == -2) log_up = getenv("ODYSSEY_LOG_UPLOAD_MS") ? atof(getenv("ODYSSEY_LOG_UPLOAD_MS")) : -1;
