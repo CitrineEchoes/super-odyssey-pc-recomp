@@ -6,7 +6,3 @@
 ## New
 
 - **Up throw button** (#145): Controls > Up throw throws Cappy straight up, as flicking the controller upward does. No key or button by default.
-
-No game code rebuild or shader preparation after updating from 1.0.10.
-
-Updates will be released weekly to maintain the project. Thank you for the reports and logs!
