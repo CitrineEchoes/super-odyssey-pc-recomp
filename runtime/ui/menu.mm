@@ -7,6 +7,7 @@
 #endif
 #include <string>
 #include "../hle/dsu.h"
+extern "C" void input_controller_style_changed(void);  // (hle/input.c: Controls > Controller type)
 #include <SDL3/SDL.h>
 #include <ctype.h>
 #include <math.h>
@@ -2401,6 +2402,19 @@ static void tab_about(void) {
                        "Lay the controller flat and still, then press it: its gyro's offset at rest is measured (2 "
                        "seconds) and saved. Use it if the game sees motion while the controller lies still."))
             input_motion_calibrate();
+    }
+    {   // Controller type (#145): what the game is told player 1 holds
+        static const char *const names[] = {"Auto", "Pro Controller", "Two Joy-Cons"};
+        int i = g_settings.controller_style;
+        opt_next_dropdown();
+        if (opt_choice("Controller type", &i, names, 3, 0,
+                       "What the game is told you hold. Auto: two Joy-Cons when a Joy-Con pair is connected, otherwise a Pro "
+                       "Controller. Two Joy-Cons, with any controller: the game's Joy-Con-only moves work - the down throw "
+                       "(flick downward, or the Down throw button) - and its hints show Joy-Cons.", false)) {
+            g_settings.controller_style = i;
+            input_controller_style_changed();
+            settings_save();
+        }
     }
     {   // DSU motion (runtime/hle/dsu.c, #156)
         int st = dsu_status();

@@ -43,7 +43,7 @@ static _Atomic bool walk_pad_down;   // (the walk modifier's controller button, 
 static _Atomic uint64_t shake_inject_until_ns;  // (Homing throw: fill_state -> the motion history, a short shake)
 static _Atomic bool spin_pad_pressed, shot_pad_pressed;  // (the spin throw's / screenshot's button pressed: -> fill_state)
 static _Atomic bool spin_key_pressed, shot_key_pressed;  // (their keys / mouse buttons)
-static _Atomic bool up_pad_pressed, up_key_pressed;  // (the up throw's button / key pressed: -> fill_state)
+static _Atomic bool up_pad_pressed, up_key_pressed, down_pad_pressed, down_key_pressed;  // (the up throw's button / key pressed: -> fill_state)
 static SDL_Gamepad *pad;
 // ---- The Steam Deck's gyro with Steam Input on (#68, #89, #100). Steam gives the game its virtual controller
 // (0x28de/0x11ff: buttons and sticks as the player set them up in Steam) and hides the Deck's own controller
@@ -176,6 +176,10 @@ static void recompute_keyboard(void) {
     bool spin = bound_key(g_settings.spin_key), shot = bound_key(g_settings.shot_key), up = bound_key(g_settings.up_key);
     if (up && !up_was) atomic_store(&up_key_pressed, true);
     up_was = up;
+    static bool down_was;
+    bool down = bound_key(g_settings.down_key);
+    if (down && !down_was) atomic_store(&down_key_pressed, true);
+    down_was = down;
     if (spin && !spin_was) atomic_store(&spin_key_pressed, true);
     if (shot && !shot_was) atomic_store(&shot_key_pressed, true);
     spin_was = spin, shot_was = shot;
@@ -643,12 +647,14 @@ static void note_style(void) {
         const char *e = getenv("ODYSSEY_PAD_STYLE");
         env = !e ? -1 : !strcmp(e, "dual") ? 4 : 1;
     }
-    uint32_t st = env >= 0 ? (uint32_t)env
+    // (Controls > Controller type, #145: Two Joy-Cons for the down throw and the Joy-Con pictures with any controller)
+    uint32_t st = env >= 0 ? (uint32_t)env : g_settings.controller_style == 2 ? 4u : g_settings.controller_style == 1 ? 1u
                 : pad && SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR ? 4u : 1u;
     if (st == atomic_exchange(&pad_style, st)) return;
     LOG("[input] the game sees %s\n", st == 4 ? "a pair of Joy-Cons" : "a Pro Controller");
     input_cappy_style_changed();
 }
+void input_controller_style_changed(void) { note_style(); }  // (the menu, Controller type)
 static void note_family(void) {
     int f = input_controller_family(pad);
     if (f != pad_family) LOG("[input] button prompts: %s controller\n", f == 1 ? "Xbox" : f == 2 ? "PlayStation" : "Nintendo / other");
@@ -700,10 +706,11 @@ static struct {
 // time; #168: holding it rolled less and less). Without a gyro (the clock that worked) nothing changes.
 static _Atomic uint64_t flick_inject_until_ns;  // (the spin throw button: a sideways flick until then - motion_push)
 static _Atomic uint64_t upflick_inject_until_ns;  // (the up throw button: an upward flick until then)
+static _Atomic uint64_t downflick_inject_until_ns;  // (the down throw button: a downward flick until then)
 static bool shake_held(uint64_t now) {
     return (!g_settings.shake_homing && (atomic_load(&shake_pad_down) || bound_key(g_settings.motion_shake_key))) ||
            now < atomic_load(&shake_inject_until_ns) || now < atomic_load(&flick_inject_until_ns) ||
-           now < atomic_load(&upflick_inject_until_ns);
+           now < atomic_load(&upflick_inject_until_ns) || now < atomic_load(&downflick_inject_until_ns);
 }
 // One 5 ms state into the history (motion_lock held): the readings now, through the menu gate, or the shake
 static void motion_push(uint64_t now) {
@@ -802,10 +809,14 @@ static void motion_push(uint64_t now) {
         // (the up throw button, #145: the same swing turning about x - up / down; ODYSSEY_UP_TURN=<rate>: its rate, tests)
         static float up_turn = 0;
         if (up_turn == 0) up_turn = getenv("ODYSSEY_UP_TURN") ? (float)atof(getenv("ODYSSEY_UP_TURN")) : 4.0f;  // (tested: +4 Cappy straight up; -4 a spin)
-        bool upflick = now < atomic_load(&upflick_inject_until_ns);
+        // (the down throw button: the other way about x - the game's down throw, from two Joy-Cons only: tested,
+        // -4 with ODYSSEY_PAD_STYLE=dual threw Cappy down to roll on the ground; as a Pro Controller, a spin)
+        bool downflick = now < atomic_load(&downflick_inject_until_ns);
+        bool upflick = !downflick && now < atomic_load(&upflick_inject_until_ns);
         bool flip = (mot.shake_ticks++ / 3) & 1;
         f[0] = 0, f[1] = flip ? 3.5f : -3.5f, f[2] = -1;
-        f[3] = upflick ? up_turn : 0, f[4] = upflick ? 0 : flick ? 4.0f : 0, f[5] = upflick || flick ? 0 : flip ? 1.5f : -1.5f;
+        f[3] = upflick ? up_turn : downflick ? -up_turn : 0, f[4] = upflick || downflick ? 0 : flick ? 4.0f : 0,
+        f[5] = upflick || downflick || flick ? 0 : flip ? 1.5f : -1.5f;
         static int keep_pose = -1;  // (ODYSSEY_SHAKE_KEEP_POSE=1: the real pose kept, as before)
         if (keep_pose < 0) keep_pose = getenv("ODYSSEY_SHAKE_KEEP_POSE") && atoi(getenv("ODYSSEY_SHAKE_KEEP_POSE"));
         if (!keep_pose) {
@@ -1242,6 +1253,7 @@ void input_handle_event(const SDL_Event *e) {
             if (e->gbutton.button == g_settings.spin_pad) atomic_store(&spin_pad_pressed, true);
             if (e->gbutton.button == g_settings.shot_pad) atomic_store(&shot_pad_pressed, true);
             if (e->gbutton.button == g_settings.up_pad) atomic_store(&up_pad_pressed, true);
+            if (e->gbutton.button == g_settings.down_pad) atomic_store(&down_pad_pressed, true);
         }
         // Fall through to refresh the live state and sticks.
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: case SDL_EVENT_GAMEPAD_BUTTON_UP:
@@ -1771,6 +1783,8 @@ static void fill_state(Cpu *c) {
         if (atomic_exchange(&shot_pad_pressed, false) | atomic_exchange(&shot_key_pressed, false)) input_screenshot();
         if ((atomic_exchange(&up_pad_pressed, false) | atomic_exchange(&up_key_pressed, false)) && !menu)
             atomic_store(&upflick_inject_until_ns, plat_now_ns() + 250000000ull);
+        if ((atomic_exchange(&down_pad_pressed, false) | atomic_exchange(&down_key_pressed, false)) && !menu)
+            atomic_store(&downflick_inject_until_ns, plat_now_ns() + 250000000ull);
         // Homing throw (Controls "Shake button and key", #137): a press throws Cappy (Y for 5 updates) and, 16 updates
         // later with Cappy out, shakes the controller for 250 ms - the homing attack. A shake while Cappy sits on
         // Mario's head is the game's spin throw, which the key gave whenever pressed before (tested: any axis, with or

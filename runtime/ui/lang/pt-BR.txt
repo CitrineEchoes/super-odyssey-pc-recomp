@@ -510,6 +510,8 @@ The first-person view (press the right stick) starts looking the way Mario faces
 Shake ||| Chacoalhar
 Spin throw ||| Arremesso giratório
 Up throw ||| Arremesso para cima
+Down throw ||| Arremesso para baixo
+Controller type ||| Tipo de controle
 Walk modifier ||| Modificador de caminhada
 Walk modifier mode ||| Modo do modificador de caminhada
 Hold to walk ||| Segurar para andar

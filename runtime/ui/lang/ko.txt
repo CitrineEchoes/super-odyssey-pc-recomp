@@ -517,6 +517,8 @@ The first-person view (press the right stick) starts looking the way Mario faces
 Shake ||| 흔들기
 Spin throw ||| 회전 던지기
 Up throw ||| 위로 던지기
+Down throw ||| 아래로 던지기
+Controller type ||| 컨트롤러 종류
 Walk modifier ||| 걷기 보조키
 Walk modifier mode ||| 걷기 보조키 방식
 Hold to walk ||| 누르면 걷기

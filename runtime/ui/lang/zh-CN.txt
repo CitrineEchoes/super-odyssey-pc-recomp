@@ -510,6 +510,8 @@ The first-person view (press the right stick) starts looking the way Mario faces
 Shake ||| 摇晃
 Spin throw ||| 旋转投掷
 Up throw ||| 向上投掷
+Down throw ||| 向下投掷
+Controller type ||| 控制器类型
 Walk modifier ||| 步行修饰键
 Walk modifier mode ||| 步行修饰键模式
 Hold to walk ||| 按住步行
