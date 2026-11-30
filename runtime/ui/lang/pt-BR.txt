@@ -509,6 +509,7 @@ First-person view faces Mario's way ||| Visão em primeira pessoa na direção d
 The first-person view (press the right stick) starts looking the way Mario faces. Off: the way the camera was looking, as on the Switch. ||| A visão em primeira pessoa (aperte o analógico direito) começa olhando para onde o Mario está virado. Desligado: para onde a câmera olhava, como no Switch.
 Shake ||| Chacoalhar
 Spin throw ||| Arremesso giratório
+Up throw ||| Arremesso para cima
 Walk modifier ||| Modificador de caminhada
 Walk modifier mode ||| Modo do modificador de caminhada
 Hold to walk ||| Segurar para andar

@@ -123,6 +123,7 @@ typedef struct {
     // Extra actions (Controls, "click, then press" - runtime/hle/bindings.c bind_action_*; #62, #73, #123): a controller
     // button (PADB_*, -1 none) and a key / mouse button (0 none) each. A button or key given to one of them no longer
     // also presses the game button it is bound to.
+    int up_pad, up_key;      // the up throw (#145): an upward flick of the controller (hle/input.c)
     int spin_pad, spin_key;  // the spin throw: the left stick turned a full circle and the throw pressed (hle/input.c)
     int shot_pad, shot_key;  // a screenshot of the window, saved as a PNG in the screenshots folder (platform)
     int walk_pad, walk_key;  // the walk modifier (#196): held, the left stick is held to walk_speed % of a full tilt (hle/input.c)

@@ -516,6 +516,7 @@ First-person view faces Mario's way ||| 1인칭 시점이 마리오가 보는 �
 The first-person view (press the right stick) starts looking the way Mario faces. Off: the way the camera was looking, as on the Switch. ||| 1인칭 시점(오른쪽 스틱 누르기)이 마리오가 향한 방향을 보며 시작합니다. 끄기: 카메라가 보던 방향, Switch와 같음.
 Shake ||| 흔들기
 Spin throw ||| 회전 던지기
+Up throw ||| 위로 던지기
 Walk modifier ||| 걷기 보조키
 Walk modifier mode ||| 걷기 보조키 방식
 Hold to walk ||| 누르면 걷기

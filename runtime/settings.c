@@ -72,6 +72,7 @@ Settings g_settings = {
     .motion = true,
     .motion_shake_pad = -1,
     .motion_shake_key = 514,  // (BIND_MOUSE_MIDDLE: the middle mouse button - nothing else uses it by default)
+    .up_pad = -1, .up_key = 0,      // (no key by default)
     .spin_pad = -1, .spin_key = 21,   // (SDL_SCANCODE_R: free in the default keyboard layout)
     .shot_pad = -1, .shot_key = 69,   // (SDL_SCANCODE_F12)
     .walk_pad = -1, .walk_key = 225, .walk_speed = 30,  // (SDL_SCANCODE_LSHIFT: as emulators do; settings_load drops it if the player's own keys use it)
@@ -352,6 +353,8 @@ void settings_load(void) {
         else if (!strcmp(key, "stick_range_left")) g_settings.stick_range_l = atoi(val) < 50 ? 50 : atoi(val) > 150 ? 150 : atoi(val);
         else if (!strcmp(key, "stick_range_right")) g_settings.stick_range_r = atoi(val) < 50 ? 50 : atoi(val) > 150 ? 150 : atoi(val);
         else if (!strcmp(key, "motion_gyro_sensitivity")) g_settings.motion_gyro_sens = atoi(val) < 25 ? 25 : atoi(val) > 400 ? 400 : atoi(val);
+        else if (!strcmp(key, "up_pad")) { int v = atoi(val); g_settings.up_pad = v >= -1 && v < 64 ? v : -1; }
+        else if (!strcmp(key, "up_key")) { int v = atoi(val); g_settings.up_key = v >= 0 && v < 1024 ? v : 0; }
         else if (!strcmp(key, "spin_pad")) { int v = atoi(val); g_settings.spin_pad = v >= -1 && v < 64 ? v : -1; }
         else if (!strcmp(key, "spin_key")) { int v = atoi(val); g_settings.spin_key = v >= 0 && v < 1024 ? v : 0; }
         else if (!strcmp(key, "shot_pad")) { int v = atoi(val); g_settings.shot_pad = v >= -1 && v < 64 ? v : -1; }
@@ -572,6 +575,7 @@ void settings_save(void) {
     fprintf(f, "shake_homing = %d\n", g_settings.shake_homing);
     fprintf(f, "spin_pad = %d\nspin_key = %d\nshot_pad = %d\nshot_key = %d\n", g_settings.spin_pad, g_settings.spin_key,
             g_settings.shot_pad, g_settings.shot_key);
+    fprintf(f, "up_pad = %d\nup_key = %d\n", g_settings.up_pad, g_settings.up_key);
     fprintf(f, "walk_pad = %d\nwalk_key = %d\nwalk_mode = %d\nwalk_speed = %d\n", g_settings.walk_pad, g_settings.walk_key,
             g_settings.walk_mode, g_settings.walk_speed);
     fprintf(f, "mouse_smoothing = %d\n", g_settings.mouse_smoothing);
@@ -774,6 +778,7 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     KEEP(motion); KEEP(motion_shake_pad); KEEP(motion_invert_x); KEEP(motion_invert_y); KEEP(motion_shake_key);
     memcpy(g_settings.motion_gyro_bias, keep.motion_gyro_bias, sizeof keep.motion_gyro_bias);
     KEEP(spin_pad); KEEP(spin_key); KEEP(shot_pad); KEEP(shot_key); KEEP(amiibo); KEEP(first_person_mario);
+    KEEP(up_pad); KEEP(up_key);
     KEEP(walk_pad); KEEP(walk_key); KEEP(walk_mode); KEEP(walk_speed);
     KEEP(mouse_no_recenter); KEEP(mouse_smoothing); KEEP(rumble); KEEP(rumble_strength); KEEP(switch2);
     KEEP(stick_deadzone_l); KEEP(stick_deadzone_r); KEEP(stick_range_l); KEEP(stick_range_r); KEEP(motion_gyro_sens);

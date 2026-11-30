@@ -509,6 +509,7 @@ First-person view faces Mario's way ||| 第一人称视角朝向 Mario 的面向
 The first-person view (press the right stick) starts looking the way Mario faces. Off: the way the camera was looking, as on the Switch. ||| 第一人称视角（按下右摇杆）启动时朝向 Mario 的面向。关：朝向镜头原来的方向，与 Switch 相同。
 Shake ||| 摇晃
 Spin throw ||| 旋转投掷
+Up throw ||| 向上投掷
 Walk modifier ||| 步行修饰键
 Walk modifier mode ||| 步行修饰键模式
 Hold to walk ||| 按住步行
