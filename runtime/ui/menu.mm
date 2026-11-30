@@ -56,6 +56,8 @@ void controls_bindings_draw(float scale);  // controls_ui.mm
 // ------------------------------------------------------------------ state shared with the main thread
 static std::atomic<bool> g_open{false};
 static std::atomic<bool> g_quit_prompt{false};
+static bool g_restore_prompt, g_restore_ok;  // (Quit tab: Restore defaults - restore_dialog_ingame)
+static char g_restore_note[640];
 static std::atomic<bool> g_setup{false};  // the first-start setup page (setup.mm) instead of the menu
 // The live picture (option_rows.mm opt_end): the rectangle of the menu left open onto the game, this frame's and the
 // last one's (the menu is painted before the page says where it is)
@@ -2047,6 +2049,20 @@ static void tab_quit(float scale) {
     opt_begin("##quit", scale);
     opt_section("Quit");
     if (opt_action("Quit to Desktop", "", "Closes " RT_APP_NAME " after confirmation.")) g_quit_prompt = true;
+    opt_section("Settings");  // (the start page's Restore defaults, #173, in game too: restore_dialog)
+    static bool test_once;  // (ODYSSEY_TEST_RESTORE_AUTO=1, tests: asked and confirmed once the tab shows)
+    if (!test_once && getenv("ODYSSEY_TEST_RESTORE_AUTO")) test_once = true, g_restore_prompt = true;
+    if (opt_action("Restore defaults", g_restore_note[0] ? "Done" : "",
+                   g_restore_note[0] ? g_restore_note :
+                   "Every setting goes back to the default: the game looks and runs as on the Switch, fullscreen at your "
+                   "display's resolution. Kept: your controls, languages, graphics card and volume. Asks first."))
+        g_restore_prompt = true;
+#ifndef __APPLE__  // (updater_restart: Windows, the Linux AppImage)
+    if (g_restore_note[0] && g_restore_ok &&
+        opt_action("Restart now", "", "Starts the game again so every restored setting applies (some only take effect at a "
+                                      "start). Progress since your last save is lost."))
+        updater_restart();
+#endif
     opt_section("Diagnostics");
     if (opt_action("Copy crash report", result,
                    "Creates one text file with the saved settings, log, hardware/driver and fault details, and copies its text: paste it into the bug report. Includes local paths; nothing is uploaded.")) {
@@ -2082,7 +2098,46 @@ static void tab_quit(float scale) {
     opt_end();
 }
 
+// Restore defaults in game (Quit tab): the start page's confirmation (setup.mm restore_dialog), its words and its
+// settings.c settings_restore_switch - the old file kept as a backup beside settings.ini
+static void restore_dialog_ingame(float scale) {
+    if (!g_restore_prompt) return;
+    char id[128];
+    snprintf(id, sizeof id, "%s###restore-defaults", tr("Restore defaults?"));
+    if (!ImGui::IsPopupOpen(id)) ImGui::OpenPopup(id);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(fminf(ImGui::GetIO().DisplaySize.x * 0.9f, 900 * scale), 0), ImGuiCond_Always);
+    if (!ImGui::BeginPopupModal(id, NULL, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::TextWrapped("%s", tr("Every setting goes back to the default: the game looks and runs as on the Switch, fullscreen at "
+                                "your display's resolution."));
+    ImGui::Spacing();
+    ImGui::TextWrapped("%s", tr("Kept: your controls, languages, graphics card and volume. Your current settings are saved "
+                                "as a backup file next to settings.ini."));
+    ImGui::Spacing();
+    if (ImGui::Button(tr("Cancel"), ImVec2(136 * scale, 0)) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||
+        ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        g_restore_prompt = false;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SetItemDefaultFocus();  // (Cancel first: a stray press doesn't reset everything)
+    ImGui::SameLine();
+    if (ImGui::Button(tr("Restore defaults")) || getenv("ODYSSEY_TEST_RESTORE_AUTO")) {
+        char backup[600];
+        g_restore_ok = settings_restore_switch(backup, sizeof backup);
+        const char *base = backup + strlen(backup);
+        while (base > backup && base[-1] != '/' && base[-1] != 92) base--;  // (92: a backslash)
+        if (!g_restore_ok) snprintf(g_restore_note, sizeof g_restore_note, "%s", tr("The backup couldn't be written: nothing was changed."));
+        else if (*base) snprintf(g_restore_note, sizeof g_restore_note, tr_fmt("Defaults restored. Your old settings: %s"), base);
+        else snprintf(g_restore_note, sizeof g_restore_note, "%s", tr("Defaults restored."));
+        LOG("[menu] restore defaults: %s\n", g_restore_note);
+        g_restore_prompt = false;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 static void quit_dialog(float scale) {
+    restore_dialog_ingame(scale);
     if (!g_quit_prompt.load()) return;
     // (#153: the title and text through tr(); the popup's id stays fixed - "##quit" - so it opens in any language)
     char id[128];
