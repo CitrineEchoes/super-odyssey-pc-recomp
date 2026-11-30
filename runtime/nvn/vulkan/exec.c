@@ -3289,6 +3289,12 @@ static VkPipelineLayout make_layout(Prog *p, int nsets, VkShaderStageFlags s0, V
                                      .pSetLayouts = p->set_layout, .pushConstantRangeCount = nsets > 1, .pPushConstantRanges = &pc};
     VkPipelineLayout l;
     VK_CHECK(vkCreatePipelineLayout(g_vk.dev, &ci, NULL, &l));
+    {   // (validation runs: the layer names the program in its messages)
+        extern void vk_debug_name(VkObjectType type, uint64_t handle, const char *name);
+        char nm[64];
+        snprintf(nm, sizeof nm, "layout vs=%llx fs=%llx", (unsigned long long)p->code[0], (unsigned long long)p->code[1]);
+        vk_debug_name(VK_OBJECT_TYPE_PIPELINE_LAYOUT, (uint64_t)l, nm);
+    }
     return l;
 }
 
@@ -5037,10 +5043,10 @@ static bool lib_key(VkGraphicsPipelineCreateInfo *pi, VkGraphicsPipelineLibraryF
 
 // (by the library's content - its shader, the layout, the state - not the program's: one file serves every program with
 // that library, as shader_lib shares it in memory; the layout from the program's reflection)
-static void slib_key(const Prog *p, bool frag, int fill, uint64_t k[3]);
+static void pbin_key(const Prog *p, bool frag, int fill, uint64_t k[3]);
 static void pbin_path(char *out, size_t n, const Prog *p, bool frag, int fill, const VkPipelineBinaryKeyKHR *driver_key) {
     uint64_t k[3];
-    slib_key(p, frag, fill, k);
+    pbin_key(p, frag, fill, k);
     uint64_t hash = hash_words(0x9e3779b97f4a7c15ull ^ 2, k, sizeof k);
     if (driver_key) {
         hash = hash_words(hash, pbin_global.key, pbin_global.keySize);
@@ -5194,7 +5200,7 @@ static bool lib_save_binary(const Prog *p, VkPipeline lib, bool frag, int fill, 
 // is compiled once more in the background with the capture bit and saved as a binary (a low-priority worker; the
 // driver's own shader cache makes that 3-8 ms each; at most 640 a run). ODYSSEY_PBIN_MIGRATE=0: off.
 static VkPipeline shader_lib_make(Prog *p, bool frag, int fill, bool cached_only, bool capture_only);
-static void slib_key(const Prog *p, bool frag, int fill, uint64_t k[3]);
+static void pbin_key(const Prog *p, bool frag, int fill, uint64_t k[3]);
 typedef struct { Prog *p; bool frag; int fill; } PbinMigrate;
 static void pbin_migrate_job(void *arg) {
     PbinMigrate *m = arg;
@@ -5207,7 +5213,7 @@ static void pbin_migrate(Prog *p, bool frag, int fill) {
     if (on < 0) on = !getenv("ODYSSEY_PBIN_MIGRATE") || atoi(getenv("ODYSSEY_PBIN_MIGRATE")) != 0;
     if (!on || g_vk.headless) return;
     uint64_t k[3];
-    slib_key(p, frag, fill, k);
+    pbin_key(p, frag, fill, k);
     uint64_t h = hash_words(0x51ed270b27f3a6c1ull, k, sizeof k) | 1;
     static uint64_t seen[640];
     static int nseen;
@@ -5352,10 +5358,26 @@ static pthread_mutex_t slib_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t slib_cv = PTHREAD_COND_INITIALIZER;
 static _Atomic uint32_t stat_lib_shared;
 uint32_t vk_libs_shared_take(void) { return atomic_exchange(&stat_lib_shared, 0); }  // (the stats line)
+// The layout part of the key. For sharing in memory (slib_key): every binding's set, number and type in order. The old
+// one - a sum - is linear in the binding numbers: a vertex shader's uniform buffers 6 and 15 summed as 7 and 14 do, so
+// two programs whose layouts differed shared a library, and a pipeline linked libraries made with differently defined
+// layouts - invalid (the validation layer: "differently defined VkPipelineLayout at pSetLayouts[0]", 5 in a minute of
+// Cap Kingdom; 0 with this key). The preparation makes every program's own libraries, so the ones no longer shared are
+// in the pipeline cache already. The saved binaries keep their names from the sum (pbin_key): their files stay found.
+// ODYSSEY_OLD_SLIB_KEY=1: the sum for sharing too, as before.
+static void slib_key_as(const Prog *p, bool frag, int fill, uint64_t k[3], bool sum);
 static void slib_key(const Prog *p, bool frag, int fill, uint64_t k[3]) {
-    uint64_t lay = 0;  // (the layout's content in any order: every binding's set, number and type)
-    for (int i = 0; i < p->nbinds; i++)
-        lay += (((uint64_t)p->binds[i].set << 40 | (uint64_t)p->binds[i].binding << 8 | (uint64_t)p->binds[i].type) + 1) * 0x9E3779B97F4A7C15ull;
+    static int old = -1;
+    if (old < 0) old = getenv("ODYSSEY_OLD_SLIB_KEY") && atoi(getenv("ODYSSEY_OLD_SLIB_KEY"));
+    slib_key_as(p, frag, fill, k, old);
+}
+static void pbin_key(const Prog *p, bool frag, int fill, uint64_t k[3]) { slib_key_as(p, frag, fill, k, true); }
+static void slib_key_as(const Prog *p, bool frag, int fill, uint64_t k[3], bool old) {
+    uint64_t lay = old ? 0 : 0xcbf29ce484222325ull;
+    for (int i = 0; i < p->nbinds; i++) {
+        uint64_t e = (uint64_t)p->binds[i].set << 40 | (uint64_t)p->binds[i].binding << 8 | (uint64_t)p->binds[i].type;
+        lay = old ? lay + (e + 1) * 0x9E3779B97F4A7C15ull : (lay ^ e) * 0x100000001b3ull;
+    }
     k[0] = p->spv_key[frag ? 1 : 0];
     k[1] = lay ^ (uint64_t)p->nbinds << 56;
     k[2] = (uint64_t)frag | (uint64_t)(fill & 1) << 1 | (uint64_t)p->huge << 2 | (uint64_t)(fill >> 1) << 3;  // (bit 3: depth clamp)

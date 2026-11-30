@@ -557,7 +557,7 @@ static bool motion_init(VkCommandBuffer cb) {
     if (dlss.motion.image) return true;
     if (dlss.motion_pipeline)
         return make_image(&dlss.motion, cb, dlss.w, dlss.h, VK_FORMAT_R16G16_SFLOAT,
-                          VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+                          VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     static const char shader[] =
         "#version 450\n"
         "layout(local_size_x=8, local_size_y=8) in;\n"
@@ -595,7 +595,7 @@ static bool motion_init(VkCommandBuffer cb) {
     vkDestroyShaderModule(g_vk.dev, module, NULL);
     if (r != VK_SUCCESS) return failed("camera motion pipeline", (unsigned)r);
     return make_image(&dlss.motion, cb, dlss.w, dlss.h, VK_FORMAT_R16G16_SFLOAT,
-                      VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+                      VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
 }
 
 static void motion_dispatch(VkCommandBuffer cb, const float transform[16]) {
@@ -645,7 +645,7 @@ static VkImageView evaluate(VkCommandBuffer cb, const TexBackend *color, VkImage
     NgxSetFloat set_float = p ? (NgxSetFloat)p->methods[6] : NULL;
     if (!dlss.output.image) {
         if (!make_image(&dlss.output, cb, ow, oh, VK_FORMAT_R16G16B16A16_SFLOAT,
-                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return VK_NULL_HANDLE;
+                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return VK_NULL_HANDLE;
         dlss.ow = ow; dlss.oh = oh;
         dlss.feature_mode = temporal_mode(); dlss.feature_preset = g_settings.dlss_preset;
         dlss.feature_backend = g_settings.temporal_backend;
@@ -809,7 +809,7 @@ static VkImageView evaluate(VkCommandBuffer cb, const TexBackend *color, VkImage
         SlFrame s = {.depth = {dlss.depth.image, dlss.depth.view, VK_FORMAT_D32_SFLOAT, dlss.w, dlss.h,
                                VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT},
                      .mvec = {dlss.motion.image, dlss.motion.view, VK_FORMAT_R16G16_SFLOAT, dlss.w, dlss.h,
-                              VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT},
+                              VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT},
                      .jitter = {dlss.scene_jitter[0], dlss.scene_jitter[1]}, .aspect = (float)dlss.w / dlss.h, .reset = reset};
         for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) s.view_to_clip[r * 4 + c] = proj[c * 4 + r];  // (row vectors)
         memcpy(s.clip_to_prev_clip, matrix, sizeof s.clip_to_prev_clip);  // (the motion pass's, column major: = row vectors)

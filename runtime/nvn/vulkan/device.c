@@ -63,14 +63,49 @@ void vk_buffer_share(VkBufferCreateInfo *bi) {
 static SDL_Window *window;
 static atomic_bool ui_ready;
 static VkDebugUtilsMessengerEXT messenger;
+static struct { int32_t id; uint32_t count; bool error; char name[96]; } val_ids[256];  // (debug_cb)
+static int val_n;
+extern uint64_t renderer_present_count(void);
 
 // ================================================================== instance / device
 static VKAPI_ATTR VkBool32 VKAPI_CALL debug_cb(VkDebugUtilsMessageSeverityFlagBitsEXT sev, VkDebugUtilsMessageTypeFlagsEXT type,
                                                const VkDebugUtilsMessengerCallbackDataEXT *d, void *user) {
     (void)type, (void)user;
-    static int n;
-    if (sev >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT && n++ < 500) LOG("[vk] %s\n", d->pMessage);
+    // Grouped by the layer's message ID: the first 5 of each in full, then counted (vk_validation_summary). Before,
+    // the first 500 messages in all - one repeated error every draw used them up in the first frame.
+    if (sev < VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) return VK_FALSE;
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&lock);
+    int i = 0;
+    while (i < val_n && val_ids[i].id != d->messageIdNumber) i++;
+    if (i == val_n && val_n < (int)(sizeof val_ids / sizeof *val_ids)) {
+        val_ids[val_n].id = d->messageIdNumber;
+        val_ids[val_n].error = sev >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+        snprintf(val_ids[val_n].name, sizeof val_ids[val_n].name, "%s", d->pMessageIdName ? d->pMessageIdName : "?");
+        val_n++;
+    }
+    uint32_t seen = i < (int)(sizeof val_ids / sizeof *val_ids) ? ++val_ids[i].count : 0;
+    pthread_mutex_unlock(&lock);
+    if (seen <= 5) LOG("[vk] %s (#%u, frame %llu): %s\n", sev >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ? "ERROR" : "warning",
+                       seen, (unsigned long long)renderer_present_count(), d->pMessage);
     return VK_FALSE;
+}
+// (ODYSSEY_VK_VALIDATION) a name for an object, so the layer's messages say which one
+void vk_debug_name(VkObjectType type, uint64_t handle, const char *name) {
+    static PFN_vkSetDebugUtilsObjectNameEXT f;
+    if (!messenger || !handle) return;
+    if (!f) f = (PFN_vkSetDebugUtilsObjectNameEXT)vkGetInstanceProcAddr(g_vk.inst, "vkSetDebugUtilsObjectNameEXT");
+    if (!f) return;
+    VkDebugUtilsObjectNameInfoEXT ni = {.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT, .objectType = type,
+                                        .objectHandle = handle, .pObjectName = name};
+    f(g_vk.dev, &ni);
+}
+// (ODYSSEY_VK_VALIDATION) every distinct message so far and how often - at the quit, and every 60 s
+void vk_validation_summary(void) {
+    if (!messenger) return;
+    LOG("[vk] validation: %d distinct messages\n", val_n);
+    for (int i = 0; i < val_n; i++)
+        LOG("[vk]   %s %6u x %s\n", val_ids[i].error ? "ERROR  " : "warning", val_ids[i].count, val_ids[i].name);
 }
 
 static bool has_ext(VkExtensionProperties *e, uint32_t n, const char *name);
@@ -2430,6 +2465,7 @@ static void quick_exit_handler(void) {
     if (trace < 0) trace = getenv("ODYSSEY_VK_TRACE") != NULL;
     { extern void sampler_flush(void); sampler_flush(); }  // (a sampling session still going: written out)
     { extern void vk_census_report(void); if (!g_vk.headless) vk_census_report(); }
+    vk_validation_summary();  // (ODYSSEY_VK_VALIDATION: the distinct messages)
     if (trace) LOG("[vk] exit: waiting for the GPU\n");
     if (g_vk.dev) {
         vk_queue_lock();
