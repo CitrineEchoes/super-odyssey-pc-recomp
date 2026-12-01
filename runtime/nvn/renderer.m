@@ -15,6 +15,7 @@
 #include "nvn.h"
 #include "renderer.h"
 #include "metal_view.h"
+#include "metal_vertex.h"
 
 static id<MTLDevice> dev;
 static id<MTLCommandBuffer> cmdbuf;
@@ -1757,11 +1758,7 @@ static void draw(CmdRec *r, bool indexed) {
     for (int s = 0; s < 12; s++) {
         if (!(used_streams & (1u << s))) continue;
         uint32_t stride = s < st.nstream ? st.stream[s][0] : 0, div = s < st.nstream ? st.stream[s][1] : 0;
-        if (stride == 0) { vd.layouts[18 + s].stepFunction = MTLVertexStepFunctionConstant; vd.layouts[18 + s].stepRate = 0; vd.layouts[18 + s].stride = 16; }
-        else {
-            vd.layouts[18 + s].stride = (stride + 3) & ~3u;
-            if (div) { vd.layouts[18 + s].stepFunction = MTLVertexStepFunctionPerInstance; vd.layouts[18 + s].stepRate = div; }
-        }
+        metal_set_vertex_stream_layout(vd.layouts[18 + s], stride, div);
     }
     pd.vertexDescriptor = vd;
     for (int i = 0; i < st.rt.ncolor && i < 8; i++) {
