@@ -9,6 +9,7 @@
 # are the system's (a bundled loader would not find the user's drivers). No game files or fonts.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+. tools/fetch.sh
 ARCH=$1
 L=$PWD/build/linux/$ARCH
 P=$L/deps
@@ -115,8 +116,7 @@ echo "bundled: $(ls "$APPDIR/usr/lib" | tr '\n' ' ')"
 
 # ---- AppImage (appimagetool runs extracted: no FUSE in the container)
 fetch() {  # url sha256 file
-    [ -f "build/linux/src/$3" ] || { curl -fsSL -o "build/linux/src/$3.part" "$1" && mv "build/linux/src/$3.part" "build/linux/src/$3"; }
-    echo "$2  build/linux/src/$3" | sha256sum -c --quiet
+    fetch_file "$1" "build/linux/src/$3" "$2"
 }
 fetch https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
       ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 appimagetool-x86_64.AppImage

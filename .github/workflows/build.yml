@@ -77,7 +77,17 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
-      # (Ubuntu 22.04 containers, podman: tools/linux/appimage.sh; the same steps as on the Steam Deck)
+      # The sources and the appimagetool / type2-runtime tools that tools/linux/build_deps.sh and package.sh fetch:
+      # pinned URLs and sha256s in those two scripts, checked before a file gets its final name, so only verified
+      # files are in build/linux/src (no .part: the shared tools/fetch.sh removes it on failure). Rootless podman
+      # maps the container's root to the runner user, so the files it writes into the mounted checkout are readable
+      # here. A run after one good run needs no download at all. (Ubuntu 22.04 containers, podman:
+      # tools/linux/appimage.sh; the same steps as on the Steam Deck)
+      - name: Cache the AppImage downloads
+        uses: actions/cache@v4
+        with:
+          path: build/linux/src
+          key: linux-src-${{ hashFiles('tools/linux/build_deps.sh', 'tools/linux/package.sh') }}
       - name: AppImage (tools/linux/appimage.sh)
         run: tools/linux/appimage.sh x86_64
       - uses: actions/upload-artifact@v4
