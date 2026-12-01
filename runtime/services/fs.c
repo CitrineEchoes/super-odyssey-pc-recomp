@@ -2,6 +2,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -18,6 +19,7 @@
 #define FS_PATH_EXISTS MAKE_RESULT(2, 2)
 #define FS_TARGET_LOCKED MAKE_RESULT(2, 7)
 #define FS_NOT_EMPTY MAKE_RESULT(2, 8)
+#define FS_INVALID_HANDLE 0xE401  // (runtime/kernel.c R_INVALID_HANDLE: ipc.c's answer for a handle that isn't one)
 
 const char *g_save_dir = "save";
 static int romfs_fd = -1;
@@ -38,8 +40,12 @@ static RomFile *rom_files;
 static int rom_nfiles;
 static uint64_t rom_data_off;
 
+// (objects and their host handles, below: closes the IFile / IDirectory handles a reboot would otherwise leak)
+static void hostobjs_close_all(void);
+
 // Reboot: the index / overlay is built again when the game opens the RomFS again.
 RT_ON_RESET(fs_reset) {
+    hostobjs_close_all();  // (their Services are leaked by kernel_reset, so no on_close runs for them)
     for (int i = 0; i < ov_n; i++) {
         if (ov[i].fd >= 0) close(ov[i].fd);
         free(ov[i].path);
@@ -399,11 +405,107 @@ const char *romfs_file_at(uint64_t off) {
     return NULL;
 }
 
+// ------------------------------------------------------------------ objects and their host handles
+// Every object fs.c hands out keeps its host handle (an fd, a DIR) on the Service's state until the guest's last
+// reference goes: runtime/ipc.c service_release calls on_close then. A close can come while a request on the object
+// runs (a domain object's id closed from another session), so the state is not freed under that request: the request
+// takes it (busy++), the close marks it (closed), and the last one out frees it.
+typedef struct HostObj {
+    int busy;     // requests using it now
+    bool closed;  // the guest closed it: the last request frees it (or the close does, when none runs)
+    struct HostObj *next;                 // every live object with a host handle (fs_reset closes them)
+    void (*close_host)(struct HostObj *);  // closes the handle, leaving it -1 / NULL
+} HostObj;
+
+static pthread_mutex_t hostobj_lock = PTHREAD_MUTEX_INITIALIZER;
+static HostObj *hostobjs;  // (guarded by hostobj_lock)
+
+// A new IFile / IDirectory: tracked so an in-place reboot closes its host handle even though kernel_reset leaks the
+// Service that owns it (no on_close then).
+static void hostobj_track(HostObj *o, void (*close_host)(HostObj *)) {
+    o->close_host = close_host;
+    pthread_mutex_lock(&hostobj_lock);
+    o->next = hostobjs;
+    hostobjs = o;
+    pthread_mutex_unlock(&hostobj_lock);
+}
+
+static void hostobj_untrack(HostObj *o) {
+    pthread_mutex_lock(&hostobj_lock);
+    for (HostObj **p = &hostobjs; *p; p = &(*p)->next)
+        if (*p == o) {
+            *p = o->next;
+            break;
+        }
+    pthread_mutex_unlock(&hostobj_lock);
+}
+
+// Free a state no request uses any more (its host handle already closed, or closed here).
+static void hostobj_free(HostObj *o, void (*free_state)(HostObj *)) {
+    hostobj_untrack(o);
+    free_state(o);
+}
+
+// A request takes its state for its length; NULL: the guest has closed the object.
+static HostObj *hostobj_take(Service *s) {
+    pthread_mutex_lock(&hostobj_lock);
+    HostObj *o = s->state;
+    if (o && !o->closed) o->busy++;
+    else o = NULL;
+    pthread_mutex_unlock(&hostobj_lock);
+    return o;
+}
+
+// The end of a request: the last user of a closed object frees it.
+static void hostobj_put(HostObj *o, void (*free_state)(HostObj *)) {
+    pthread_mutex_lock(&hostobj_lock);
+    bool free_now = --o->busy <= 0 && o->closed;
+    pthread_mutex_unlock(&hostobj_lock);
+    if (free_now) hostobj_free(o, free_state);
+}
+
+// on_close: no new request can take it; a request still inside frees it when it returns.
+static void hostobj_close(Service *s, void (*free_state)(HostObj *)) {
+    pthread_mutex_lock(&hostobj_lock);
+    HostObj *o = s->state;
+    s->state = NULL;
+    bool free_now = false;
+    if (o) {
+        o->closed = true;
+        free_now = o->busy == 0;
+    }
+    pthread_mutex_unlock(&hostobj_lock);
+    if (free_now) hostobj_free(o, free_state);
+}
+
+// Reboot (RT_ON_RESET, after every guest thread stopped): close the host handles the objects still hold. The state
+// itself stays allocated - a leaked Service still points at it - marked closed, so a later on_close frees it without
+// closing the handle a second time (that fd number may be a new file's by then).
+static void hostobjs_close_all(void) {
+    pthread_mutex_lock(&hostobj_lock);
+    for (HostObj *o = hostobjs; o; o = o->next) {
+        if (o->closed) continue;
+        o->closed = true;
+        if (o->busy == 0 && o->close_host) o->close_host(o);  // (busy: that request's put closes it)
+    }
+    hostobjs = NULL;
+    pthread_mutex_unlock(&hostobj_lock);
+}
+
 // ------------------------------------------------------------------ IStorage (raw RomFS image)
-typedef struct { int fd; uint64_t size; } Storage;
+typedef struct { HostObj o; int fd; uint64_t size; } Storage;
+
+// (the fd is romfs_fd, the service's own: fs_reset closes it, a Storage object never does)
+static void storage_free(HostObj *o) { free(o); }
+
+static void storage_close(Service *s) { hostobj_close(s, storage_free); }
 
 static void storage(Service *s, IpcReq *req, IpcResp *resp) {
-    Storage *st = s->state;
+    Storage *st = (Storage *)hostobj_take(s);
+    if (!st) {
+        resp->result = FS_INVALID_HANDLE;  // (the guest closed it while this request ran)
+        return;
+    }
     switch (req->cmd) {
     case 0: {  // Read(offset, size) -> B buffer
         uint64_t off = IN(uint64_t, 0), size = IN(uint64_t, 8);
@@ -429,6 +531,7 @@ static void storage(Service *s, IpcReq *req, IpcResp *resp) {
     case 4: OUT(uint64_t, 0) = ov_n ? ov_end : st->size; resp_size(resp, 8); break;  // GetSize
     default: LOG("[fs] IStorage cmd %u (ok)\n", req->cmd);
     }
+    hostobj_put(&st->o, storage_free);
 }
 
 static Service *open_romfs_storage(void) {
@@ -446,13 +549,54 @@ static Service *open_romfs_storage(void) {
     struct stat sb;
     fstat(romfs_fd, &sb);
     st->size = sb.st_size;
-    return service_new("IStorage(romfs)", storage, st);
+    Service *svc = service_new("IStorage(romfs)", storage, st);
+    svc->on_close = storage_close;
+    return svc;
 }
 
 // ------------------------------------------------------------------ host-directory filesystem
-typedef struct { char root[1024]; } HostFs;
-typedef struct { int fd; char path[1100]; } HostFile;
-typedef struct { DIR *d; char path[1024]; int mode; } HostDir;
+typedef struct { HostObj o; char root[1024]; } HostFs;
+typedef struct { HostObj o; int fd; char path[1100]; } HostFile;
+typedef struct { HostObj o; DIR *d; char path[1024]; int mode; } HostDir;
+
+static void hostfs_free(HostObj *o) { free(o); }  // (a path, no host handle)
+
+static void hostfile_close_host(HostObj *o) {
+    HostFile *f = (HostFile *)o;
+    if (f->fd >= 0) close(f->fd);
+    f->fd = -1;
+}
+
+static void hostdir_close_host(HostObj *o) {
+    HostDir *d = (HostDir *)o;
+    if (d->d) closedir(d->d);
+    d->d = NULL;
+}
+
+static void hostfile_free(HostObj *o) {
+    hostfile_close_host(o);
+    free(o);
+}
+
+static void hostdir_free(HostObj *o) {
+    hostdir_close_host(o);
+    free(o);
+}
+
+static void hostfs_close(Service *s) { hostobj_close(s, hostfs_free); }
+
+static void hostfile_close(Service *s) { hostobj_close(s, hostfile_free); }
+
+static void hostdir_close(Service *s) { hostobj_close(s, hostdir_free); }
+
+// tests/fs_hostfs_test.c and tests/win_fs_test.c drive these handlers directly and need the host fd the guest never
+// sees, and the reboot hook (RT_ON_RESET's fs_reset is static).
+int test_fs_file_fd(Service *s) {
+    HostFile *f = s->state;
+    return f ? f->fd : -1;
+}
+
+void test_fs_reset(void) { fs_reset(); }
 
 static const char *in_path(IpcReq *req, int i) {
     if (i < req->nx) return (const char *)(uintptr_t)req->x[i].addr;
@@ -468,11 +612,19 @@ static uint32_t errno_result(void) {
     if (errno == ENOENT || errno == ENOTDIR) return FS_PATH_NOT_FOUND;
     if (errno == EEXIST) return FS_PATH_EXISTS;
     if (errno == ENOTEMPTY) return FS_NOT_EMPTY;
+    // Windows reports a file still open elsewhere (or one it can't share) as EACCES on unlink / rename; the console
+    // says the target is locked. A file the guest read and then deletes or rewrites answered the catch-all 0x1f4002,
+    // which the SDK's nn::fs::DeleteFile turns into an abort. EPERM / EBUSY are the same case elsewhere.
+    if (errno == EACCES || errno == EPERM || errno == EBUSY) return FS_TARGET_LOCKED;
     return MAKE_RESULT(2, 4000);
 }
 
 static void file(Service *s, IpcReq *req, IpcResp *resp) {
-    HostFile *f = s->state;
+    HostFile *f = (HostFile *)hostobj_take(s);
+    if (!f) {
+        resp->result = FS_INVALID_HANDLE;  // (the guest closed it while this request ran)
+        return;
+    }
     switch (req->cmd) {
     case 0: {  // Read(option, offset, size) -> B
         int64_t off = IN(int64_t, 8), size = IN(int64_t, 16);
@@ -510,10 +662,15 @@ static void file(Service *s, IpcReq *req, IpcResp *resp) {
     }
     default: LOG("[fs] IFile cmd %u (ok)\n", req->cmd);
     }
+    hostobj_put(&f->o, hostfile_free);
 }
 
 static void directory(Service *s, IpcReq *req, IpcResp *resp) {
-    HostDir *d = s->state;
+    HostDir *d = (HostDir *)hostobj_take(s);
+    if (!d) {
+        resp->result = FS_INVALID_HANDLE;  // (the guest closed it while this request ran)
+        return;
+    }
     switch (req->cmd) {
     case 0: {  // Read -> B buffer of 0x310-byte entries
         IpcBuf *b = out_buf(req, 0);
@@ -560,6 +717,7 @@ static void directory(Service *s, IpcReq *req, IpcResp *resp) {
         break;
     }
     }
+    hostobj_put(&d->o, hostdir_free);
 }
 
 static int rm_rf(const char *p, bool keep_root) {
@@ -577,7 +735,11 @@ static int rm_rf(const char *p, bool keep_root) {
 }
 
 static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
-    HostFs *fs = s->state;
+    HostFs *fs = (HostFs *)hostobj_take(s);
+    if (!fs) {
+        resp->result = FS_INVALID_HANDLE;  // (the guest closed it while this request ran)
+        return;
+    }
     char p[2048], p2[2048];
     host_path(fs, in_path(req, 0), p, sizeof p);
     switch (req->cmd) {
@@ -610,7 +772,10 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
         HostFile *f = calloc(1, sizeof *f);
         f->fd = fd;
         strlcpy(f->path, p, sizeof f->path);
-        ipc_return_object(resp, service_new("IFile", file, f));
+        hostobj_track(&f->o, hostfile_close_host);
+        Service *svc = service_new("IFile", file, f);
+        svc->on_close = hostfile_close;
+        ipc_return_object(resp, svc);
         break;
     }
     case 9: {  // OpenDirectory(mode)
@@ -620,7 +785,10 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
         hd->d = d;
         hd->mode = (int)IN(uint32_t, 0);
         snprintf(hd->path, sizeof hd->path, "%s", p);
-        ipc_return_object(resp, service_new("IDirectory", directory, hd));
+        hostobj_track(&hd->o, hostdir_close_host);
+        Service *svc = service_new("IDirectory", directory, hd);
+        svc->on_close = hostdir_close;
+        ipc_return_object(resp, svc);
         break;
     }
     case 10: break;  // Commit
@@ -629,6 +797,7 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
     case 14: memset(resp->data, 0, 0x20); resp_size(resp, 0x20); break;
     default: LOG("[fs] IFileSystem cmd %u (ok)\n", req->cmd);
     }
+    hostobj_put(&fs->o, hostfs_free);
 }
 
 static Service *open_host_fs(const char *sub) {
@@ -641,7 +810,9 @@ static Service *open_host_fs(const char *sub) {
         if (*q == '/') { *q = 0; mkdir(cmd, 0755); *q = '/'; }
     mkdir(cmd, 0755);
     LOG("[fs] mounted host directory %s\n", fs->root);
-    return service_new("IFileSystem", filesystem, fs);
+    Service *svc = service_new("IFileSystem", filesystem, fs);
+    svc->on_close = hostfs_close;
+    return svc;
 }
 
 // ------------------------------------------------------------------ fsp-srv

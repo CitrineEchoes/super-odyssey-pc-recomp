@@ -238,6 +238,66 @@ $(PTBR_TEST): $(filter-out $(B)/rt/main.o,$(RT_OBJ)) $(BACKEND_OBJ) $(UI_OBJ) $(
 test-ptbr-installer: $(PTBR_TEST)
 	$(PY) tools/test_ptbr_install.py $(PTBR_TEST)
 
+# The host-folder filesystem (runtime/services/fs.c: fsp-srv's IFile / IDirectory on the SD card and save data):
+# tests/fs_hostfs_test.c drives service_lookup's fsp-srv entry on a temporary folder - an object's last guest reference
+# (runtime/ipc.c service_release -> on_close) must close its host fd / DIR, or Windows can't delete a file still open
+# (one the game read once) and a session leaks one fd per file it opens. POSIX host (/proc/self/fd, fcntl); no game
+# files.
+.PHONY: test-fs-hostfs
+ifeq ($(PLATFORM),windows)
+test-fs-hostfs:
+	@echo "test-fs-hostfs: a POSIX host (a temporary folder, /proc/self/fd)"; exit 2
+else
+FS_HOSTFS_TEST := $(B)/test_fs_hostfs
+$(FS_HOSTFS_TEST): tests/fs_hostfs_test.c runtime/services/fs.c runtime/ipc.c runtime/ipc.h runtime/kernel.h \
+		runtime/hle.h runtime/rt.h runtime/cpu.h runtime/platform.h runtime/mods.h runtime/paths.h runtime/romfs_read.h
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Wno-format -Iruntime -Iruntime/nvn $(OSFLAGS) \
+		-o $@ tests/fs_hostfs_test.c runtime/services/fs.c runtime/ipc.c -lpthread
+
+test-fs-hostfs: $(FS_HOSTFS_TEST)
+	$(FS_HOSTFS_TEST)
+endif
+
+# The Windows runtime's own tests: plain console programs over the real runtime files (no game, no SDL), each printing
+# ok/FAIL and exiting non-zero on a FAIL. `make test-win-native` builds and runs them: on a Windows host with the
+# build's own compiler (the CI's windows-2022 runner: MSYS2 UCRT64 clang), on a Linux host with clang's MinGW target
+# under Wine (WINE=... for Proton-GE's, WIN_PREFIX=<a throwaway prefix>).
+#   1. tests/win_fs_test.c  fsp-srv: a file / folder opened through it can be deleted once the guest closes it, and
+#                           after a reboot (tests/fs_hostfs_test.c's Windows counterpart)
+WINE       ?= wine
+WIN_PREFIX ?= $(CURDIR)/build/wineprefix
+ifeq ($(PLATFORM),windows)
+WIN_CC        ?= $(CC) $(OSFLAGS)
+WIN_TEST_RUN  :=
+WIN_TEST_LIBS := -lws2_32 -lpthread
+else
+# clang's MinGW target: runtime/cpu.h uses clang's builtins (__builtin_bitreverse64, simd_fp.h's vector vocabulary),
+# which mingw-w64's GCC has not. libwinpthread linked in, so Wine needs no libwinpthread-1.dll beside the program.
+WIN_CC        ?= clang --target=x86_64-w64-mingw32 -D_FILE_OFFSET_BITS=64 -D_POSIX_THREAD_SAFE_FUNCTIONS -D_CRT_RAND_S \
+	-DWIN32_LEAN_AND_MEAN -DNOMINMAX
+WIN_TEST_RUN  := WINEPREFIX="$(WIN_PREFIX)" WINEDEBUG=-all "$(WINE)"
+WIN_TEST_LIBS := -lws2_32 -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
+endif
+
+WIN_FS_TEST := $(B)/win_fs_test.exe
+$(WIN_FS_TEST): tests/win_fs_test.c runtime/services/fs.c runtime/ipc.c runtime/ipc.h runtime/kernel.h runtime/hle.h \
+		runtime/rt.h runtime/cpu.h runtime/platform.h runtime/mods.h runtime/paths.h runtime/romfs_read.h
+	@mkdir -p $(dir $@)
+	$(WIN_CC) -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Wno-format -Iruntime -Iruntime/nvn \
+		-o $@ tests/win_fs_test.c runtime/services/fs.c runtime/ipc.c $(WIN_TEST_LIBS)
+
+ifeq ($(PLATFORM),macos)
+.PHONY: test-win-native
+test-win-native:
+	@echo "test-win-native: a Windows host, or a Linux host with clang's MinGW target and Wine"; exit 2
+else
+.PHONY: test-win-native
+test-win-native: $(WIN_FS_TEST)
+	@mkdir -p "$(WIN_PREFIX)"  # (Wine refuses a prefix folder that isn't there; it fills it on the first run)
+	$(WIN_TEST_RUN) $(WIN_FS_TEST)
+endif
+
 $(B)/rt/platform/windows_rc.o: runtime/platform/windows.rc runtime/platform/app.manifest docs/icon/icon.ico
 	@mkdir -p $(dir $@)
 	$(WINDRES) -I docs/icon -O coff $< -o $@

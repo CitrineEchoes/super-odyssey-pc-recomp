@@ -57,6 +57,11 @@ jobs:
         run: tools/fetch_zig.sh
       - name: Upscaler runtimes (tools/fetch_upscalers.sh)
         run: tools/fetch_upscalers.sh
+      # The Windows-specific runtime parts, natively on this real Windows machine (no GPU, no game files): files and
+      # folders deletable after fsp-srv's close and after a reboot (make test-win-native). Before the package: a broken
+      # one fails the run in minutes.
+      - name: Native Windows runtime tests (make test-win-native)
+        run: make test-win-native
       - name: Package (make dist)
         run: make -j4 dist
       - name: Contents
