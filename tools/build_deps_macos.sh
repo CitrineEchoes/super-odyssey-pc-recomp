@@ -8,6 +8,7 @@
 # Needs: Xcode command line tools, cmake. Each step is skipped when its output exists (delete build/deps/<x> to redo).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. tools/fetch.sh
 MIN=${MACOS_MIN:-15.0}
 P=$PWD/build/deps
 S=$P/src
@@ -16,8 +17,7 @@ export MACOSX_DEPLOYMENT_TARGET=$MIN
 JOBS=$(sysctl -n hw.ncpu)
 
 fetch() {  # url sha256 file
-    [ -f "$S/$3" ] || curl -fsSL -o "$S/$3.part" "$1" && { [ -f "$S/$3" ] || mv "$S/$3.part" "$S/$3"; }
-    echo "$2  $S/$3" | shasum -a 256 -c --quiet
+    fetch_file "$1" "$S/$3" "$2"
 }
 unpack() { rm -rf "$S/$2" && mkdir -p "$S/$2" && tar -xf "$S/$1" -C "$S/$2" --strip-components 1; }
 

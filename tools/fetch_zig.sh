@@ -5,6 +5,7 @@
 # that same machine needs. Shipped as Contents/Resources/zig (macOS), zig/ next to the exe (Windows, Linux).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. tools/fetch.sh
 VER=0.17.0
 case "$(uname -s)" in Darwin) OS=macos;; Linux) OS=linux;; *) OS=windows;; esac
 case "$(uname -m)" in arm64|aarch64) ARCH=aarch64;; *) ARCH=x86_64;; esac
@@ -23,9 +24,7 @@ esac
 
 DL=build/zig-dl
 mkdir -p "$DL"
-[ -f "$DL/$NAME.$EXT" ] || curl -fL --proto '=https' -o "$DL/$NAME.$EXT" "https://ziglang.org/download/$VER/$NAME.$EXT"
-GOT=$( (shasum -a 256 2>/dev/null || sha256sum) < "$DL/$NAME.$EXT" | cut -d' ' -f1)
-[ "$GOT" = "$SHA" ] || { echo "$NAME.$EXT: sha256 $GOT, expected $SHA"; exit 1; }
+fetch_file "https://ziglang.org/download/$VER/$NAME.$EXT" "$DL/$NAME.$EXT" "$SHA"
 rm -rf "$DL/$NAME" build/zig
 if [ "$EXT" = zip ]; then unzip -q "$DL/$NAME.$EXT" -d "$DL"; else tar -xJf "$DL/$NAME.$EXT" -C "$DL"; fi
 mv "$DL/$NAME" build/zig

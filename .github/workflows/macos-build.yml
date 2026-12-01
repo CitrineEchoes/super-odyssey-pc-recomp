@@ -52,6 +52,15 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      # The archives tools/build_deps_macos.sh downloads (SDL3, FFmpeg, the relocatable CPython) - not its unpacked
+      # build trees. They were sha256-checked before their final names (tools/fetch.sh), so a restored entry is good.
+      - name: Cache the downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/deps/src/*.tar.gz
+            build/deps/src/*.tar.xz
+          key: macos-deps-src-${{ hashFiles('tools/build_deps_macos.sh') }}
       - name: Build the DMG
         run: |
           set -o pipefail
