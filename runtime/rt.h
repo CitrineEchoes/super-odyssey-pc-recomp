@@ -19,9 +19,25 @@
 // guest lives in a 12.5 GB window at 0x70_0000_0000 claimed at startup (see main.c).
 #define GUEST_LO     0x7000000000ull
 #define GUEST_HI     0x7320000000ull
+// rtld (a code mod's module list, runtime/rtld.c): the game's own rtld image, below main's slot - 16 MB, which main
+// leaves free on 1.0.0 and 1.4.1 (its image starts at MAIN_BASE). No code mod: the window is unchanged, nothing of it
+// is claimed or loaded.
+#define RTLD_BASE    0x6FFF000000ull   // (MAIN_BASE - 16 MB: LibHakkun sorts its module list by base, rtld first)
+#define RTLD_SIZE    0x0001000000ull
+// The host reservation starts at the rtld slot (main.c): with no code mod nothing is ever mapped or reported there
+// (query_memory still starts the guest's view at GUEST_LO).
+#define GUEST_RESERVE_LO RTLD_BASE
+// As the console's rtld has them (main, subsdk0, sdk): the bases `make gen` generates the modules at. Each image fits in
+// its slot (a slot's size is what the next base leaves it: main's in 48 MB, subsdk0's in 16 MB, sdk's in 0x8000000).
 #define MAIN_BASE    0x7000000000ull
 #define SUBSDK0_BASE 0x7003000000ull   // Odyssey's multimedia library
-#define SDK_BASE     0x7004000000ull
+#define SDK_BASE     0x7004000000ull   // system libraries: image fits in 0x8000000 (128 MB)
+// subsdk4 (a code mod, codemod.h): the first 2 MB boundary after subsdk0's image (after main's, without a subsdk0) - on
+// 1.0.0, whose images are main 0x7000000000-0x70025a8000, subsdk0 0x7003000000-0x70036bb000 and sdk
+// 0x7004000000-0x7004a11000: 0x7003800000. It lies between subsdk0 and sdk, as on the console (LibHakkun sorts the module
+// list by base: index 0 rtld, 1 main, the last sdk), so its image has to end at or before SDK_BASE; and LibHakkun writes
+// B / BL into it from main's and sdk's code, so it is within 128 MB of both (0x7003800000 is 56 MB from main's base).
+// The exact rule is subsdk4_base's (runtime/codemod.c: 0, with why, when it fails; the mod then doesn't load).
 #define HLE_BASE     0x7080000000ull   // fake addresses for host-implemented functions
 #define HLE_SIZE     0x0000100000ull
 #define TLS_BASE     0x7090000000ull
@@ -41,11 +57,17 @@ typedef struct Module {
     uint64_t text_off, text_size, ro_off, ro_size, data_off, data_size;
     uint64_t dynamic, init, fini, init_array, init_array_sz, fini_array, fini_array_sz;
     uint64_t symtab, strtab, nsyms;
+    const char *file;  // the NSO it was loaded from (main, sdk, ...)
+    bool codemod;      // a code mod's module (subsdk4: every import that can't run is reported, codemod.h)
 } Module;
 
-extern Module g_modules[4];
+extern Module g_modules[5];
 extern int g_nmodules;
 Module *loader_module(const char *name);  // NULL if that module isn't loaded
+Module *loader_rtld_module(void);  // a code mod's rtld image (data only, not in g_modules); NULL: none
+uint64_t loader_peek_base(const char *name);  // its base (rt.h's, above) whatever is loaded; 0: not a game module
+// The guest image size an NSO loads as (load_nso: its data segment's end plus bss, to 16 KB); 0: not an NSO.
+uint64_t loader_nso_size(const char *path);
 bool loader_main_is_v141(void);           // main is Super Mario Odyssey 1.4.1's (runtime/odyssey_v141.h)
 
 // Which game the loaded files are, from main's build id (loader_load): Odyssey's own hooks (hle/odyssey_*.c,
@@ -62,6 +84,13 @@ Game loader_peek_game(const char *nso_path);  // from the file's header alone, b
 void loader_load(const char *exefs_dir);  // (again after a reboot: modules are reloaded into wiped memory)
 uint64_t loader_find_symbol(const char *name);
 const char *loader_symbol_at(uint64_t addr, uint64_t *offset);
+// Make loader_load load one more module (name, path, base) if one runs (a code mod: runtime/rtld.c): NULL: it stays out.
+// Called before loader_load. (The rtld image: a code mod's module list's index 0.)
+void loader_add_module(const char *name, const char *path, uint64_t base);
+// A code mod's rtld image (`loader_add_module("rtld", ...)`; rt.h RTLD_BASE): loaded as data, never run, and not one of
+// g_modules. Its pages (text_off/text_size, ro..., data... and size: as load_nso's), for kernel_init's regions.
+bool loader_rtld_image(uint64_t *base, uint64_t *size, uint64_t *text_off, uint64_t *text_size, uint64_t *ro_off,
+                       uint64_t *ro_size, uint64_t *data_off, uint64_t *data_size);
 
 // ---- dispatch.c
 typedef void (*HostFn)(Cpu *c);
@@ -73,6 +102,16 @@ void hle_override(uint64_t guest_addr, HostFn fn, const char *name);
 void rt_fatal_trace(void) __attribute__((noreturn));
 void rt_print_guest_chain(const Cpu *c);  // lr and the x29 frame chain, with symbol names (stderr)
 void crash_handler_install(void);  // per thread (alternate signal stack)
+void rt_tramp_init(void);  // a code mod's text as loaded, for its trampolines' backups (dispatch.c, main.c)
+// At pc, the backup of a trampoline on an entry site T: the lifted body of T (runtime/dispatch.c; the test runs it on
+// hand-made backups). text, loaded: the mod's .text live and as the image had it, base and size where; t->site: the entry
+// site's lifted body there (NULL: none). False with why set: a backup's words that aren't one (the FATAL's reason).
+typedef struct {
+    GuestFn (*site)(uint64_t site);                // an entry site's lifted original body (NULL: no site)
+    bool (*orig)(uint64_t site, uint32_t *word);   // its original word (the backup's first)
+} RtTrampSites;
+GuestFn rt_tramp_lookup(const uint32_t *text, const uint32_t *loaded, uint64_t base, uint64_t size,
+                        const RtTrampSites *t, uint64_t pc, bool *why);
 
 // ---- kernel.c
 typedef struct KThread KThread;
@@ -97,6 +136,43 @@ Cpu *kernel_current_cpu(void);
 typedef struct Service Service;
 int ipc_handle_request(Cpu *c, uint32_t handle);
 uint32_t ipc_connect_named_port(const char *name);
+
+// ---- rtld.c: the parts of rtld a code mod sees (docs/smoo-plus.md). Nothing here does anything without
+// a code mod (loader_module("subsdk4") != NULL): vanilla loads no rtld, lists no pages and builds no module list.
+// Before loader_load relocates a code mod: the module list (rtld_prepare), and after it, where LibHakkun's
+// g_pAutoLoadList is (rtld_register_host_data). A code mod's page of its own before its image is copied in
+// (rtld_module_pages, loader.c load_nso). False: the mod doesn't run this boot, or its hooks can't work (logged).
+void rtld_prepare(const char *exefs, bool subsdk4);
+bool rtld_register_host_data(void);
+bool rtld_module_pages(uint64_t base);
+// The boot, after the modules' relocation and before a code mod's DT_INIT (main.c): every module's RW alias and the list's
+// nodes, as LibHakkun's initModuleList makes them. False, why set: the mod's init would abort - the game runs without it.
+bool rtld_build(char *why, size_t why_size);
+void rtld_reset(void);                      // (nothing of the last boot)
+bool rtld_on(void);                         // a code mod is loaded: rtld's work is on
+uint64_t rtld_node_address(uint64_t base);  // a module's RoModule node (its MOD0's module_object)
+void *rtld_list(void);                   // the RoModuleList, 0: not built
+int rtld_node_count(void);                  // modules on the list
+const char *rtld_image_path(void);          // where the rtld image comes from (exefs/rtld)
+// The RW aliases the modules got (src: what they alias). The kernel lists them as Alias regions (kernel.c
+// rtld_kernel_init), so QueryMemory doesn't report them free.
+int rtld_alias_count(void);
+bool rtld_alias_at(int i, uint64_t *addr, uint64_t *size, uint64_t *src);
+bool rtld_alias_source(uint64_t addr, uint64_t size, uint64_t src);  // (kernel.c svc 0x74: one rtld.c made)
+bool rtld_alias_unmap(uint64_t addr, uint64_t size);  // (svc 0x75: the alias gone again)
+
+// ---- rtld.c's pieces (tests/codemod_os_test.c runs them on real NSOs): the node of a module, its symbols, the list
+void rtld_ro_module_init(void *node, uint64_t base, uint64_t dynamic);  // rtld's RoModule::Initialize, addr: a 0x108 node
+const char *rtld_ro_module_symbol(const void *node, const char *name, uint64_t *value);  // GetSymbolByName (DT_HASH)
+uint32_t rtld_elf_bucket_hash(const char *name);
+void rtld_list_push_back(void *list, void *node);  // RoModuleList::pushBack, the list object as the sentinel
+const uint8_t *rtld_find_build_id(uint64_t rodata_start, uint64_t rodata_end);
+bool rtld_mod_autoload_list(uint64_t base, uint64_t *value);  // the mod's own g_pAutoLoadList's symbol
+#if defined(RTLD_TEST)  // (tests/codemod_os_test.c, built with -DRTLD_TEST: a node at an address the compiler can't know)
+uint64_t rtld_test_unseen(uint64_t addr);
+void rtld_node_init_at(uint64_t node, uint64_t base, uint64_t dynamic);  // (rtld_ro_module_init, by address)
+const char *rtld_node_symbol_at(uint64_t node, const char *name, uint64_t *value);  // (rtld_ro_module_symbol, by address)
+#endif
 
 // ---- in-place reboot (main.c): boot the game again without leaving the process
 enum { RT_REBOOT_NONE, RT_REBOOT_GAME };  // GAME: boot the game again (the menu, tests)

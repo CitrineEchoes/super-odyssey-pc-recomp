@@ -3,10 +3,11 @@
 # from tools/fetch_zig.sh's build/zig/. The full zig compiles the MinGW C runtime and its own runtime library from
 # ~4000 source files on the player's machine at the first link; here they are built once, ahead of time, and only
 # what building the game code reads is kept:
-#   zig.exe, lib/std/std.zig (how zig finds its lib folder), the headers the game code includes (from the compiler's
-#   dependency lists of a probe), rt/ = the runtime libraries a `zig cc -shared` link uses and rt/link.rsp = that
-#   link's flags and libraries (runtime/gamebuild.c links with `zig lld-link @rt/link.rsp -LIBPATH:rt`).
-# Checked at the end: a probe compiled and linked with the slim copy and an empty cache builds nothing from source.
+#   zig.exe, lib/std/std.zig (how zig finds its lib folder), the headers the game code and the generator's output
+#   include (from the compiler's dependency lists of probes), rt/ = the runtime libraries a `zig cc -shared` link uses
+#   and rt/link.rsp = that link's flags and libraries (runtime/gamebuild.c links with `zig lld-link
+#   @rt/link.rsp -LIBPATH:rt`).
+# Checked at the end: the probes compiled and linked with the slim copy and an empty cache build nothing from source.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 Z=build/zig O=build/zig-slim W=build/zig-slim-work OA=$PWD/build/zig-slim
@@ -29,12 +30,26 @@ for f in "${flags[@]}"; do
     case $f in -mcpu=*) rtflags+=("-mcpu=x86_64") ;; *) rtflags+=("$f") ;; esac
 done
 
-# 1. the headers: what the generated C (cpu.h, simd.h) and tools/gamelib_entry.c include
+# 1. the headers: what the generated C (cpu.h, simd.h) and tools/gamelib_entry.c include, plus every system header the
+# generator can write into a generated file. A code mod's <module>_sites.c carries `#include <stdint.h>` and
+# `#include <stdio.h>` (gen.py Sites.file), and the slim copy had no stdio.h: a player's modded build failed with
+# "'stdio.h' file not found". The list comes from the generator's sources, not from here, so a header it starts
+# emitting is probed too.
+gensrc=(tools/gen.py tools/lifter.py tools/simd_c.py tools/passes.py)
+for f in "${gensrc[@]}"; do
+    [ -f "$f" ] || { echo "tools/zig_slim.sh: $f is missing (the system headers come from it)"; exit 1; }
+done
+syshdrs=$(grep -hoE '#[[:space:]]*include[[:space:]]*<[^>]+>' "${gensrc[@]}" |
+    sed 's/^#[[:space:]]*include[[:space:]]*<//; s/>$//' | sort -u | tr '\n' ' ' || true)
+[ -n "$syshdrs" ] || { echo "tools/zig_slim.sh: no #include <...> in ${gensrc[*]}"; exit 1; }
 printf '#include "cpu.h"\n#include "simd.h"\n' > $W/probe.c
+{ for h in $syshdrs; do printf '#include <%s>\n' "$h"; done; } > $W/hdrs.c
+echo "tools/zig_slim.sh: the generator's system headers: $syshdrs"
 $Z/zig.exe cc "${flags[@]}" -Iruntime -c $W/probe.c -o $W/probe.o -MD -MF $W/probe.d
+$Z/zig.exe cc "${flags[@]}" -c $W/hdrs.c -o $W/hdrs.o -MD -MF $W/hdrs.d
 $Z/zig.exe cc "${flags[@]}" -Iruntime '-DGAMELIB_ID="0"' -c tools/gamelib_entry.c -o $W/entry.o -MD -MF $W/entry.d
 n=0
-for h in $(cat $W/probe.d $W/entry.d | tr ' ' '\n' | tr -d '\r' | sed -n 's|^build/zig/lib/|lib/|p' | sort -u); do
+for h in $(cat $W/probe.d $W/hdrs.d $W/entry.d | tr ' ' '\n' | tr -d '\r' | sed -n 's|^build/zig/lib/|lib/|p' | sort -u); do
     mkdir -p "$O/$(dirname "$h")"
     cp "$Z/$h" "$O/$h"
     n=$((n + 1))
@@ -71,10 +86,12 @@ for t in $line; do
 done
 echo "-NOIMPLIB" >> $O/rt/link.rsp
 
-# 3. check: the probe again with the slim copy and an empty cache
+# 3. check: the probes again with the slim copy and an empty cache (the generator's system headers too: a header a
+# generated file includes but the slim zig lacks must fail here, in CI, not on a player's machine)
 rm -rf $W/cache2
 export ZIG_GLOBAL_CACHE_DIR="$(cygpath -w "$PWD/$W/cache2")" ZIG_LOCAL_CACHE_DIR="$(cygpath -w "$PWD/$W/cache2")"
 $O/zig.exe cc "${flags[@]}" -Iruntime -c $W/probe.c -o $W/probe2.o
+$O/zig.exe cc "${flags[@]}" -c $W/hdrs.c -o $W/hdrs2.o
 $O/zig.exe cc "${flags[@]}" -Iruntime '-DGAMELIB_ID="0"' -c tools/gamelib_entry.c -o $W/entry2.o
 (cd $W && "$OA/zig.exe" lld-link "@$(cygpath -w "$OA/rt/link.rsp")" "-LIBPATH:$(cygpath -w "$OA/rt")" \
     -OUT:probe2.dll dll.o host.a) || { echo "tools/zig_slim.sh: the slim zig's link failed"; exit 1; }

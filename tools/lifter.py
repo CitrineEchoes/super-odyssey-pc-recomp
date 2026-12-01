@@ -365,7 +365,7 @@ class Lifter:
             if self.sc:
                 return Insn('op', self.sc.ldst(w, pc))
             return self.ldst_simd(w, pc)
-        if bits(w, 24, 6) == 0b001000:
+        if bits(w, 24, 6) == 0b001000:  # exclusive, the acquire/release forms and CAS in its encoding
             return self.ldst_excl(w, pc)
         if bits(w, 27, 3) == 0b011 and bits(w, 24, 2) == 0:  # literal
             opc, rt = bits(w, 30, 2), bits(w, 0, 5)
@@ -380,23 +380,91 @@ class Lifter:
         if bits(w, 27, 3) == 0b101:
             return self.ldst_pair(w)
         if bits(w, 27, 3) == 0b111:
-            return self.ldst_reg(w)
+            return self.ldst_reg(w, pc)
         raise Unsupported(f'ldst {w:08x}')
 
     def ldst_excl(self, w, pc):
-        size, o2, L, o1, rs, o0, rn, rt = (bits(w, 30, 2), bits(w, 23, 1), bits(w, 22, 1), bits(w, 21, 1),
+        """Load/store exclusive, and the acquire/release, CAS and LSE atomic instructions that share its encoding
+        (the committed lifter's fields: bit 22 = L, bit 23 = o2, bit 21 = o1, bit 16 = Rs (LDAXR) / o2 (LSE), bit
+        15 = o0). Every form below was checked against capstone:
+
+        23 21 15  form
+        0  0  o0  LDXR (bit 22 = 1) / STXR (bit 22 = 0, bit 16 = Rs); bit 15 = o0: LDAXR/STLXR
+        0  1  -   LDXP/LDAXP/STXP/STLXP (bit 16 = Rs or zr: not lifted)
+        1  0  o0  LDAR/LDARx (bit 22 = L) / STLR/STLRx (bit 22 = 0); bit 15 = 0: LDAPR/LDAPRB (22 = 0: not
+                  lifted) and LDXLAR/STLLR (22 = L)
+        1  1  o0  CAS{,A,L,AL}<w|x>: bit 22 = A, bit 15 = L; bit 15 = 0 LDBAR-style words are the same class
+                  (bit 31 = 0: CASP{,A,L,AL}, which is not lifted)
+
+        Every word the committed lifter lifted emits exactly the text it always did (the generator ships to
+        players, so a module's C must not change by accident): LDAXR/STLXR stay ldx/stx (cpu.h's helpers are
+        acquire/release atomics, so the ordering they would add is implicit). The forms it raised Unsupported
+        for get code; LDXP/STXP, CASP and LDAPR still raise Unsupported."""
+        size, o2, L, o1, Rs, o0, rn, rt = (bits(w, 30, 2), bits(w, 23, 1), bits(w, 22, 1), bits(w, 21, 1),
                                            bits(w, 16, 5), bits(w, 15, 1), bits(w, 5, 5), bits(w, 0, 5))
-        nbits = 8 << size
+        nb = 8 << size
         addr = XS(rn)
-        if o1:
-            raise Unsupported('exclusive pair / CAS')
-        if o2 == 0:
-            if L:
-                return Insn('op', set_reg(1, rt, f'ldx{nbits}(c, {addr})'))
-            return Insn('op', f'{{ uint32_t st = stx{nbits}(c, {addr}, {X(rt)}); {set_reg(0, rs, "st")} }}')
-        if L:
-            return Insn('op', set_reg(1, rt, f'lda{nbits}({addr})'))
-        return Insn('op', f'stl{nbits}({addr}, {X(rt)});')
+        if not o2:  # bit 23 = 0: the exclusive pair (bit 21 = 0) and the LSE atomic form (bit 21 = 1)
+            if not o1:
+                if L:  # LDAXR emitted ldx too: cpu.h's arm64_acq_load helper is already acquire
+                    return Insn('op', set_reg(1, rt, f'ldx{nb}(c, {addr})'))
+                return Insn('op', f'{{ uint32_t st = stx{nb}(c, {addr}, {X(rt)}); {set_reg(0, Rs, "st")} }}')
+            if not o0:  # LDXP/LDAXP/STXP/STLXP (bit 16 = Rs or zr) and CASP: neither lifted
+                raise Unsupported('exclusive pair')
+            raise Unsupported(f'ldst excl {w:08x}')
+        if not o1:  # 110/100: LDAR (22 = L, 15 = 0), STLR (22 = 0, 15 = 0), the ARMv8.3 LDLAR/STLLR words
+            if L:  # (both keep LDAR's and STLR's text: cpu.h's lda/stl are the ordered access either way)
+                return Insn('op', set_reg(1, rt, f'lda{nb}({addr})'))
+            return Insn('op', f'stl{nb}({addr}, {X(rt)});')
+        if bits(w, 31, 1):  # 111/101: CAS{,A,L,AL}<w|x> (bit 22 = A, bit 15 = L)
+            return self.cas(w, pc)
+        if L:  # (bit 31 = 0: the pair forms; CASP{,A,L,AL} and LDAPR share these fields, neither is lifted)
+            raise Unsupported(f'ldst excl {w:08x}')
+        raise Unsupported(f'ldst excl {w:08x}')  # LDAPR (bit 15 = 1: LDAPRB) and STLLR B/H: not lifted
+
+    def cas(self, w, pc):
+        """CAS{,A,L,AL}<w|x> (bit 31 set, size 2/3): compare [Rn] with Rs, store Rt on a match and put the stored
+        value (else the old one) in Rt. A = bit 22, L = bit 15."""
+        size, a, l, rs, rn, rt = (bits(w, 30, 2), bits(w, 22, 1), bits(w, 15, 1), bits(w, 16, 5), bits(w, 5, 5),
+                                  bits(w, 0, 5))
+        if size < 2:  # CAS w uses size 10 and CAS x size 11
+            raise Unsupported(f'cas {w:08x}')
+        return self.cas_expr(size, a, l, rn, rt, rs)
+
+    def cas_expr(self, size, acquire, release, rn, rt, rs):
+        """CAS{,A,L,AL}<b|h|w|x>: compare the word with Rs, store Rt on a match and put the stored value (else the
+        old one) in Rt. The helper (runtime/cpu.h) takes a C11 memory order rather than an A/L letter."""
+        nb = 8 << size
+        order = f'atomic_{"a" if acquire else "r"}{"l" if release else ""}'
+        x = lambda r: f'c->x[{r}]' if r != 31 else '0ull'
+        if rt == 31:  # no destination: nothing to write (and sp must not be)
+            body = f'(void){order}_cas{nb}({XS(rn)}, {x(rs)}, 0ull);'
+        elif rt == rs:  # Rs wins for the expected value: read it before holding the loaded value
+            body = f'{{ uint64_t want = {x(rs)}; c->x[{rt}] = {order}_cas{nb}({XS(rn)}, want, {x(rt)}); }}'
+        else:
+            body = f'c->x[{rt}] = {order}_cas{nb}({XS(rn)}, {x(rs)}, {x(rt)});'
+        # any store - here the CAS itself - clears the exclusive monitor
+        return Insn('op', f'{{ {body} }} {"c->excl_addr = ~0ull;" if not release else ""}')
+
+    # ARMv8.1's LSE atomics: (o3, opc) -> the ATOMIC_OP_* number of cpu.h's rmw helpers. o3 = bit 15 (0: the
+    # LD<op>/ST<op> group, 1: SWP with opc 0), opc = bits 14:12 (the operation).
+    LSE_OPS = {(0, 0): 0, (0, 1): 1, (0, 2): 2, (0, 3): 3, (0, 4): 4, (0, 5): 5, (0, 6): 6, (0, 7): 7,
+               (1, 0): 8}
+
+    def lse(self, w, pc):
+        """LD<op>{,A,L,AL}<b|h|w|x>, ST<op>... and SWP{...}<b|h|w|x>: one atomic read-modify-write of the word
+        (A = bit 23, L = bit 22; bit 15 o3, bits 14:12 the operation). Rs = zr is the no-result form, which
+        stores unconditionally and clears the exclusive monitor like any store. The helpers are cpu.h's."""
+        size, a, l, o3, opc, rs, rn, rt = (bits(w, 30, 2), bits(w, 23, 1), bits(w, 22, 1), bits(w, 15, 1),
+                                           bits(w, 12, 3), bits(w, 16, 5), bits(w, 5, 5), bits(w, 0, 5))
+        if (o3, opc) not in self.LSE_OPS or bits(w, 11, 1):  # (bit 11: LDRA, not an atomic)
+            raise Unsupported(f'atomic {w:08x}')
+        order = (('atomic_r', 'atomic_a'), ('atomic_rl', 'atomic_al'))[l][a]  # (A = bit 23, L = bit 22)
+        nb, opn = 8 << size, self.LSE_OPS[(o3, opc)]
+        call = f'{order}_rmw{nb}({XS(rn)}, {opn}, {X(rt)}, {X(rs)})'
+        if rs == 31:  # no result (Rt = zr names sp: nothing may be written there), then the monitor clears
+            return Insn('op', f'{{ {call}; c->excl_addr = ~0ull; }}')
+        return Insn('op', f'{{ c->x[{rt}] = (uint64_t){call}; }}' if rt != 31 else f'{{ (void){call}; }}')
 
     def ldst_pair(self, w):
         opc, mode, L = bits(w, 30, 2), bits(w, 23, 2), bits(w, 22, 1)
@@ -433,7 +501,7 @@ class Lifter:
             lines.append(set_reg(1, rt2, 'b'))
         return Insn('op', '{ ' + ' '.join(lines) + ' }')
 
-    def ldst_reg(self, w):
+    def ldst_reg(self, w, pc):
         size, opc, rn, rt = bits(w, 30, 2), bits(w, 22, 2), bits(w, 5, 5), bits(w, 0, 5)
         base = XS(rn)
         wb = None
@@ -442,8 +510,8 @@ class Lifter:
         else:
             kind = bits(w, 10, 2)
             if bits(w, 21, 1):
-                if kind != 2:
-                    raise Unsupported('ldst reg atomic/pac')
+                if kind != 2:  # ARMv8.1's atomics (LSE) sit here; plain register-offset loads are kind 2
+                    return self.lse(w, pc)
                 rm, option, S = bits(w, 16, 5), bits(w, 13, 3), bits(w, 12, 1)
                 if option not in (2, 3, 6, 7):
                     raise Unsupported('ldst reg option')

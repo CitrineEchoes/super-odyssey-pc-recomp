@@ -43,6 +43,7 @@
 #ifndef __APPLE__
 #endif
 extern "C" {
+#include "../codemod.h"
 #include "../diagnostics.h"
 #include "../gamebuild.h"
 #include "../gamelib.h"
@@ -95,7 +96,11 @@ static bool data_there(const std::string &root) {  // the RomFS image, or (a sou
 
 bool setup_ready(const char *root) {
     std::string r = root;
-    return loader_peek_game((r + "/exefs/main").c_str()) == GAME_ODYSSEY && data_there(r) && gamelib_present(root);
+    if (loader_peek_game((r + "/exefs/main").c_str()) != GAME_ODYSSEY || !data_there(r)) return false;
+    // (with the game files there: a code mod is checked as what it is for, runtime/codemod.h - and the scan's answers are
+    // kept for the whole process, so one before the files are copied would take it for another game version's)
+    codemod_scan();
+    return gamelib_present(root);  // (a code mod on: its library, which the setup then builds)
 }
 
 // exefs: the folder with main and main.npdm; romfs: the folder with StageData and SystemData (the game's data root).

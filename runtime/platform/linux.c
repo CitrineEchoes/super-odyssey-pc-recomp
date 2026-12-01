@@ -116,6 +116,50 @@ int plat_protect(uint64_t addr, uint64_t size, int prot) {
     return mprotect((void *)(uintptr_t)addr, size, p);
 }
 
+// ---- shared pages and their aliases (a code mod's RW view of the modules' code: platform.h, kernel.c svcMapProcessMemory)
+// The window is private anonymous memory: a write through it is the memory. A code mod writes the game's code through an
+// alias at another address instead (LibHakkun's mapRoToRw), and the lifted code reads the words at the original address,
+// so the alias has to be the same physical pages. It maps a shared (~MAP_SHARED|MAP_ANONYMOUS) page twice while the
+// mapping lives on: mremap with old_size 0 and MREMAP_MAYMOVE|MREMAP_FIXED puts a second mapping of the same pages at dst.
+// Only the module images and the mod's own trampoline pool are shared, and only when a code mod is loaded (plat_share).
+#ifndef MREMAP_FIXED
+#define MREMAP_FIXED 0x2
+#endif
+static bool inside_window(uint64_t addr, uint64_t size) {
+    return addr >= GUEST_RESERVE_LO && size && addr + size <= GUEST_HI;
+}
+
+bool plat_share(uint64_t addr, uint64_t size) {
+    if (!inside_window(addr, size)) return false;
+    uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
+    uint64_t a = addr & ~(page - 1), e = (addr + size + page - 1) & ~(page - 1);
+    void *p = mmap((void *)(uintptr_t)a, e - a, PROT_READ | PROT_WRITE,
+                   MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1, 0);
+    if (p == MAP_FAILED || p != (void *)(uintptr_t)a) {
+        if (p != MAP_FAILED) munmap(p, e - a);
+        fprintf(stderr, "[plat] share %llx+%llx: %s\n", (unsigned long long)addr, (unsigned long long)size, strerror(errno));
+        return false;
+    }
+    return true;
+}
+
+bool plat_alias(uint64_t dst, uint64_t src, uint64_t size) {
+    if (!inside_window(dst, size) || !inside_window(src, size)) return false;
+    if (dst < src + size && src < dst + size) return false;  // (the alias is somewhere else)
+    void *p = mremap((void *)(uintptr_t)src, 0, size, MREMAP_MAYMOVE | MREMAP_FIXED, (void *)(uintptr_t)dst);
+    if (p == MAP_FAILED || p != (void *)(uintptr_t)dst) {
+        fprintf(stderr, "[plat] alias %llx of %llx+%llx: %s\n", (unsigned long long)dst, (unsigned long long)src,
+                (unsigned long long)size, strerror(errno));
+        return false;
+    }
+    return true;
+}
+
+bool plat_unalias(uint64_t dst, uint64_t size) {
+    void *p = mmap((void *)(uintptr_t)dst, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
+    return p == (void *)(uintptr_t)dst;
+}
+
 // ---- time
 uint64_t plat_now_ns(void) {
     struct timespec ts;

@@ -90,11 +90,90 @@ void fnprof_hit(uint64_t addr, uint64_t lr, uint64_t x0);
     }                                                                                      \
     static inline void stl##N(uint64_t a, uint64_t v) {                                    \
         __atomic_store_n((T *)(uintptr_t)a, (T)v, __ATOMIC_RELEASE);                       \
+    }                                                                                      \
+    /* LDAXR/STLXR: the same monitor, at acquire/release (the host's is seq_cst: stronger) */ \
+    static inline uint64_t ldax##N(Cpu *c, uint64_t a) { return ldx##N(c, a); }            \
+    static inline uint32_t stlx##N(Cpu *c, uint64_t a, uint64_t v) {                       \
+        return stx##N(c, a, v);                                                            \
     }
 EXCL(8, uint8_t)
 EXCL(16, uint16_t)
 EXCL(32, uint32_t)
 EXCL(64, uint64_t)
+// ARMv8.3's RCpc loads and stores (clang emits LDAPR/STLLR from C++11 atomics): the host's acquire is Rcsc by
+// definition, which is more than an RCpc load orders, so these are the same instructions with the same strength.
+// The -T forms (LDART/STLRT, LDAPRT) are the unprivileged variants, and LDAR/STLR the non-RCpc pair.
+#define RCPC(N, T)                                                                         \
+    static inline uint64_t ldapr##N(uint64_t a) { return lda##N(a); }                      \
+    static inline uint64_t ldaprt##N(uint64_t a) { return lda##N(a); }                     \
+    static inline uint64_t ldar##N(uint64_t a) { return lda##N(a); }  /* (LDAR: the same as ldaN) */ \
+    static inline uint64_t ldart##N(uint64_t a) { return lda##N(a); }                      \
+    static inline uint64_t ldlar##N(uint64_t a) { return lda##N(a); }                      \
+    static inline void stlr##N(uint64_t a, uint64_t v) { stl##N(a, v); }                   \
+    static inline void stlrt##N(uint64_t a, uint64_t v) { stl##N(a, v); }                  \
+    static inline void stllr##N(uint64_t a, uint64_t v) { stl##N(a, v); }
+RCPC(8, uint8_t)
+RCPC(16, uint16_t)
+RCPC(32, uint32_t)
+RCPC(64, uint64_t)
+
+// ---- ARMv8.1's atomics (LSE: LD<op>, ST<op>, SWP), the CAS family and LDAXR/STLXR: one host atomic each, with
+// the instruction's own memory order (r relaxed, a acquire, rl release, al acq_rel). The C name carries the width
+// (atomic_rl_rmw64); every helper takes the guest address and returns the value the word held before. The
+// operation numbers are ATOMIC_OP_*: the LSE operation applied to the old value and the operand, stored back.
+enum { ATOMIC_OP_ADD, ATOMIC_OP_CLR, ATOMIC_OP_EOR, ATOMIC_OP_SET, ATOMIC_OP_SMAX, ATOMIC_OP_SMIN,
+       ATOMIC_OP_UMAX, ATOMIC_OP_UMIN, ATOMIC_OP_SWP, ATOMIC_OP_BIC };
+
+#define ATOMIC_RMW(N, T, ST, UT, MO, ORDER)                                                \
+    static inline uint64_t atomic_##MO##_rmw##N(uint64_t a, int op, uint64_t r, uint64_t rs) { \
+        T *p = (T *)(uintptr_t)a, cur = __atomic_load_n(p, __ATOMIC_RELAXED), n = (T)r, nxt; \
+        (void)rs;                                                                          \
+        do {                                                                               \
+            switch (op) {                                                                  \
+            case ATOMIC_OP_ADD: nxt = (T)(cur + n); break;                                 \
+            case ATOMIC_OP_CLR: nxt = (T)(cur & ~n); break;                                \
+            case ATOMIC_OP_EOR: nxt = (T)(cur ^ n); break;                                 \
+            case ATOMIC_OP_SET: nxt = (T)(cur | n); break;                                 \
+            case ATOMIC_OP_SMAX: nxt = (ST)cur > (ST)n ? cur : n; break;                   \
+            case ATOMIC_OP_SMIN: nxt = (ST)cur < (ST)n ? cur : n; break;                   \
+            case ATOMIC_OP_UMAX: nxt = (UT)cur > (UT)n ? cur : n; break;                   \
+            case ATOMIC_OP_UMIN: nxt = (UT)cur < (UT)n ? cur : n; break;                   \
+            case ATOMIC_OP_BIC: nxt = (T)(cur & ~n); break;                                \
+            default: nxt = n; break;  /* SWP: the stored value is the operand */           \
+            }                                                                              \
+        } while (!__atomic_compare_exchange_n(p, &cur, nxt, 0, ORDER, __ATOMIC_RELAXED));  \
+        return cur;                                                                        \
+    }
+#define ATOMIC_RMWS(N, T, ST, UT)                                                          \
+    ATOMIC_RMW(N, T, ST, UT, r, __ATOMIC_RELAXED)                                          \
+    ATOMIC_RMW(N, T, ST, UT, a, __ATOMIC_ACQUIRE)                                          \
+    ATOMIC_RMW(N, T, ST, UT, rl, __ATOMIC_RELEASE)                                         \
+    ATOMIC_RMW(N, T, ST, UT, al, __ATOMIC_ACQ_REL)
+ATOMIC_RMWS(8, uint8_t, int8_t, uint8_t)
+ATOMIC_RMWS(16, uint16_t, int16_t, uint16_t)
+ATOMIC_RMWS(32, uint32_t, int32_t, uint32_t)
+ATOMIC_RMWS(64, uint64_t, int64_t, uint64_t)
+
+// CAS{,A,L,AL}<b|h|w|x>: compare the word with cmp, store val when equal; the result is the word (new or old).
+#define ATOMIC_CAS(N, T, MO, SUCC, FAIL)                                                   \
+    static inline uint64_t atomic_##MO##_cas##N(uint64_t a, uint64_t cmp, uint64_t val) {  \
+        T *p = (T *)(uintptr_t)a, e = (T)cmp;                                              \
+        if (__atomic_compare_exchange_n(p, &e, (T)val, 0, __ATOMIC_##SUCC, __ATOMIC_##FAIL)) \
+            return (T)val;  /* ARM's CAS puts the new value (the stored data) in Rs */     \
+        return e;  /* else the old one */                                                  \
+    }
+#define ATOMIC_CASS(N, T)                                                                  \
+    ATOMIC_CAS(N, T, r, RELAXED, RELAXED)                                                  \
+    ATOMIC_CAS(N, T, a, ACQUIRE, RELAXED)                                                  \
+    ATOMIC_CAS(N, T, rl, RELEASE, RELAXED)                                                 \
+    ATOMIC_CAS(N, T, al, ACQ_REL, ACQUIRE)
+ATOMIC_CASS(8, uint8_t)
+ATOMIC_CASS(16, uint16_t)
+ATOMIC_CASS(32, uint32_t)
+ATOMIC_CASS(64, uint64_t)
+
+// CASP{,A,L,AL}<w|x> is not lifted (tools/lifter.py traps): a 16-byte compare-and-swap needs a 16-byte host
+// atomic, which the game code library cannot link (-latomic); a per-chunk lock would not be atomic across chunks.
 
 // ---- flags (packed NZCV in bits 31..28)
 #define FLAG_N(c) (((c)->nzcv >> 31) & 1)

@@ -88,6 +88,22 @@ int plat_protect(uint64_t addr, uint64_t size, int prot) {
     return mprotect((void *)(uintptr_t)addr, size, p);
 }
 
+// A code mod's RW alias of the modules' code (platform.h, kernel.c svcMapProcessMemory): not here yet. It needs one
+// anonymous VM object mapped twice (mach_vm_allocate MACH_MAKE_MEMORY_ENTRY, mach_make_memory_entry_64, mach_vm_map); until
+// then the mod doesn't load (the game runs vanilla).
+bool plat_share(uint64_t addr, uint64_t size) {
+    (void)addr; (void)size;
+    return false;
+}
+bool plat_alias(uint64_t dst, uint64_t src, uint64_t size) {
+    (void)dst; (void)src; (void)size;
+    return false;
+}
+bool plat_unalias(uint64_t dst, uint64_t size) {
+    (void)dst; (void)size;
+    return false;
+}
+
 uint64_t plat_now_ns(void) {
     if (!tb.denom) mach_timebase_info(&tb);
     return mach_absolute_time() * tb.numer / tb.denom;

@@ -17,75 +17,10 @@
 #include "../rt.h"  // (GUEST / HEAP addresses: plat_mem_map_log)
 
 // ---- guest address space
-// The window is reserved up front and committed per region (plat_commit from the loader / kernel). Anything
-// the guest touches outside a committed region is committed on its first access by the exception handler
-// below, so the window behaves like macOS's all-RW reservation. The OS itself (ReadFile into a guest buffer)
-// does not fault: such buffers must be inside committed regions.
-static uint64_t g_lo, g_hi;
-#define COMMIT_CHUNK 0x10000ull
-
-static bool lazy_commit(uint64_t a) {
-    if (a < g_lo || a >= g_hi) return false;
-    MEMORY_BASIC_INFORMATION mi;
-    if (!VirtualQuery((void *)(uintptr_t)a, &mi, sizeof mi) || mi.State != MEM_RESERVE) return false;
-    uint64_t base = a & ~(COMMIT_CHUNK - 1);
-    return VirtualAlloc((void *)(uintptr_t)base, COMMIT_CHUNK, MEM_COMMIT, PAGE_READWRITE) != NULL;
-}
-
-static bool g_report_crashes;
-
-static LONG CALLBACK vectored_handler(EXCEPTION_POINTERS *ep) {
-    EXCEPTION_RECORD *er = ep->ExceptionRecord;
-    if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || er->NumberParameters < 2) return EXCEPTION_CONTINUE_SEARCH;
-    uint64_t fa = er->ExceptionInformation[1];
-    if (lazy_commit(fa)) return EXCEPTION_CONTINUE_EXECUTION;
-    if (g_report_crashes && rt_fault_watch(fa, ep->ContextRecord->Rip)) return EXCEPTION_CONTINUE_EXECUTION;
-    return EXCEPTION_CONTINUE_SEARCH;
-}
-
-// The window keeps write tracking (MEM_WRITE_WATCH: the Vulkan renderer's vertex / index cache re-copies only pages the
-// CPU wrote, runtime/nvn/vulkan/exec.c). Without it (refused): no tracking, the renderer reads guest memory in place.
-static bool g_write_watch;
-
-bool plat_reserve_guest(uint64_t lo, uint64_t hi) {
-    void *p = VirtualAlloc((void *)(uintptr_t)lo, hi - lo, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_READWRITE);
-    if (p == (void *)(uintptr_t)lo) g_write_watch = true;
-    else p = VirtualAlloc((void *)(uintptr_t)lo, hi - lo, MEM_RESERVE, PAGE_READWRITE);
-    if (p != (void *)(uintptr_t)lo) return false;
-    g_lo = lo;
-    g_hi = hi;
-    AddVectoredExceptionHandler(1, vectored_handler);
-    return true;
-}
-
-int plat_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, int max, uint64_t *page) {
-    if (!g_write_watch || addr < g_lo || addr + size > g_hi || max <= 0) return -1;
-    ULONG_PTR n = (ULONG_PTR)max;
-    DWORD gran = 4096;
-    if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, (void *)(uintptr_t)addr, (SIZE_T)size, (PVOID *)pages, &n, &gran) != 0) return -1;
-    *page = gran;
-    if (n >= (ULONG_PTR)max) ResetWriteWatch((void *)(uintptr_t)addr, (SIZE_T)size);  // (more than fit: caller takes all)
-    return (int)n;
-}
-
-// Decommit everything: the range stays reserved, and pages come back zeroed when committed again (lazily).
-bool plat_reset_guest(uint64_t lo, uint64_t hi) {
-    return VirtualFree((void *)(uintptr_t)lo, hi - lo, MEM_DECOMMIT) != 0;
-}
-
-void plat_commit(uint64_t addr, uint64_t size) {
-    if (!size) return;
-    uint64_t a = addr & ~0xFFFull, e = (addr + size + 0xFFF) & ~0xFFFull;
-    if (!VirtualAlloc((void *)(uintptr_t)a, e - a, MEM_COMMIT, PAGE_READWRITE))
-        fprintf(stderr, "[plat] commit %llx+%llx failed (%lu)\n", (unsigned long long)addr,
-                (unsigned long long)size, GetLastError());
-}
-
-int plat_protect(uint64_t addr, uint64_t size, int prot) {
-    DWORD p = prot == PLAT_PROT_NONE ? PAGE_NOACCESS : prot == PLAT_PROT_READ ? PAGE_READONLY : PAGE_READWRITE, old;
-    if (addr >= g_lo && addr < g_hi) plat_commit(addr, size);
-    return VirtualProtect((void *)(uintptr_t)addr, size, p, &old) ? 0 : -1;
-}
+// The window's reservation, its commits and a code mod's shared pages and RW aliases are runtime/platform/windows_mem.c
+// (its own file: tests/win_alias_test.c compiles that on a Linux host). These are what is left of the window here.
+extern uint64_t g_lo, g_hi;   // the window's bounds (windows_mem.c)
+extern bool g_report_crashes;  // the crash handler is installed (windows_mem.c's vectored handler asks)
 
 // ---- time
 static LARGE_INTEGER qpf;

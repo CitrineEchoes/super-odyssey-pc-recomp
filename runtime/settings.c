@@ -44,7 +44,7 @@ Settings g_settings = {
     .reverb = true,
     .movie_audio = true,
     .discord_presence = false,  // (off until the player turns it on - owner 2026-11-17)
-    .online = false,            // (vanilla: no network until a player turns Online multiplayer on)
+    .online = false,            // (vanilla: no network and no code mod until a player turns Online multiplayer (SMOO-Plus) on)
     .show_fps = false,
     .overlay_size = 1, .overlay_opacity = 80,
     .overlay_corner = OVERLAY_BOTTOM_LEFT,  // (owner 2026-11-20: the performance overlay bottom left by default)
@@ -145,10 +145,10 @@ bool settings_game_dynres(void) {
     }
     return v;
 }
-// Online multiplayer: the console's network - the setting, or ODYSSEY_ONLINE=0 / 1 for one run (read once).
+// Online multiplayer (SMOO-Plus): the console's network - the setting, or ODYSSEY_ONLINE=0 / 1 for one run (read once).
 // Vanilla is off: nn::nifm says the network is unavailable, so the game's online features carry on offline
 // (hle/nifm.c). bsd:u, bsd:s and sfdnsres are the socket and resolver services themselves and serve whatever the game asks
-// them for, as on the console.
+// them for, as on the console. It is also what lets a known code mod run (runtime/mods.c: MOD_CODE_NEEDS_ONLINE).
 bool settings_online(void) {
     static int v = -1;
     if (v < 0) {
@@ -164,6 +164,49 @@ bool settings_handheld(void) {
         h = e && *e ? atoi(e) != 0 : g_settings.console_mode == CONSOLE_HANDHELD;
     }
     return h;
+}
+// Cut: the first k bytes of s, a character whole at the end and nothing after it (its UTF-8 sequence: a lead byte and
+// its continuation bytes), k <= cap. Copies them to out (cap + 1 bytes) and returns k.
+static size_t utf8_cut(const char *s, char *out, size_t cap) {
+    size_t i = 0, cut = 0;
+    while (s[i]) {
+        unsigned char c = (unsigned char)s[i];
+        // (each mask in parentheses: a leading byte's length from its high bits - 1, 2, 3 or 4 bytes)
+        size_t len = (c & 0x80) == 0 ? 1 : (c & 0xe0) == 0xc0 ? 2 : (c & 0xf0) == 0xe0 ? 3 : (c & 0xf8) == 0xf0 ? 4 : 1;
+        size_t k = 1;
+        for (; k < len; k++)
+            if (((unsigned char)s[i + k] & 0xc0) != 0x80) break;  // (not UTF-8 there: its first byte alone)
+        bool whole = k == len;  // (the string's end in the middle of a sequence: its bytes left out)
+        len = whole ? len : 1;
+        if (i + len > cap) break;
+        i += len;
+        if (whole) cut = i;
+    }
+    memcpy(out, s, cut);
+    out[cut] = 0;
+    return cut;
+}
+// The account nickname (services/acc.c): ODYSSEY_PLAYER_NAME, else the setting, else "Link" - the vanilla Switch's -
+// cut to what a server is shown (the Switch's account nickname: 32 bytes of UTF-8, never a character split). Read once,
+// as the game and a code mod ask for it at boot: a change applies at the next start. Cut from the source: a snprintf
+// into a buffer first leaves a longer name's character's first byte at its end.
+static char g_player_name[33];
+static bool g_player_name_read;  // (file scope: tests/settings_player_name_test.c starts over)
+const char *settings_player_name(void) {
+    if (!g_player_name_read) {
+        g_player_name_read = true;
+        const char *e = getenv("ODYSSEY_PLAYER_NAME");
+        utf8_cut(e && *e ? e : g_settings.player_name[0] ? g_settings.player_name : "Link", g_player_name, sizeof g_player_name - 1);
+    }
+    return g_player_name;
+}
+// The online mod's server choice (runtime/smooit.h): ODYSSEY_SMOO_SERVER, else the setting; "" = none, so the mod asks
+// with its own keyboard as it always did. Read when the keyboard appears (not once a start), so a server picked in the
+// menu fills in the mod's own "Change Server IP / Port" keyboards in the same run. ASCII ("host:port"); an unusable
+// value is ignored by the keyboard prefill.
+const char *settings_smoo_server(void) {
+    const char *e = getenv("ODYSSEY_SMOO_SERVER");
+    return e && *e ? e : g_settings.smoo_server;
 }
 static const char *const warmups[WARMUP_COUNT] = {"auto", "normal", "long"};
 
@@ -280,10 +323,10 @@ void settings_set_mod_off(const char *id, bool off) {
     g_mod_off[g_nmod_off++] = strdup(id);
 }
 
+static bool g_settings_loaded;  // (file scope: tests/settings_player_name_test.c starts over)
 void settings_load(void) {
-    static bool loaded;
-    if (loaded) return;
-    loaded = true;
+    if (g_settings_loaded) return;
+    g_settings_loaded = true;
     // Steam Deck: fitted to its screen unless chosen otherwise (the settings file, read below, wins)
     if (plat_is_steam_deck()) settings_steam_deck();
     FILE *f = fopen(SETTINGS_FILE, "r");
@@ -472,6 +515,11 @@ void settings_load(void) {
         else if (!strcmp(key, "texture_detail")) g_settings.texture_detail = atoi(val) < 0 ? 0 : atoi(val) > 2 ? 2 : atoi(val);
         else if (!strcmp(key, "low_gpu_memory")) g_settings.low_gpu_memory = atoi(val) != 0;
         else if (!strcmp(key, "gpu")) snprintf(g_settings.gpu, sizeof g_settings.gpu, "%s", strcmp(val, "auto") ? val : "");
+        // (the nickname as typed: spaces inside it stay, only the line's ending was trimmed. 32 bytes at most - a
+        // character cut there is dropped where it is used, settings_player_name)
+        else if (!strcmp(key, "player_name")) snprintf(g_settings.player_name, sizeof g_settings.player_name, "%s", val);
+        // (the online mod's server, "host:port"; empty = no choice. ASCII, so a plain snprintf is enough)
+        else if (!strcmp(key, "smoo_server")) snprintf(g_settings.smoo_server, sizeof g_settings.smoo_server, "%s", val);
         else if (!strcmp(key, "hdr")) g_settings.hdr = atoi(val) != 0;
         else if (!strcmp(key, "hdr_peak")) g_settings.hdr_peak = clampi(atoi(val), 400, 10000);
         else if (!strcmp(key, "hdr_game_white")) g_settings.hdr_game_white = clampi(atoi(val), 80, 500);
@@ -663,6 +711,8 @@ void settings_save(void) {
     fprintf(f, "memory = %s\n", g_settings.memory == MEMORY_NORMAL ? "normal" : g_settings.memory == MEMORY_LOW ? "low" : "auto");
     fprintf(f, "low_gpu_memory = %d\n", g_settings.low_gpu_memory);
     fprintf(f, "gpu = %s\n", g_settings.gpu[0] ? g_settings.gpu : "auto");
+    fprintf(f, "player_name = %s\n", g_settings.player_name);
+    fprintf(f, "smoo_server = %s\n", g_settings.smoo_server);
     fprintf(f, "hdr = %d\n", g_settings.hdr);
     fprintf(f, "hdr_peak = %d\n", g_settings.hdr_peak);
     fprintf(f, "hdr_game_white = %d\n", g_settings.hdr_game_white);
@@ -819,6 +869,8 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     KEEP(online);
 #undef KEEP
     memcpy(g_settings.gpu, keep.gpu, sizeof keep.gpu);
+    memcpy(g_settings.player_name, keep.player_name, sizeof keep.player_name);
+    memcpy(g_settings.smoo_server, keep.smoo_server, sizeof keep.smoo_server);  // (the player's server choice, as the name)
     settings_save();
     LOG("[settings] restored the defaults (as the Switch)%s%s\n", backup && backup[0] ? "; the old settings kept as " : "",
         backup && backup[0] ? backup : "");

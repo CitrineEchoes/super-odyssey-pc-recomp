@@ -1,6 +1,8 @@
 // Builds the game code library (runtime/gamelib.h) on the player's machine, from their own game files: the generator
 // (tools/gen.py; shipped frozen as odysseygen/) turns exefs/main, exefs/sdk and exefs/subsdk0 into C, the bundled
-// compiler (zig/) builds that into <game_dir>/odyssey_game.*. The C and the objects are deleted afterwards.
+// compiler (zig/) builds that into <game_dir>/odyssey_game.*. With a code mod on (runtime/codemod.h), its subsdk4 and
+// main and sdk with its sites are generated too, into the mod's own library beside the vanilla one. The C and the
+// objects are deleted afterwards.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>

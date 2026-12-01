@@ -16,11 +16,24 @@ __attribute__((section(".svc$a"), used)) static const ServiceDef __start_service
 __attribute__((section(".svc$z"), used)) static const ServiceDef __stop_services[1];
 #endif
 
-static void stub_handler(Service *s, IpcReq *req, IpcResp *resp) {
+// The answer a service without an HLE implementation gets, and what services/ssl.c uses while its trace is off: success
+// and 0x40 zero bytes, so every command answers exactly as it always has. Exported (ipc.h) for that reason.
+void ipc_stub_handler(Service *s, IpcReq *req, IpcResp *resp) {
     LOG("[ipc] STUB %s cmd %u (in %u bytes, x%d a%d b%d c%d) -> ok\n", s->name, req->cmd, req->data_size, req->nx,
         req->na, req->nb, req->nc);
     resp->result = 0;
     resp_size(resp, 0x40);  // zeroed outputs
+}
+
+// ODYSSEY_TRACE_IPC: one [ipc-trace] line per command (which service, which command, what it answered). Read once so the
+// check costs one predictable branch an IPC call; an empty value counts as unset (a script exporting an unset variable).
+static bool ipc_trace(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("ODYSSEY_TRACE_IPC");
+        on = v && v[0] && strcmp(v, "0") != 0;
+    }
+    return on;
 }
 
 Service *service_new(const char *name, ServiceHandler h, void *state) {
@@ -37,7 +50,7 @@ Service *service_lookup(const char *name) {
     for (const ServiceDef *d = start; d < stop; d++)
         if (d->name && !strcmp(d->name, name)) return service_new(name, d->handler, NULL);
     LOG("[ipc] no HLE implementation for service '%s', using logging stub\n", name);
-    return service_new(name, stub_handler, NULL);
+    return service_new(name, ipc_stub_handler, NULL);
 }
 
 void ipc_return_object(IpcResp *resp, Service *s) { resp->objects[resp->nobjects++] = s; }
@@ -151,6 +164,8 @@ int ipc_handle_request(Cpu *c, uint32_t handle) {
             if (dcmd == 2) {  // close object
                 if (req.domain_obj < 256) {
                     Service *o = sess->domain->objs[req.domain_obj];
+                    // (a session close is logged above; a domain object's close had no line of its own)
+                    if (ipc_trace() && o) LOG("[ipc-trace] %s domain object close (id %u)\n", o->name, req.domain_obj);
                     sess->domain->objs[req.domain_obj] = NULL;
                     service_release(o);
                 }
@@ -174,6 +189,11 @@ int ipc_handle_request(Cpu *c, uint32_t handle) {
             if (!target) { LOG("[ipc] domain object %u missing\n", req.domain_obj); return 0xE401; }
         }
         target->handler(target, &req, &resp);
+        // ODYSSEY_TRACE_IPC: after the answer, so out/objs are the ones the game gets. Control requests and session
+        // closes are logged already ([ipc] control ... / [ipc] close session ...).
+        if (ipc_trace())
+            LOG("[ipc-trace] %s cmd %u in %uB x%d a%d b%d c%d -> %#x out %uB objs %d\n", target->name, req.cmd,
+                req.data_size, req.nx, req.na, req.nb, req.nc, resp.result, resp.data_size, resp.nobjects);
     } else if (req.type == 5 || req.type == 7) {  // control
         req.cmd = *(uint32_t *)(payload + 8);
         LOG("[ipc] control %u on %s (handle %x)\n", req.cmd, sess->svc->name, handle);

@@ -1,4 +1,5 @@
 // A small Horizon kernel: handles, threads, synchronization, memory, and the SVC dispatcher.
+#include <errno.h>  // (a platform call's reason, in the svc 0x74/0x75 errors)
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -148,16 +149,30 @@ static void region_remove(uint64_t addr) {
     }
 }
 
+// A code mod's rtld slot (rt.h RTLD_BASE/RTLD_SIZE: below the window) and its aliases (rtld.c: a module's RW view of its
+// .text and .rodata, where the code mod writes the game's code) are listed like the window's memory, so the SDK never maps
+// over them and QueryMemory tells where an alias is. Vanilla: nothing is on either.
+static bool in_rtld_slot(uint64_t addr) { return rtld_on() && addr >= RTLD_BASE && addr < RTLD_BASE + RTLD_SIZE; }
+static bool rtld_alias_contains(uint64_t addr) {
+    for (int i = 0, n = rtld_alias_count(); i < n; i++) {
+        uint64_t a, s, src;
+        if (rtld_alias_at(i, &a, &s, &src) && addr >= a && addr < a + s) return true;
+    }
+    return false;
+}
+
 // Only the reserved guest window [GUEST_LO, GUEST_HI) can hold guest memory: the address space around it is reported
 // inaccessible (type 0x10), not free. Reported free, the SDK's random pick for a mapping could land outside the window
 // (seen once: the hid shared memory at 0x7af5cdf400) - on host memory, or on nothing (a crash at start-up).
+// (A code mod's rtld is below the window: its slot is reported free - rtld.c's search of the ASLR region for an alias -
+// until it is listed: kernel_init.)
 static void query_memory(uint64_t addr, uint64_t out) {
     uint64_t prev_end = GUEST_LO;
     uint64_t info[5] = {0};  // addr, size, type|attr<<32, perm|ipc<<32, device|pad<<32
     static int old = -1;  // (ODYSSEY_QUERY_OLD=1: as before - everything outside the window free; for A/B tests)
     if (old < 0) old = ENV("ODYSSEY_QUERY_OLD") != NULL;
     if (old) prev_end = 0;
-    else if (addr < GUEST_LO || addr >= GUEST_HI) {
+    else if ((addr < GUEST_LO || addr >= GUEST_HI) && !in_rtld_slot(addr)) {
         info[0] = addr < GUEST_LO ? 0 : GUEST_HI;
         info[1] = addr < GUEST_LO ? GUEST_LO : (1ull << 39) - GUEST_HI;
         info[2] = 0x10;
@@ -187,6 +202,12 @@ static void query_memory(uint64_t addr, uint64_t out) {
     memcpy((void *)out, info, 0x28);
 }
 
+uint32_t kernel_query_type(uint64_t addr) {
+    uint64_t info[5];
+    query_memory(addr, (uint64_t)(uintptr_t)info);
+    return (uint32_t)info[2];
+}
+
 // A mapping the guest asks for must be inside the window (see query_memory); logged, so a report shows it if not
 static void check_map(const char *what, uint64_t addr, uint64_t size) {
     if ((addr < HLE_HEAP + HLE_HEAP_SIZE && addr + size > HLE_HEAP) || (addr < HLE_BASE + HLE_SIZE && addr + size > HLE_BASE))
@@ -194,6 +215,8 @@ static void check_map(const char *what, uint64_t addr, uint64_t size) {
             (unsigned long long)addr, (unsigned long long)size, (unsigned long long)HLE_HEAP,
             (unsigned long long)(HLE_HEAP + HLE_HEAP_SIZE), (unsigned long long)HLE_BASE, (unsigned long long)(HLE_BASE + HLE_SIZE));
     if (addr >= GUEST_LO && addr + size <= GUEST_HI) return;
+    if (rtld_on() && addr >= RTLD_BASE && addr + size <= GUEST_LO && (in_rtld_slot(addr) || rtld_alias_contains(addr)))
+        return;  // (a code mod's own: rtld's slot and the aliases, both below the window)
     LOG("[kernel] %s at %llx+%llx: outside the guest window %llx-%llx\n", what, (unsigned long long)addr,
         (unsigned long long)size, (unsigned long long)GUEST_LO, (unsigned long long)GUEST_HI);
 }
@@ -1021,6 +1044,9 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         case 16: case 17: v = 0; break;
         case 18: v = 0x01006BB00C6F0000ull; break;
         case 20: v = 0; break;
+        case 65001:  // InfoType_MesosphereCurrentProcess: the current process's handle (a code mod's getProcessHandleMesosphere)
+            v = PSEUDO_PROCESS;
+            break;
         default: r = R_INVALID_ENUM; LOG("[kernel] GetInfo unknown id %u/%llu\n", id0, x[3]);
         }
         x[0] = r;
@@ -1037,6 +1063,59 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         region_remove(x[0]);
         x[0] = R_OK;
         break;
+    case 0x73:  // SetProcessMemoryPermission: none of the game's calls, and not a code mod's (rtld.c)
+        if (!loader_module("subsdk4")) FATAL("unimplemented svc 0x%x at %llx (x0=%llx x1=%llx x2=%llx)\n", imm, pc, x[0], x[1], x[2]);
+        x[0] = R_OK;  // (a code mod and something it calls: the pages are the runtime's own, read/write already)
+        break;
+    case 0x74: case 0x75: {  // MapProcessMemory(dst, process, src, size) / UnmapProcessMemory(dst, process, src, size)
+        // A code mod's LibHakkun (hk/hook/MapUtil.cpp mapRoToRw) maps an RW alias of each module's .text and .rodata with
+        // svc 0x74, of its own process (GetInfo 65001's handle), and writes the game's code through it: the alias has to be
+        // the same physical pages as the original (rtld.c's aliases: platform.h plat_alias, Linux - one per module, made
+        // before a code mod's init). Without a code mod nothing maps an alias: as before.
+        uint64_t process = x[1] & 0xffffffffu, src = x[2], size = x[3];
+        if (!loader_module("subsdk4") || process != PSEUDO_PROCESS)
+            FATAL("unimplemented svc 0x%x at %llx (x0=%llx x1=%llx x2=%llx x3=%llx)\n", imm, pc, x[0], x[1], x[2], x[3]);
+        if (!size || (size & 0xfff) || (x[0] & 0xfff) || (src & 0xfff))
+            FATAL("svc 0x%x: %#llx <- %#llx+%#llx: not whole pages\n", imm, (unsigned long long)x[0],
+                  (unsigned long long)src, (unsigned long long)size);
+        if (x[0] < src + size && src < x[0] + size)
+            FATAL("svc 0x%x: the alias at %#llx+%#llx is its source %#llx\n", imm, (unsigned long long)x[0],
+                  (unsigned long long)size, (unsigned long long)src);
+        if (imm == 0x74) {
+            // the source: pages of a loaded image (shared memory with a code mod: loader.c), the destination free
+            bool in_image = false;
+            Module *r = loader_rtld_module();
+            for (int i = -1; i < g_nmodules && !in_image; i++) {
+                Module *m = i < 0 ? r : &g_modules[i];
+                in_image = m && src >= m->base && src + size <= m->base + m->size;
+            }
+            uint64_t info[5];
+            query_memory(x[0], (uint64_t)(uintptr_t)info);
+            if (!in_image || info[2] != 0 || x[0] + size > info[0] + info[1]) {
+                LOG("[kernel] svc 0x74: %#llx <- %#llx+%#llx refused (%s)\n", (unsigned long long)x[0], (unsigned long long)src,
+                    (unsigned long long)size, in_image ? "the destination isn't free" : "the source isn't a module's");
+                x[0] = R_INVALID_ADDRESS;
+                break;
+            }
+            if (!plat_alias(x[0], src, size))
+                FATAL("svc 0x74: no alias of %#llx+%#llx at %#llx: the alias address isn't 64 KB-congruent with its "
+                      "source, and Windows can only map a view there: this build of the mod can't run on Windows (its "
+                      "memory mapping needs Linux; use the recomp fork's build)\n", (unsigned long long)src,
+                      (unsigned long long)size, (unsigned long long)x[0]);
+            region_insert(x[0], size, 7, 3, false);  // (MemoryState_Alias: what QueryMemory says there, so nothing maps over it)
+            LOG("[kernel] MapProcessMemory %#llx <- %#llx+%#llx (a code mod's RW alias)\n", (unsigned long long)x[0],
+                (unsigned long long)src, (unsigned long long)size);
+            x[0] = R_OK;
+            break;
+        }
+        if (!plat_unalias(x[0], size)) {
+            x[0] = R_INVALID_ADDRESS;
+            break;
+        }
+        region_remove(x[0]);
+        x[0] = R_OK;
+        break;
+    }
     case 0x34: x[0] = svc_wait_for_address(x[0], (uint32_t)x[1], (int32_t)x[2], (int64_t)x[3]); break;
     case 0x35: x[0] = svc_signal_to_address(x[0], (uint32_t)x[1], (int32_t)x[2], (int32_t)x[3]); break;
     case 0x45: {  // CreateEvent -> w1 writable, w2 readable
@@ -1169,6 +1248,18 @@ void kernel_init(void) {
         region_add(m->base + m->text_off, m->ro_off - m->text_off, 3, 5);
         region_add(m->base + m->ro_off, m->data_off - m->ro_off, 3, 1);
         region_add(m->base + m->data_off, m->size - m->data_off, 4, 3);
+    }
+    // A code mod's rtld image (below the window: rt.h RTLD_BASE; its pages, as every module's here) and the RW aliases of
+    // every module (rtld.c: made at the boot's start, before a code mod's init). Both listed, so QueryMemory reports them.
+    uint64_t rb, rs, rto, rts, rro, rrs, rdo, rds;
+    if (loader_rtld_image(&rb, &rs, &rto, &rts, &rro, &rrs, &rdo, &rds)) {
+        region_add(rb + rto, rro - rto, 3, 5);
+        region_add(rb + rro, rdo - rro, 3, 1);
+        region_add(rb + rdo, rs - rdo, 4, 3);
+    }
+    for (int i = 0, n = rtld_alias_count(); i < n; i++) {
+        uint64_t addr, size, src;
+        if (rtld_alias_at(i, &addr, &size, &src)) region_insert(addr, size, 7, 3, false);  // (MemoryState_Alias)
     }
     static bool dumper;
     if (!dumper && getenv("ODYSSEY_THREAD_DUMP")) {
