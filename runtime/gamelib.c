@@ -215,16 +215,6 @@ static bool lib_file_ok(const char *path) {
     return ok;
 }
 
-// A code mod's library's file name: odyssey_game-<8 hex digits><the ext GAMELIB_NAME has> (codemod.h codemod_lib_name)
-static bool modded_lib_name(const char *entry) {
-    const char *dot = strrchr(GAMELIB_NAME, '.');
-    size_t n = strlen("odyssey_game-");
-    if (!dot) return false;
-    for (size_t i = 0; i < 8; i++)
-        if (!isxdigit((unsigned char)entry[n + i])) return false;
-    return !strncmp(entry, "odyssey_game-", n) && !strcmp(entry + n + 8, dot);
-}
-
 bool gamelib_present(const char *game_dir) {
     if (g_tables) return true;
     char c[3][1100];
@@ -232,27 +222,10 @@ bool gamelib_present(const char *game_dir) {
     int n = modded ? modded_candidates(game_dir, c, NULL) : candidates(game_dir, c);
     for (int i = 0; i < n; i++)
         if (exists(c[i]) && (modded ? id_mod_matches(c[i]) : id_matches(c[i])) && lib_file_ok(c[i])) return true;
-    // Without a code mod, a code mod's library (next to the vanilla place) is still a library this build has - this
-    // build's code with the mod's: the setup finds it there instead of building the vanilla one again.
-    if (modded) return false;
-    char v[3][1100];
-    int nv = candidates(game_dir, v);
-    for (int i = 0; i < nv; i++) {
-        char dir[1100];
-        beside(dir, sizeof dir, v[i], "");
-        DIR *d = opendir(dir[0] ? dir : ".");
-        if (!d) continue;
-        struct dirent *e;
-        bool found = false;
-        while (!found && (e = readdir(d))) {
-            if (!modded_lib_name(e->d_name)) continue;
-            char at[1300];
-            snprintf(at, sizeof at, "%s%c%s", dir[0] ? dir : ".", dir[0] ? '/' : ' ', e->d_name);
-            found = exists(at) && id_mod_matches(at) && lib_file_ok(at);
-        }
-        closedir(d);
-        if (found) return true;
-    }
+    // (Without a code mod, only the vanilla library counts: it is the one gamelib_load loads then. A code mod's
+    // library counted here too before 1.2.2, so a vanilla library out of date - an IPS / pchtxt code mod switched on
+    // or off, code_patches.h - looked built, the setup didn't run, and the start stopped at "hasn't been built".
+    // A code mod's build always makes the vanilla library as well, so a library this build has is still found.)
     return false;
 }
 
