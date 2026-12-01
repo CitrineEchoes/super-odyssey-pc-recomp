@@ -265,6 +265,8 @@ endif
 # under Wine (WINE=... for Proton-GE's, WIN_PREFIX=<a throwaway prefix>).
 #   1. tests/win_fs_test.c  fsp-srv: a file / folder opened through it can be deleted once the guest closes it, and
 #                           after a reboot (tests/fs_hostfs_test.c's Windows counterpart)
+#   2. tests/win_wine_test.c  Wine detection is off on real Windows (runtime/gamebuild.c's zig_clang); under Wine the
+#                             check is skipped, with a note
 WINE       ?= wine
 WIN_PREFIX ?= $(CURDIR)/build/wineprefix
 ifeq ($(PLATFORM),windows)
@@ -287,15 +289,21 @@ $(WIN_FS_TEST): tests/win_fs_test.c runtime/services/fs.c runtime/ipc.c runtime/
 	$(WIN_CC) -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Wno-format -Iruntime -Iruntime/nvn \
 		-o $@ tests/win_fs_test.c runtime/services/fs.c runtime/ipc.c $(WIN_TEST_LIBS)
 
+WIN_WINE_TEST := $(B)/win_wine_test.exe
+$(WIN_WINE_TEST): tests/win_wine_test.c
+	@mkdir -p $(dir $@)
+	$(WIN_CC) -O2 -g -Wall -o $@ tests/win_wine_test.c
+
 ifeq ($(PLATFORM),macos)
 .PHONY: test-win-native
 test-win-native:
 	@echo "test-win-native: a Windows host, or a Linux host with clang's MinGW target and Wine"; exit 2
 else
 .PHONY: test-win-native
-test-win-native: $(WIN_FS_TEST)
+test-win-native: $(WIN_FS_TEST) $(WIN_WINE_TEST)
 	@mkdir -p "$(WIN_PREFIX)"  # (Wine refuses a prefix folder that isn't there; it fills it on the first run)
 	$(WIN_TEST_RUN) $(WIN_FS_TEST)
+	$(WIN_TEST_RUN) $(WIN_WINE_TEST)
 endif
 
 $(B)/rt/platform/windows_rc.o: runtime/platform/windows.rc runtime/platform/app.manifest docs/icon/icon.ico
