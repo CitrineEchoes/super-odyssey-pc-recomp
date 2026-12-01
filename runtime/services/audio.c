@@ -92,7 +92,8 @@ typedef struct {
     FILE *wav;
     uint32_t wav_bytes;
     pthread_t thread;
-    volatile bool quit;  // reboot (audio_reset)
+    volatile bool quit;  // reboot (audio_stop_threads)
+    bool joined;         // (its thread was quit and joined: audio_stop_threads, then audio_reset frees)
     // The game's updates answered (RequestUpdate) and the frames it was signalled for (renderer_tick): the renderer
     // gives the game's audio thread its turn between two frames, as the DSP's fixed cadence does on the console
     _Atomic uint64_t updates;
@@ -1470,7 +1471,8 @@ typedef struct AudioOut {
     uint64_t played;
     pthread_mutex_t lock;
     pthread_t thread;
-    volatile bool quit;  // reboot (audio_reset)
+    volatile bool quit;  // reboot (audio_stop_threads)
+    bool joined;         // (its thread was quit and joined: audio_stop_threads, then audio_reset frees)
 } AudioOut;
 
 // Every renderer / audio out of this boot: a reboot stops their threads (they read guest memory and signal this
@@ -1487,9 +1489,38 @@ static void audio_track(Renderer *r, AudioOut *a) {
     pthread_mutex_unlock(&g_track_lock);
 }
 
-static void audout_free(AudioOut *a) {
+// Quit and join one thread once (audio_stop_threads, audio_reset, audout_close). The mixer and audout threads check
+// quit at least once a millisecond and between mixing blocks: a join never waits out a long sleep.
+static void renderer_stop(Renderer *r) {
+    r->quit = true;
+    if (!r->joined) { pthread_join(r->thread, NULL); r->joined = true; }
+}
+static void audout_stop(AudioOut *a) {
     a->quit = true;
-    pthread_join(a->thread, NULL);
+    if (!a->joined) { pthread_join(a->thread, NULL); a->joined = true; }
+}
+
+// Reboot, before the renderer lets go of the guest heap (runtime/main.c teardown: backend_reset unmaps the placed heap
+// on Linux): the mixer reads the game's wave data and the audout thread its output buffers, both in guest memory. Stop
+// them first; audio_reset (an RT_ON_RESET hook, after backend_reset) then only frees them. Idempotent. A renderer / audio
+// out opened later on (none can after the guest threads stopped) is not touched here.
+void audio_stop_threads(void) {
+    Renderer *rens[8];
+    AudioOut *outs[8];
+    pthread_mutex_lock(&g_track_lock);
+    memcpy(rens, g_rens, sizeof rens);
+    memcpy(outs, g_outs, sizeof outs);
+    pthread_mutex_unlock(&g_track_lock);
+    int n = 0;
+    for (int i = 0; i < 8; i++) {
+        if (rens[i]) renderer_stop(rens[i]), n++;
+        if (outs[i]) audout_stop(outs[i]), n++;
+    }
+    if (n) LOG("[audio] reboot: %d threads stopped before the guest heap goes\n", n);
+}
+
+static void audout_free(AudioOut *a) {
+    audout_stop(a);
     if (a->stream) SDL_DestroyAudioStream(a->stream);
     if (a->wav) fclose(a->wav);
     free(a);
@@ -1514,8 +1545,7 @@ RT_ON_RESET(audio_reset) {
     for (int i = 0; i < 8; i++) {
         Renderer *r = g_rens[i];
         if (r) {
-            r->quit = true;
-            pthread_join(r->thread, NULL);
+            renderer_stop(r);  // (the reboot's quiesce already did: runtime/main.c)
             if (r->stream) SDL_DestroyAudioStream(r->stream);
             if (r->wav) { wav_header(r->wav, r->wav_bytes); fclose(r->wav); }
             for (uint32_t m = 0; m < r->nmix; m++) free(r->mix[m].buf);

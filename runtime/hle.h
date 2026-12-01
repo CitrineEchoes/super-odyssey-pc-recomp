@@ -29,6 +29,8 @@ typedef struct { const char *name; HostFn fn; } HleImplEntry;
 // the game: runtime/main.c), after every guest thread has stopped and before
 // guest memory is wiped: drop guest pointers, kernel handles and lazily-initialised state, so the next
 // boot starts as from a fresh process. (Settings, the window, the GPU device and ENV() lookups stay.)
+// The renderer has already let go of the game's heap by then (main.c quiesce_host_threads stops the host threads that
+// read it): a hook may drop a guest pointer, never read through one.
 typedef void (*ResetFn)(void);
 #ifdef __APPLE__
 #define RESET_SECTION "__DATA,__rt_reset"

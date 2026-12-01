@@ -64,9 +64,9 @@ __attribute__((constructor(101))) static void reserve_guest_space(void) {
 // ------------------------------------------------------------------ boot / in-place reboot
 // Restarting the game (menu) reboots it inside this process: the window, GPU device, settings and shader caches stay.
 // rt_request_reboot (menu, any thread) makes ui_run return on the main thread, which then: stops every guest thread
-// (kernel_stop_threads: each unwinds at its next svc / HLE call / wait), resets the renderer (textures, address-keyed
-// caches) and all per-boot host state (RT_ON_RESET hooks: services, HLE features, audio), empties the kernel, wipes
-// guest memory, and boots again.
+// (kernel_stop_threads: each unwinds at its next svc / HLE call / wait), stops the host threads that read guest memory
+// (quiesce_host_threads, below), resets the renderer (textures, address-keyed caches) and all per-boot host state
+// (RT_ON_RESET hooks: services, HLE features, audio), empties the kernel, wipes guest memory, and boots again.
 static _Atomic int g_reboot;
 void rt_request_reboot(int kind) {
     LOG("[reboot] requested\n");
@@ -101,6 +101,31 @@ void backend_reset(void);             // renderer: GPU idle, game textures and a
 void backend_guest_memory_reset(void);  // renderer: guest memory was replaced (re-wrap the heap)
 void backend_clear_window(void);      // a black frame while the game is down
 
+// Host threads that read guest memory, stopped before the renderer lets go of it (backend_reset: on Linux the Vulkan
+// backend unmaps the placed guest heap at HEAP_BASE, exec.c vk_exec_reset). Their RT_ON_RESET hooks run after
+// backend_reset, so they only free what is left there.
+void audio_stop_threads(void);        // services/audio.c: the mixer (reads ADSR/ADPCM wave data) and the audout thread
+void rq_drain(void);                  // nvn/rqueue.c: the queued lists, fences and presents (they read guest memory)
+#ifndef __APPLE__
+void interp_quiesce(void);            // nvn/vulkan/device.c: a frame's matching / replay, queued or running
+void vk_shader_jobs_quiesce(void);    // nvn/vulkan/exec.c: shader jobs (they read the shader code)
+#endif
+
+// Reboot, step 1.5: every host thread that may read the game's memory stops before the backend drops it. The audio
+// mixer did not, and read wave data in the unmapped heap during a restart (renderer_tick -> adpcm_next, signal 11).
+// Nothing hands them new work once the guest threads have stopped: what is queued is drained or dropped, and only a
+// job already running is waited out.
+static void quiesce_host_threads(void) {
+    uint64_t t0 = plat_now_ns();
+    audio_stop_threads();
+    rq_drain();
+#ifndef __APPLE__
+    interp_quiesce();          // (a frame the drained queue handed over: its replay reads guest buffers)
+    vk_shader_jobs_quiesce();  // (last: a replay's or a list's draws may still have queued a job)
+#endif
+    LOG("[reboot] host threads quiesced in %llums\n", (unsigned long long)((plat_now_ns() - t0) / 1000000));
+}
+
 static void reboot_idle(void) {  // (main thread, while guest threads stop) keep the window alive
     SDL_Event e;
     while (SDL_PollEvent(&e))
@@ -110,6 +135,7 @@ static void reboot_idle(void) {  // (main thread, while guest threads stop) keep
 static void teardown(void) {
     uint64_t t0 = plat_now_ns();
     kernel_stop_threads(reboot_idle);
+    quiesce_host_threads();
     backend_clear_window();
     backend_reset();
     const ResetFn *start = __start_resets, *stop = __stop_resets;
