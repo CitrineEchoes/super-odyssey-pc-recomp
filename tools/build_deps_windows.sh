@@ -24,7 +24,10 @@ fetch https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz \
 
 if [ ! -f "$P/lib/libavcodec.dll.a" ]; then
     unpack ffmpeg-9.0.2.tar.xz ffmpeg
-    (cd "$S/ffmpeg" && ./configure --prefix="$P" --cc=clang --cxx=clang++ --arch=x86_64 --target-os=mingw32 \
+    # --cc / --cxx take a command line (FFmpeg's configure runs $cc as words), so the driver mode is said here too:
+    # MSYS2's clang.exe can come up as clang++.exe - one hard-linked file - and clang then runs in C++ mode ("invalid
+    # argument '-std=c11' not allowed with 'C++'"). Same reason as the Makefile's CLANG.
+    (cd "$S/ffmpeg" && ./configure --prefix="$P" --cc='clang --driver-mode=gcc' --cxx='clang++ --driver-mode=g++' --arch=x86_64 --target-os=mingw32 \
         --enable-shared --disable-static \
         --disable-autodetect --disable-programs --disable-doc --disable-network --disable-avdevice --disable-avfilter \
         --disable-swresample --disable-everything \

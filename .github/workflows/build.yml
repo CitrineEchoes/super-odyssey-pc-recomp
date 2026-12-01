@@ -44,6 +44,16 @@ jobs:
             mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-vulkan-devel mingw-w64-ucrt-x86_64-vulkan-memory-allocator
             mingw-w64-ucrt-x86_64-shaderc mingw-w64-ucrt-x86_64-spirv-tools mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-curl
+      # MSYS2 UCRT64's clang.exe, clang++.exe, clang-cl.exe and clang-cpp.exe are one hard-linked file, and on Windows
+      # the name clang comes up as can be another link's: the driver takes its mode from that name (clang++'s C++), and
+      # a C build then stops at "error: invalid argument '-std=c11' not allowed with 'C++'" (run 46704930641). The
+      # Makefile's C compiler says its mode (--driver-mode=gcc); this compiles one C file with exactly that command, so a
+      # compiler line that loses the flag fails here in seconds, before anything else runs.
+      - name: C compiler comes up in C mode (make -s print-cc)
+        run: |
+          mkdir -p build
+          printf 'int main(void) { return 0; }\n' > build/cc-mode-probe.c
+          $(make -s print-cc) -std=c11 -c build/cc-mode-probe.c -o build/cc-mode-probe.o
       - name: Cache the LGPL FFmpeg build
         uses: actions/cache@v4
         with:

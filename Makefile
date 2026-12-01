@@ -32,8 +32,15 @@ B         ?= build
 MACOS_MIN ?=
 DEPS      ?=
 MINFLAG  := $(if $(MACOS_MIN),-mmacosx-version-min=$(MACOS_MIN))
-CC       := clang $(MINFLAG) $(CROSS)
-CXX      := clang++ $(MINFLAG) $(CROSS)
+# Windows (MSYS2 UCRT64): clang.exe, clang++.exe, clang-cl.exe and clang-cpp.exe in /ucrt64/bin are one hard-linked file,
+# and on Windows the name clang comes up as can be another link's: the driver takes its mode from that name (clang++'s
+# C++), and a C build then stops at "error: invalid argument '-std=c11' not allowed with 'C++'" (CI run 46704930641). Say
+# the mode instead; an explicit --driver-mode wins over the program name (clang's Driver::ParseDriverMode). Linux, macOS
+# and the Linux -> Windows cross build pass no flag: their command lines are the same as before.
+CLANG    := clang$(if $(filter windows,$(PLATFORM)), --driver-mode=gcc)
+CLANGXX  := clang++$(if $(filter windows,$(PLATFORM)), --driver-mode=g++)
+CC       := $(CLANG) $(MINFLAG) $(CROSS)
+CXX      := $(CLANGXX) $(MINFLAG) $(CROSS)
 IMGUI    := third_party/imgui
 GENFLAGS := -O1 -fno-strict-aliasing -Wno-return-type -Wno-unused-label -fvisibility=hidden -Iruntime
 
@@ -205,6 +212,11 @@ RTFLAGS  := -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Ir
 CXXFLAGS := -O2 -g -std=c++17 -I$(IMGUI) -I$(IMGUI)/backends -Iruntime -Iruntime/nvn $(DEPINC) $(PREFIX_MAP)
 
 all: $(EXE) $(if $(strip $(GEN_SRC)),$(GAMELIB))  # (strip: with no game code yet GEN_SRC is " ", which $(if) counts as set)
+
+# The C compiler's command line as the build runs it (the CI's guard: a Windows host's clang must come up in C mode -
+# see CLANG above; .github/workflows/build.yml compiles a C file with exactly this, before anything else is built)
+print-cc:
+	@echo $(CC)
 
 $(B)/obj/%.o: $(GEN)/%.c runtime/cpu.h
 	@mkdir -p $(dir $@)
@@ -590,7 +602,7 @@ $(CODEMOD_OS_TEST): tests/codemod_os_test.c runtime/rtld.c runtime/dispatch.c ru
 		runtime/loader_hostdata.c runtime/platform/$(PLATFORM).c runtime/kernel.c runtime/cpu.h runtime/kernel.h \
 		runtime/rt.h runtime/platform.h runtime/hle.h runtime/codemod.h runtime/gamelib.h tests/codemod_os_ro_proof.c
 	@mkdir -p $(dir $@)
-	clang --target=aarch64-none-elf -fsyntax-only -std=c11 tests/codemod_os_ro_proof.c
+	$(CLANG) --target=aarch64-none-elf -fsyntax-only -std=c11 tests/codemod_os_ro_proof.c
 	$(CC) -O2 -g -fno-strict-aliasing -fomit-frame-pointer -Wall -Wno-unused-function -Wno-format -DRTLD_TEST -Iruntime $(OSFLAGS) \
 		-o $@ tests/codemod_os_test.c tests/codemod_os_words.c runtime/rtld.c runtime/dispatch.c runtime/codemod_sites.c \
 		runtime/loader_hostdata.c runtime/platform/$(PLATFORM).c runtime/kernel.c -lpthread $(if $(filter linux,$(PLATFORM)),-lSDL3)
@@ -748,7 +760,7 @@ dist:
 	cd build/dist && /c/Windows/System32/tar.exe -a -cf "Super Odyssey PC Recomp-$(VERSION)-windows.zip" "Super Odyssey PC Recomp"
 	@echo "build/dist/Super Odyssey PC Recomp-$(VERSION)-windows.zip"
 
-.PHONY: all gen gen-codemod codemod codemod-libs gen-objs runtime-objs dlls configure-exe deps-windows gen-helper dist deps app dmg appimage
+.PHONY: all gen gen-codemod codemod codemod-libs gen-objs runtime-objs dlls configure-exe deps-windows gen-helper dist deps app dmg appimage print-cc
 
 build/test_shaders: tools/test_shaders.m runtime/nvn/maxwell/translate.c runtime/nvn/maxwell/shader.h
-	clang -O1 -fobjc-arc -framework Metal -framework Foundation -o $@ tools/test_shaders.m runtime/nvn/maxwell/translate.c
+	$(CLANG) -O1 -fobjc-arc -framework Metal -framework Foundation -o $@ tools/test_shaders.m runtime/nvn/maxwell/translate.c
