@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "rt.h"
+#include "code_patches.h"
 #include "romfs_read.h"
 #include "odyssey_v141.h"
 
@@ -26,7 +27,9 @@ enum { R_ABS64 = 257, R_GLOB_DAT = 1025, R_JUMP_SLOT = 1026, R_RELATIVE = 1027 }
 typedef struct { uint32_t name; uint8_t info, other; uint16_t shndx; uint64_t value, size; } Elf64Sym;
 typedef struct { uint64_t off, info; int64_t addend; } Elf64Rela;
 
-static size_t lz4_decompress(const uint8_t *src, size_t srclen, uint8_t *dst, size_t dstlen) {
+size_t rt_lz4_decompress(const uint8_t *src, size_t srclen, uint8_t *dst, size_t dstlen);  // (also code_patches.c)
+static size_t lz4_decompress(const uint8_t *src, size_t srclen, uint8_t *dst, size_t dstlen) { return rt_lz4_decompress(src, srclen, dst, dstlen); }
+size_t rt_lz4_decompress(const uint8_t *src, size_t srclen, uint8_t *dst, size_t dstlen) {
     const uint8_t *s = src, *se = src + srclen;
     uint8_t *d = dst, *de = dst + dstlen;
     while (s < se) {
@@ -312,6 +315,11 @@ void loader_load(const char *exefs) {
         FILE *f = fopen(path, "rb");
         if (f) fclose(f);
         else if (mods[i].optional) continue;
+        if (i == 0) {  // (main: with the switched-on code mods' patches - the game code was built from the same)
+            const char *p = code_patches_main(path);
+            if (!p) FATAL("a code mod's patched copy of main couldn't be made (see the [code mods] lines above)\n");
+            snprintf(path, sizeof path, "%s", p);
+        }
         Module *m = &g_modules[g_nmodules++];
         m->name = mods[i].name;
         load_nso(m, path, mods[i].base);

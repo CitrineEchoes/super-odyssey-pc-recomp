@@ -10,6 +10,7 @@
 
 #include "gamelib.h"
 #include "gamelib_cpu.h"
+#include "code_patches.h"
 #include "paths.h"
 #include "platform.h"
 #include "rt.h"
@@ -645,6 +646,11 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
             if (nso_build_id(nso, id)) hot_load(&g_hot[i], t.hot, MODULES[i].name, id);
             LOG("[gamebuild] %s (build %s): %s\n", MODULES[i].name, id[0] ? id : "?", g_hot[i].known
                 ? "files without a function that runs are compiled without optimization" : "every file optimized");
+        }
+        if (!strcmp(MODULES[i].name, "main")) {  // (with the switched-on code mods' patches: code_patches.h)
+            const char *p = code_patches_main(nso);
+            if (!p) { snprintf(why, why_size, "a code mod's patched copy of main couldn't be made"); ok = false; break; }
+            snprintf(nso, sizeof nso, "%s", p);
         }
         Gen *g = &gens[ngen++];
         memset(g, 0, sizeof *g);

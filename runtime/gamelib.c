@@ -11,6 +11,7 @@
 #include <dlfcn.h>
 #endif
 
+#include "code_patches.h"
 #include "paths.h"
 #include "rt.h"
 
@@ -69,7 +70,8 @@ const char *gamelib_id(void) {
     if (!id[0]) {
         static const char *const suffix[] = {"", "-avx", "-v2", "-x64"};
         int l = gamelib_cpu_level();
-        snprintf(id, sizeof id, "%s%s", GAMELIB_ID, l >= 0 && l < 4 ? suffix[l] : "");
+        // (+ the switched-on code mods' patches: code_patches.h - switching one on or off rebuilds the game code)
+        snprintf(id, sizeof id, "%s%s%s", GAMELIB_ID, l >= 0 && l < 4 ? suffix[l] : "", code_patches_id());
     }
     return id;
 }

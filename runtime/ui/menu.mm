@@ -39,6 +39,7 @@ extern "C" const char *nfp_figure_name(int i);
 extern "C" {
 #include "../hle.h"
 #include "../mods.h"
+#include "../code_patches.h"
 #include "../localization.h"
 #include "../version.h"  // (APP_VERSION beside the name)
 #include "../ptbr_install.h"
@@ -1946,9 +1947,10 @@ static void tab_audio(void) {
 static void tab_mods(float scale) {
     const char *how = "Put each mod in its own folder in here, with its romfs folder inside - as mods for the Switch "
                       "emulators come: mods/<Mod name>/romfs/...\n\nMods made for version 1.0.0 of the game work best. "
-                      "If two mods change the same file, the one higher in the list wins.\n\nCode mods (exefs: IPS / "
-                      "pchtxt patches, Super Mario Odyssey: Online) can't be used: the game code is recompiled from the "
-                      "original game on your PC.";
+                      "If two mods change the same file, the one higher in the list wins.\n\nCode mods: IPS and pchtxt "
+                      "patches in a mod's exefs folder work (mods/<Mod name>/exefs/...) - switching one on or off "
+                      "rebuilds the patched parts of the game code at the next start. Mods that add their own program to the game (exefs "
+                      "with subsdk files, e.g. Super Mario Odyssey: Online) can't be used.";
     opt_begin("##mods", scale);
     int n = mods_count();
     opt_section(mods_changed() ? "Mods - restart the game to apply" : "Mods");
@@ -1960,9 +1962,21 @@ static void tab_mods(float scale) {
         const ModInfo *m = mods_get(i);
         char d[1600];
         int k = snprintf(d, sizeof d, "mods/%s\n\n", m->id);
+        int pfiles = 0, pmine = 0, papplied = m->code ? code_patches_applied(m->id) : 0;
+        if (m->code) code_patches_count(m->id, &pfiles, &pmine);
+        bool usable = m->romfs || pfiles > 0;
         if (!m->romfs) {
-            snprintf(d + k, sizeof d - k, "A code mod: it changes the game code, which can't be used here - the game "
-                                          "code is recompiled from the original game on your PC.");
+            if (!pfiles)
+                k += snprintf(d + k, sizeof d - k, "A code mod that adds its own program to the game (no IPS or pchtxt "
+                                                   "patches): it can't be used here - the game code is recompiled from "
+                                                   "the original game on your PC.");
+            else {
+                k += snprintf(d + k, sizeof d - k, "A code mod: %d patch file%s", pfiles, pfiles == 1 ? "" : "s");
+                if (pmine >= 0) k += snprintf(d + k, sizeof d - k, ", %d for this version of the game", pmine);
+                k += snprintf(d + k, sizeof d - k, "%s.", m->on && papplied ? " - in use" : "");
+                snprintf(d + k, sizeof d - k, "\n\nSwitching it on or off rebuilds the patched parts of the game code at "
+                                              "the next start (usually under a minute).");
+            }
         } else {
             k += snprintf(d + k, sizeof d - k, "%d file%s", m->files, m->files == 1 ? "" : "s");
             if (m->applied)
@@ -1976,12 +1990,17 @@ static void tab_mods(float scale) {
             if (m->applied && m->skipped)
                 k += snprintf(d + k, sizeof d - k, " %d %s in %s the game doesn't have, left out.", m->skipped,
                               m->skipped == 1 ? "is" : "are", m->skipped == 1 ? "a folder" : "folders");
-            if (m->code) k += snprintf(d + k, sizeof d - k, " Its code patches (exefs) can't be used here.");
-            snprintf(d + k, sizeof d - k, "\n\nSwitching it on or off applies the next time the game starts.");
+            if (m->code && pfiles)
+                k += snprintf(d + k, sizeof d - k, " And %d code patch file%s%s%s.", pfiles, pfiles == 1 ? "" : "s",
+                              pmine >= 0 ? (pmine ? ", for this version of the game" : ", none for this version of the game") : "",
+                              m->on && papplied ? " - in use" : "");
+            else if (m->code) k += snprintf(d + k, sizeof d - k, " Its exefs folder has no IPS or pchtxt patches: not used.");
+            snprintf(d + k, sizeof d - k, "\n\nSwitching it on or off applies the next time the game starts%s.",
+                     m->code && pfiles ? " (its code patches: the patched parts of the game code are rebuilt, usually under a minute)" : "");
         }
-        bool on = m->romfs && m->on;
+        bool on = usable && m->on;
         ImGui::PushID(i);  // (two mods may have the same name)
-        if (!m->romfs) opt_disable_next();
+        if (!usable) opt_disable_next();
         if (opt_toggle(m->name, &on, true, d)) mods_set_on(i, on);
         ImGui::PopID();
     }

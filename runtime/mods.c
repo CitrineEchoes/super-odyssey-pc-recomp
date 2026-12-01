@@ -14,6 +14,7 @@
 #include "hle.h"
 #include "settings.h"
 #include "localization.h"
+#include "code_patches.h"
 
 #define MODS_DIR "mods"
 #define TITLE_ID "0100000000010000"  // Super Mario Odyssey: the console / emulator layouts name a folder after it
@@ -46,7 +47,7 @@ static void mod_name(const char *id, char *out, size_t cap) {
         int n = e ? (int)(e - p) : (int)strlen(p);
         char part[256];
         snprintf(part, sizeof part, "%.*s", n, p);
-        if (strcasecmp(part, "romfs") && strcasecmp(part, "exefs") && strcasecmp(part, "atmosphere") &&
+        if (strcasecmp(part, "romfs") && strcasecmp(part, "exefs") && strcasecmp(part, "exefs_patches") && strcasecmp(part, "atmosphere") &&
             strcasecmp(part, "contents") && !title_id(part)) {
             if (out[0]) strlcat(out, " / ", cap);
             strlcat(out, part, cap);
@@ -108,7 +109,7 @@ static void scan(const char *rel, int depth, ModInfo **v, int *n, int *cap) {
             ModInfo *m = add(v, n, cap, r2);
             m->romfs = true;
             m->files = count_files(h2, "", m);
-        } else if (!strcasecmp(e->d_name, "exefs")) {
+        } else if (!strcasecmp(e->d_name, "exefs") || !strcasecmp(e->d_name, "exefs_patches")) {  // (code_patches.c)
             if (count_files(h2, "", NULL)) add(v, n, cap, r2)->code = true;  // (merged into its romfs/ mod below)
         } else if (depth < 6) {
             scan(r2, depth + 1, v, n, cap);
@@ -151,9 +152,12 @@ static void scan_once(void) {
         }
         if (n > 1) qsort(v, n, sizeof *v, mod_cmp);
         g_mods = v, g_nmods = n;
-        for (int i = 0; i < n; i++)
-            LOG("[mods] %s (mods/%s): %s, %d files%s\n", v[i].name, v[i].id, v[i].on ? "on" : "off", v[i].files,
-                !v[i].romfs ? " - code patches only, can't be used" : v[i].code ? " (its code patches can't be used)" : "");
+        for (int i = 0; i < n; i++) {
+            int pf = 0, mine;
+            if (v[i].code) code_patches_count(v[i].id, &pf, &mine);
+            LOG("[mods] %s (mods/%s): %s, %d game files%s, %d patch files%s\n", v[i].name, v[i].id, v[i].on ? "on" : "off",
+                v[i].files, v[i].romfs ? "" : " (code only)", pf, v[i].code && !pf ? " (exefs without IPS / pchtxt: can't be used)" : "");
+        }
     }
     pthread_mutex_unlock(&g_lock);
 }
