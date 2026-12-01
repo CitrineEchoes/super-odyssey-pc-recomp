@@ -282,7 +282,18 @@ static void add_zig_clang_flags(Args *a, const Tools *t) {
 
 static void compiler(Args *a, const Tools *t) {
     add(a, t->cc);
-    if (t->zig) add(a, zig_clang(t) ? "clang" : "cc");
+    if (t->zig) {
+        add(a, zig_clang(t) ? "clang" : "cc");
+    }
+#ifdef _WIN32
+    else {
+        // The game code is C. MSYS2's clang.exe (ODYSSEY_CC, a source checkout) is one hard-linked file with clang++.exe
+        // and the like, and the name the driver reads there can be another link's: it would then run in C++ mode and
+        // refuse the C flags ("error: invalid argument '-std=c11' not allowed with 'C++'"). Say the mode, as the
+        // Makefile's CLANG does. zig is not affected: `zig cc` and `zig clang` take no --driver-mode.
+        add(a, "--driver-mode=gcc");
+    }
+#endif
     if (t->zig && ZIG_TARGET[0]) add(a, "-target"), add(a, ZIG_TARGET);
     if (t->zig && !ZIG_TARGET[0] && zig_clang(t)) add(a, "-target"), add(a, "x86_64-unknown-windows-gnu");
 }
