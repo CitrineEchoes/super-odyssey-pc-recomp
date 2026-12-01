@@ -426,7 +426,7 @@ void settings_load(void) {
         }
         else if (!strcmp(key, "deband")) g_settings.deband = atoi(val) != 0;
         else if (!strcmp(key, "motion_blur")) g_settings.motion_blur = atoi(val) != 0;
-        else if (!strcmp(key, "fov")) g_settings.fov = atoi(val) < 100 ? 100 : atoi(val) > 150 ? 150 : atoi(val);
+        else if (!strcmp(key, "fov")) g_settings.fov = atoi(val) < 70 ? 70 : atoi(val) > 150 ? 150 : atoi(val);
         else if (!strcmp(key, "shadow_soft")) g_settings.shadow_soft = atoi(val) != 0;
         else if (!strcmp(key, "shadow_distance")) g_settings.shadow_distance = atoi(val) < 0 ? 0 : atoi(val) > 2 ? 2 : atoi(val);
         else if (!strcmp(key, "snapshot_full_rate")) g_settings.snapshot_full_rate = atoi(val) != 0;

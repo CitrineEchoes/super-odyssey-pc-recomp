@@ -1272,8 +1272,8 @@ static void tab_display(void) {
                    "height, a little cut off at the left and right. Full width: everything the 16:9 view shows, and more "
                    "above and below.");
     }
-    opt_int_slider("Field of view", &g_settings.fov, 100, 150, 5, 100, "%d%%",
-                   "How much of the world the camera shows. 100%: as on the Switch. Higher: a wider view (the camera "
+    opt_int_slider("Field of view", &g_settings.fov, 70, 150, 5, 100, "%d%%",
+                   "How much of the world the camera shows. 100%: as on the Switch. Lower: Mario bigger on a small screen (a phone, #218). Higher: a wider view (the camera "
                    "itself stays where it is), which can help on large or ultrawide screens and with motion sickness. "
                    "Every camera - play, cutscenes, Snapshot Mode. Changes at once.");
     {

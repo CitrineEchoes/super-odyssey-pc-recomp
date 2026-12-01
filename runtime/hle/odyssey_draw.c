@@ -64,7 +64,7 @@ void odyssey_shadow_far(Cpu *c) {
     memcpy(&c->v[3], &v[3], 4);  // (s3: an argument; its upper lanes aren't read)
 }
 
-// Field of view (Display: "Field of view", 100-150%): al::CameraPoseUpdater::update, the scene projection's vertical
+// Field of view (Display: "Field of view", 70-150%): al::CameraPoseUpdater::update, the scene projection's vertical
 // field of view in radians (tools/odyssey_patches.py FOV_SITES), widened in tan space - the picture's height at a
 // given distance times the setting, as a wider lens. Every camera; read each frame. ODYSSEY_FOV=<percent> for tests.
 #include <math.h>
