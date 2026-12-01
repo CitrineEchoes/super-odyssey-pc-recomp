@@ -49,5 +49,8 @@ them; the mod's own log comes from `tools/smoo/modlog.py`). Dev switches: `ODYSS
 
 Tested: Linux (Radeon RX 9070 XT, RADV) and Windows under Proton-GE: two clients on a local server and on smoo.it,
 Windows + Linux together, checkpoints and regional coins, kingdom changes, Restart game, a server going away and coming
-back. The Windows-specific runtime parts also run natively on Windows in CI (`make test-win-native`). Not yet: a
-Windows PC's own play-test, a Steam Deck, playing with Switch or emulator players.
+back. Clients with different display settings play together: 120 FPS + 21:9 + 2x resolution against 60 FPS + 16:9 +
+handheld + 50% (and swapped), 4:3 - sync, name tags on the right Mario, the mod's menus, and the other player's Mario
+moving smoothly at 60 and 120 FPS (the in-between draws included). The Windows-specific runtime parts also run natively
+on Windows in CI (`make test-win-native`). Not yet: a Windows PC's own play-test, frame generation (Windows only; it
+can't be judged under Proton), a Steam Deck, playing with Switch or emulator players.
