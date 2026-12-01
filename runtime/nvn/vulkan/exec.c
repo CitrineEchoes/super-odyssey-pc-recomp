@@ -5571,7 +5571,33 @@ static void *pm_worker(void *arg) {
 }
 
 // The game's RomFS contains NintendoWare BNSH and agl BAHS programs, some inside Yaz0/SARC containers.
-typedef struct { const uint8_t *code; uint32_t size; } PcStage;
+typedef struct { const uint8_t *code; uint32_t size, smem; } PcStage;  // (smem: a compute shader's shared memory, bytes)
+
+// A compute shader's shared memory at its own size. The translator declares the most a Maxwell kernel gets (48 KB,
+// maxwell/translate.c SMEM_WORDS) - over the 32 KB of AMD and Adreno GPUs (a validation layer error at every start).
+// The size the shader asks for is in its control section (@0x754, bytes: 384 to 2312 in the game's three that use
+// shared memory, 0 in the rest). Fitted here, in the translated text (both numbers the same width), not in the
+// translator: a translator change re-prepares every player's shaders. A power of two, for the translator's index
+// masks; with no size known, 48 KB as before, or the GPU's most when that is less. ODYSSEY_SMEM_FIT=0: 48 KB always.
+static void compute_smem_fit(char *glsl, uint32_t bytes) {
+    static const char decl[] = "shared uint smem[12288];";
+    char *d = glsl ? strstr(glsl, decl) : NULL;
+    if (!d) return;
+    static int on = -1;
+    if (on < 0) on = !getenv("ODYSSEY_SMEM_FIT") || atoi(getenv("ODYSSEY_SMEM_FIT")) != 0;
+    uint32_t most = g_vk.props.limits.maxComputeSharedMemorySize / 4, words = 1;
+    if (!most) most = 12288;  // (no device yet: its limit unknown)
+    uint32_t need = bytes && bytes <= 12288 * 4 ? (bytes + 3) / 4 : 12288;
+    if (getenv("ODYSSEY_LOG_COMPUTE")) LOG("[compute] shared memory: %u bytes asked, GPU most %u words%s\n", bytes, most, on ? "" : " (off)");
+    if (!on || (need == 12288 && most >= 12288)) return;
+    while (words < need) words <<= 1;
+    while (words > 1 && words > most) words >>= 1;
+    char num[8];
+    snprintf(num, sizeof num, "%5u", words);
+    memcpy(d + 17, num, 5);  // (the 5 digits of 12288)
+    snprintf(num, sizeof num, "%5u", words - 1);
+    for (char *m = glsl; (m = strstr(m, "& 12287u")) != NULL; m += 8) memcpy(m + 2, num, 5);  // (smem index masks)
+}
 typedef struct { PcStage stages[2]; uint32_t local[3]; bool known; uint16_t file; } PcProg;  // (known: compiled for the GPU, pc_add; file: pc_files)
 static const char *pc_files[4096];  // (the game's files the programs came from: ODYSSEY_PREP_LIST_VARIANTS logs them)
 static int pc_nfiles;
@@ -5830,7 +5856,7 @@ static bool pc_add(PcStage first, PcStage second, const uint32_t local[3]) {
     memcpy(code, first.code, first.size);
     if (second.size) memcpy(code + first.size, second.code, second.size);
     PcProg *prog = &pc_progs[pc_n++];
-    *prog = (PcProg){.stages = {{code, first.size}, {code + first.size, second.size}}, .file = (uint16_t)(pc_nfiles ? pc_nfiles - 1 : 0)};
+    *prog = (PcProg){.stages = {{code, first.size, first.smem}, {code + first.size, second.size, 0}}, .file = (uint16_t)(pc_nfiles ? pc_nfiles - 1 : 0)};
     if (pc_all < 0) pc_all = getenv("ODYSSEY_PRECOMPILE_ALL") && atoi(getenv("ODYSSEY_PRECOMPILE_ALL"));
     if (local || pc_all || pc_file_all) prog->known = true;
     else {  // (hashed as a draw hashes it: prog_code_hash, the first 2 KB of each stage up to its constants)
@@ -5848,7 +5874,7 @@ static bool pc_add(PcStage first, PcStage second, const uint32_t local[3]) {
 static bool pc_read_stage(const uint8_t *code, uint32_t size, const uint8_t *ctl, uint32_t ctlsz,
                           uint32_t stage, PcStage *out, uint32_t local[3]) {
     if (ctlsz < 0x704 || size < 0x80 || pc_le32(ctl) != 0x98761234) return false;
-    uint32_t end = pc_le32(ctl + 0x700);
+    uint32_t end = pc_le32(ctl + 0x700), smem = 0;
     if (!end || end > size) end = size;
     if (stage == 3) {
         if (ctlsz < 0x754 || pc_le32(code) == 0x12345678) return false;
@@ -5861,10 +5887,11 @@ static bool pc_read_stage(const uint8_t *code, uint32_t size, const uint8_t *ctl
             code += 0x100;
             end -= 0x100;
         }
+        smem = ctlsz >= 0x758 ? pc_le32(ctl + 0x754) : 0;
     } else if (end < 0x50 || pc_le32(code) != 0x12345678 ||
                ((pc_le32(code + 0x30) >> 10) & 15) != (stage == 0 ? 1 : 5)) return false;
     if (end < 8) return false;
-    *out = (PcStage){code, end};
+    *out = (PcStage){code, end, smem};
     return true;
 }
 
@@ -6034,6 +6061,7 @@ static void *pc_worker(void *arg) {
         if (pp->local[0]) {
             ShaderKey key = {.glsl = 1, .split_compute_x = compute_split_x(pp->local)};
             ShaderInfo *cs = maxwell_translate(stages[0].code, stages[0].size, STAGE_COMPUTE, &key);
+            if (cs) compute_smem_fit(cs->msl, stages[0].smem);
             if (cs && cs->msl) {
                 size_t size;
                 uint32_t *spv = vk_glsl_to_spirv(cs->msl, STAGE_COMPUTE, "cs", &size);
@@ -8052,6 +8080,15 @@ static void gwin_decide(uint64_t want) {
     vmaGetHeapBudgets(g_vk.vma, bud);
     uint64_t budget = eb ? strtoull(eb, NULL, 10) << 20 : bud[heap].budget;
     gwin_state = e ? atoi(e) != 0 : g_settings.low_gpu_memory;  // (opt-in: the menu's Low GPU memory mode)
+    // A GPU whose buffers can't be that big (maxBufferSize: 2 GB on AMD, under the ~3.2 GB heap; the validation layer's
+    // error) gets the windows too: one buffer over that limit is outside the rules, whatever the driver did with it
+    VkPhysicalDeviceVulkan13Properties p13 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES};
+    VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &p13};
+    vkGetPhysicalDeviceProperties2(g_vk.phys, &p2);
+    bool too_big = p13.maxBufferSize && want > p13.maxBufferSize;
+    if (!e && too_big) gwin_state = 1;
+    if (too_big) LOG("[vk] the guest heap (%llu MB) is over this GPU's largest buffer (%llu MB)%s\n", (unsigned long long)(want >> 20),
+                     (unsigned long long)(p13.maxBufferSize >> 20), e ? "" : ": imported in windows");
     gwin_cap = budget / 8;
     if (gwin_cap < (256ull << 20)) gwin_cap = 256ull << 20;
     if (gwin_cap > (1024ull << 20)) gwin_cap = 1024ull << 20;
@@ -9088,6 +9125,7 @@ static CsProg *compute_program(NvnProgram *np) {
     cp->split_x = compute_split_x(cp->local);
     if (cp->split_x) cp->local[0] /= 3;
     ShaderKey k = {.glsl = 1, .split_compute_x = cp->split_x};
+    uint32_t smem = ss->control ? *(const uint32_t *)(ss->control + 0x754) : 0;  // (its shared memory: compute_smem_fit)
     // A saved translation (tcache) whose pipeline was prepared at start: no translation on this thread at its first
     // dispatch (~1-5 ms each, as a stage appears)
     uint64_t cmax = ss->const_offset ? ss->const_offset : 0x10000, tkey = 0;
@@ -9096,6 +9134,7 @@ static CsProg *compute_program(NvnProgram *np) {
         uint64_t extra[6] = {n, cp->local[0], cp->local[1], cp->local[2], HEAP_BASE, HEAP_MAX};
         tkey = hash_words(hash_words(maxwell_translator_stamp() ^ 0xC0C0, &k, sizeof k), extra, sizeof extra);
         tkey = hash_words(tkey, (const void *)(uintptr_t)ss->code_addr, n) | 1;
+        if (smem) tkey = hash_words(tkey, &smem, sizeof smem) | 1;  // (saved before the size was fitted: not reused)
         static __thread TransEntry got;
         const TransEntry *e = tcache_get(tkey, &got) ? &got : NULL;
         if (e) {
@@ -9120,6 +9159,7 @@ static CsProg *compute_program(NvnProgram *np) {
     pthread_mutex_lock(&translate_lock);
     cp->si = maxwell_translate((const uint8_t *)(uintptr_t)ss->code_addr, cmax, STAGE_COMPUTE, &k);
     pthread_mutex_unlock(&translate_lock);
+    compute_smem_fit(cp->si->msl, smem);
     if (tkey && cp->si->msl) tcache_put_compute(tkey, cp->si, vk_spirv_source_key(cp->si->msl, STAGE_COMPUTE));
     cp->p.vi = cp->si;
     if (getenv("ODYSSEY_LOG_COMPUTE") && ss->control) {  // (control words around the work group size @0x748)
