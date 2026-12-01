@@ -1739,6 +1739,7 @@ typedef struct {
 } IJob;
 static IJob ijobs[2];
 static int nijobs, replay_pending;  // (ij_mx) handed-over frames whose replay hasn't run: the game's next lists wait
+static int interp_pending;  // (ij_mx) handed-over frames not processed yet, replays included: a reboot waits for these
 static pthread_mutex_t ij_mx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t ij_cv = PTHREAD_COND_INITIALIZER, ij_done_cv = PTHREAD_COND_INITIALIZER;
 static _Atomic uint64_t g_interp_waited_ns;  // (stats) the game's waits for a replay
@@ -1845,26 +1846,42 @@ static void *interp_thread(void *arg) {
                 atomic_exchange(&g_interp_waited_ns, 0) / 1e6 / (double)njobs, (unsigned long long)nskipped);
             last_log = now, njobs = 0, done_sum = 0, nskipped = 0;
         }
+        // (a reboot waits for this one: runtime/main.c's quiesce)
+        pthread_mutex_lock(&ij_mx);
+        interp_pending--;
+        pthread_cond_broadcast(&ij_done_cv);
+        pthread_mutex_unlock(&ij_mx);
     }
     return NULL;
 }
 // (game thread) a closed frame to the interpolation thread; false: its queue is full (the frame is the caller's to drop)
 static bool interp_hand_over(const IJob *job) {
-    static bool started;
+    static int started;  // 1: the thread runs; -1: it couldn't be made (no frame is handed over then)
     if (!started) {
-        started = true;
         pthread_t th;
-        if (pthread_create(&th, NULL, interp_thread, NULL) == 0) pthread_detach(th);
+        started = pthread_create(&th, NULL, interp_thread, NULL) == 0 ? (pthread_detach(th), 1) : -1;
+        if (started < 0) LOG("[interp] no interpolation thread; in-betweens off\n");
     }
+    if (started < 0) return false;
     pthread_mutex_lock(&ij_mx);
     bool ok = nijobs < 2;
     if (ok) {
         ijobs[nijobs++] = *job;
+        interp_pending++;
         if (job->game) __atomic_store_n(&replay_pending, replay_pending + 1, __ATOMIC_RELEASE);
         pthread_cond_signal(&ij_cv);
     }
     pthread_mutex_unlock(&ij_mx);
     return ok;
+}
+
+// Reboot (runtime/main.c's quiesce, before the renderer drops the guest heap): the interpolation thread reads the
+// game's buffers while it matches a frame and replays it. No frame is handed over once the guest threads are stopped
+// and the render queue is drained, so waiting for the ones queued and running is enough.
+void interp_quiesce(void) {
+    pthread_mutex_lock(&ij_mx);
+    while (interp_pending > 0) pthread_cond_wait(&ij_done_cv, &ij_mx);
+    pthread_mutex_unlock(&ij_mx);
 }
 
 // The game's frame: what is shown and how, decided once - when the game hands it over complete (backend_frame_done,
@@ -2976,7 +2993,10 @@ void backend_reset(void) {
     vk_exec_reset();
     g_last_presented = NULL;
 }
-void backend_guest_memory_reset(void) {}  // (exec.c re-imports the heap on first use)
+void backend_guest_memory_reset(void) {  // (exec.c re-imports the heap on first use)
+    extern void vk_shader_jobs_resume(void);
+    vk_shader_jobs_resume();  // (the reboot's quiesce dropped them; the new boot's may read the new game's code)
+}
 void backend_clear_window(void) {
     static const float black[4] = {0, 0, 0, 1};
     if (g_vk.dev && vk_frame_begin(black)) vk_frame_end(NULL);

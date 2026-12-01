@@ -1763,6 +1763,11 @@ static Job *jobq_pop(JobQ *q) {
 // The game's shader jobs queued or running (builds and translations): the start-up warm-up's background part waits
 // while there are any (exec.c warm_worker)
 static _Atomic int g_shader_jobs;
+// A reboot (runtime/main.c's quiesce) must not have one read the game's shader code once the renderer drops the guest
+// heap: g_shader_gone makes the translator and the workers drop what is queued (the reboot forgets every program),
+// g_shader_running counts the ones taken before it, which the quiesce waits for.
+static _Atomic bool g_shader_gone;
+static _Atomic int g_shader_running;
 static bool sync_shaders(void);
 static void *worker(void *a) {
     (void)a;
@@ -1776,11 +1781,25 @@ static void *worker(void *a) {
             if (jobs_low_running < jobs_low_max && (j = jobq_pop(&jobs_q[1]))) { low = true; jobs_low_running++; break; }
             pthread_cond_wait(&jobs_cond, &jobs_lock);
         }
+        bool drop = atomic_load(&g_shader_gone);  // (a reboot: the game's code is about to go)
+        if (!drop) atomic_fetch_add(&g_shader_running, 1);
         pthread_mutex_unlock(&jobs_lock);
+        if (drop) {
+            free(j);
+            atomic_fetch_sub(&g_shader_jobs, 1);
+            if (low) {
+                pthread_mutex_lock(&jobs_lock);
+                jobs_low_running--;
+                pthread_cond_signal(&jobs_cond);
+                pthread_mutex_unlock(&jobs_lock);
+            }
+            continue;
+        }
         bool lowered = low && !sync_shaders();  // (see the translator)
         if (lowered) SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
         j->fn(j->arg);
         free(j);
+        atomic_fetch_sub(&g_shader_running, 1);
         atomic_fetch_sub(&g_shader_jobs, 1);
         if (lowered) SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
         if (low) {
@@ -1906,7 +1925,14 @@ static void *translator(void *a) {
         bool low = false;
         while (!(j = jobq_pop(&tjobs_q[0])) && !(low = (j = jobq_pop(&tjobs_q[1])) != NULL))
             pthread_cond_wait(&tjobs_cond, &tjobs_lock);
+        bool drop = atomic_load(&g_shader_gone);  // (a reboot: the game's code is about to go)
+        if (!drop) atomic_fetch_add(&g_shader_running, 1);
         pthread_mutex_unlock(&tjobs_lock);
+        if (drop) {
+            free(j);
+            atomic_fetch_sub(&g_shader_jobs, 1);
+            continue;
+        }
         // Programs set up ahead translate at low priority, as the workers build them (a Steam Deck's 4 cores: two
         // translators at normal priority for minutes after a stage load, every program it set up, took the game
         // thread from 24 to 38 ms a frame). Urgent ones - a draw waits - stay at normal priority.
@@ -1916,6 +1942,7 @@ static void *translator(void *a) {
         if (lowered) SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
         j->fn(j->arg);
         free(j);
+        atomic_fetch_sub(&g_shader_running, 1);
         atomic_fetch_sub(&g_shader_jobs, 1);
         if (lowered) SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
     }
@@ -1978,6 +2005,38 @@ static void run_job(void (*fn)(void *), void *arg) {
     if (sync_shaders()) { fn(arg); return; }
     queue_job(fn, arg, 0);
 }
+
+// Reboot (runtime/main.c's quiesce, before the renderer drops the guest heap): a shader job reads the game's shader
+// code straight from guest memory - the translation, the census' and a variant's code hashes, a library made when its
+// SPIR-V isn't in the cache - and a stage sets hundreds up ahead of their first draw. So the queue is dropped rather
+// than run out (vk_exec_reset forgets every program anyway), and only the jobs already running - at most one per
+// thread, each short - are waited for. Nothing queues more once the render queue is drained and no replay is running.
+static int jobq_drop(JobQ *q) {  // (the queue's lock held) how many were dropped
+    int n = 0;
+    for (Job *j; (j = jobq_pop(q)) != NULL; n++) free(j);
+    return n;
+}
+static void jobs_drop_queued(void) {
+    pthread_mutex_lock(&tjobs_lock);
+    atomic_fetch_sub(&g_shader_jobs, jobq_drop(&tjobs_q[0]) + jobq_drop(&tjobs_q[1]));
+    pthread_mutex_unlock(&tjobs_lock);
+    pthread_mutex_lock(&jobs_lock);
+    atomic_fetch_sub(&g_shader_jobs, jobq_drop(&jobs_q[0]) + jobq_drop(&jobs_q[1]));
+    pthread_mutex_unlock(&jobs_lock);
+}
+void vk_shader_jobs_quiesce(void) {
+    atomic_store(&g_shader_gone, true);
+    for (;;) {
+        // (a job a worker has taken off the queue is counted as running before it can read anything: the locks order
+        // the drop against the pop, so the count covers every job that was in flight)
+        jobs_drop_queued();
+        if (atomic_load(&g_shader_running) > 0) { SDL_DelayNS(200000); continue; }
+        jobs_drop_queued();  // (a job that finished after the drop above may have queued its next step)
+        if (atomic_load(&g_shader_running) == 0) return;
+    }
+}
+// The next boot's jobs may run again (runtime/nvn/vulkan/device.c backend_guest_memory_reset: guest memory is back).
+void vk_shader_jobs_resume(void) { atomic_store(&g_shader_gone, false); }
 
 // ================================================================== state
 typedef struct {

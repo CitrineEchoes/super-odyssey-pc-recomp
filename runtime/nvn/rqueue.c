@@ -338,7 +338,8 @@ void rq_drain(void) {
     rq_wait(t);
 }
 
-// (a reboot: what the old game queued runs out before it goes)
+// (a reboot: what the old game queued runs out before it goes; runtime/main.c drains it before backend_reset drops the
+// guest heap, so this is the safety net)
 RT_ON_RESET(rq_reset) { rq_drain(); }
 
 void rq_present_throttle(void) {

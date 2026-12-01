@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include "gamelib.h"
 #include "gamelib_cpu.h"
@@ -196,10 +199,86 @@ bool gamebuild_available(void) {
 #define ZIG_TARGET ""
 #endif
 
+// Wine (Proton) and the release's zig: `zig clang` instead of `zig cc`. zig's cache locks the manifest file of every
+// compile with NtLockFile(..., &status, ...), and Wine's NtLockFile answers STATUS_NOT_IMPLEMENTED for an IO status
+// block (a key or an APC too), so every `zig cc` fails with "checking cache failed: manifest_create Unexpected" (Wine 11;
+// zig 0.16.0 and 0.17.1 as well) and the game code couldn't be built at all. `zig clang`, the plain clang driver, has
+// no zig cache; under Wine the game code is compiled with it and the flags `zig cc` gives that clang for the target
+// spelled out (add_zig_clang_flags, add_cflags). Real Windows keeps `zig cc`. ODYSSEY_ZIG_CLANG=1 / 0 (tests): as if
+// under Wine / not.
+static bool zig_clang(const Tools *t) {
+#ifdef _WIN32
+    if (!t->zig) return false;
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("ODYSSEY_ZIG_CLANG");
+        if (e && *e) {
+            on = *e != '0';
+        } else {
+            HMODULE nt = GetModuleHandleW(L"ntdll.dll");  // (Wine's ntdll exports wine_get_version; Windows' doesn't)
+            on = nt && GetProcAddress(nt, "wine_get_version") != NULL;
+        }
+    }
+    return on;
+#else
+    (void)t;
+    return false;
+#endif
+}
+
+#ifdef _WIN32
+// -march=<cpu> (what zig cc's -mcpu=<cpu> is turned into by add_cflags) as clang needs it. clang knows the names
+// (x86-64-v3, x86-64-v2, sandybridge, x86-64). Its model of the x86-64-v3 alias differs from zig's x86_64_v3 in the
+// tuning - "generic" plus one feature zig's model has - and with these the object is zig cc's, byte for byte (checked
+// against zig 0.17.0 on generated files, a cold one, a 28,000-line one with the -mllvm flags and gamelib_entry.c). The
+// CPUs gamelib_cpu_march sends older machines (sandybridge, x86-64-v2) are clang's own models already: the name alone
+// gives zig's object. x86-64, the baseline (no SSE4.2: a PC that can't run the game), keeps clang's tuning - the same
+// instructions as zig's, scheduled a little differently.
+static void add_clang_cpu(Args *a, const char *march) {
+    char f[160];
+    snprintf(f, sizeof f, "-march=%s", march);
+    add(a, f);
+    if (!strcmp(march, "x86-64-v3")) {
+        add(a, "-mtune=generic");
+        add(a, "-Xclang"), add(a, "-target-feature"), add(a, "-Xclang"), add(a, "+fast-variable-perlane-shuffle");
+    }
+}
+
+// zig cc's own flags for x86_64-windows-gnu, which `zig clang` doesn't add: zig 0.17.0's cc1 command for the target
+// (`zig cc -target x86_64-windows-gnu -### -c x.c` prints it; -v shows the same). The headers next to zig.exe (its lib/,
+// what tools/zig_slim.sh ships) instead of the machine's, the MinGW defines, no frame-pointer omission, and zig cc's
+// "release" mode (its -O1 in GAMELIB_CFLAGS: clang -O2 with NDEBUG and both vectorizers - the -O itself is add_cflags').
+static void add_zig_clang_flags(Args *a, const Tools *t) {
+    char lib[1100], p[1200];
+    snprintf(lib, sizeof lib, "%s", t->cc);  // <...>/zig.exe -> <...>
+    char *s = strrchr(lib, '\\'), *b = strrchr(lib, '/');
+    if (b > s) s = b;
+    if (s) *s = 0;
+    add(a, "-nostdinc");  // zig's cc1: -nostdsysteminc -nobuiltininc
+    static const char *const inc[] = {"include", "libc/include/x86_64-windows-gnu", "libc/include/generic-mingw",
+                                      "libc/include/x86_64-windows-any", "libc/include/any-windows-any"};
+    for (int i = 0; i < (int)(sizeof inc / sizeof inc[0]); i++) {
+        snprintf(p, sizeof p, "%s" SEP "lib" SEP "%s", lib, inc[i]);
+        add(a, "-isystem"), add(a, p);
+    }
+    add(a, "-D__MSVCRT_VERSION__=0xE00");
+    add(a, "-D_WIN32_WINNT=0x0a00");
+    add(a, "-D__CRT__NO_INLINE");
+    add(a, "-Wno-pragma-pack");
+    add(a, "-ferror-limit=19");
+    add(a, "-fno-spell-checking");
+    add(a, "-fno-omit-frame-pointer");  // zig's cc1: -mframe-pointer=all
+    add(a, "-fvectorize"), add(a, "-fslp-vectorize");
+    add(a, "-DNDEBUG");
+    add(a, "-Werror=date-time");
+}
+#endif
+
 static void compiler(Args *a, const Tools *t) {
     add(a, t->cc);
-    if (t->zig) add(a, "cc");
+    if (t->zig) add(a, zig_clang(t) ? "clang" : "cc");
     if (t->zig && ZIG_TARGET[0]) add(a, "-target"), add(a, ZIG_TARGET);
+    if (t->zig && !ZIG_TARGET[0] && zig_clang(t)) add(a, "-target"), add(a, "x86_64-unknown-windows-gnu");
 }
 
 // ------------------------------------------------------------------ the modules (as `make gen`)
@@ -396,6 +475,11 @@ static void add_cflags(Args *a, const Tools *t, bool cold) {
         if (march && !strncmp(f, "-march=", 7)) snprintf(own, sizeof own, "-march=%s", march), f = own;
         if (!strcmp(f, "-O1") && getenv("ODYSSEY_GAME_OPT") && (!strcmp(getenv("ODYSSEY_GAME_OPT"), "2") || !strcmp(getenv("ODYSSEY_GAME_OPT"), "3")))
             f = !strcmp(getenv("ODYSSEY_GAME_OPT"), "2") ? "-O2" : "-O3";
+#ifdef _WIN32
+        if (zig_clang(t) && !strncmp(f, "-march=", 7)) {
+            add_clang_cpu(a, f + 7);
+        } else
+#endif
         if (t->zig && !strncmp(f, "-march=", 7)) {
             char cpu[128];
             snprintf(cpu, sizeof cpu, "-mcpu=%s", f + 7);
@@ -408,15 +492,16 @@ static void add_cflags(Args *a, const Tools *t, bool cold) {
     // No debug info: zig cc emits it unless told not to, and for the few huge lifted functions (sdk_053, main_160:
     // 7,000-10,000 lines each) it made the build crawl - on a Steam Deck one file took 57+ minutes with it and 6.7
     // without. Crash reports still name functions (the symbol table). zig cc ignores -g0 (it adds -gdwarf-4 after it,
-    // and the last one wins); -s, its "strip", is what leaves the debug info out.
-    if (t->zig) add(a, "-s");
+    // and the last one wins); -s, its "strip", is what leaves the debug info out. `zig clang` writes none without -g.
+    if (t->zig && !zig_clang(t)) add(a, "-s");
     // The optimization level the flags ask for: zig cc turns -O1 into clang's -O2 (its own "release" level). -O2 adds
     // loop-load elimination, which with LICM took most of the time on the biggest files (clang -ftime-report on a
     // Steam Deck); -O1 is what the project's own build (make, clang -O1) uses and was tested with.
     // (ODYSSEY_GAME_OPT=2 / 3, tests: the game code at that level instead - a run-time comparison)
     static const char *opt;
     if (!opt) { const char *e = getenv("ODYSSEY_GAME_OPT"); opt = e && (!strcmp(e, "2") || !strcmp(e, "3")) ? (!strcmp(e, "2") ? "-O2" : "-O3") : "-O1"; }
-    if (t->zig) add(a, "-Xclang"), add(a, cold ? "-O0" : opt);
+    if (t->zig && !zig_clang(t)) add(a, "-Xclang"), add(a, cold ? "-O0" : opt);
+    else if (t->zig) add(a, cold ? "-O0" : opt);  // (`zig clang` takes the level itself: -Xclang is zig cc's)
 }
 
 // The longest function in a generated C file, in lines: a function starts at a line that begins with a name and ends
@@ -447,6 +532,16 @@ static void compile_args(const Tools *t, const Unit *u, bool entry, Args *out);
 static PlatProc start_compile(const Tools *t, const Unit *u, bool entry) {
     Args a = {0};
     compile_args(t, u, entry, &a);
+    // ODYSSEY_GAME_PRINT_CC=<part of a file's name> (tests): its compile command as the compiler gets it (zig cc, or
+    // zig clang's flags: the two must give the same object), to compare with `zig cc -###` after a zig update. No shell
+    // quoting: paths with spaces read as more arguments.
+    const char *print = getenv("ODYSSEY_GAME_PRINT_CC");
+    if (print && *print && strstr(u->src, print)) {
+        char cmd[4096] = "";
+        size_t o = 0;
+        for (int i = 0; i < a.n && o < sizeof cmd - 2; i++) o += snprintf(cmd + o, sizeof cmd - o, "%s%s", i ? " " : "", a.v[i]);
+        LOG("[gamebuild] cc: %s\n", cmd);
+    }
     PlatProc p = spawn(a.v, u->log);
     args_free(&a);
     return p;
@@ -544,6 +639,9 @@ static void cache_keep(Units *us, const char *game_dir) {
 static void compile_args(const Tools *t, const Unit *u, bool entry, Args *out) {
     Args a = {0};
     compiler(&a, t);
+#ifdef _WIN32
+    if (zig_clang(t)) add_zig_clang_flags(&a, t);  // (zig cc's flags for the target that `zig clang` doesn't add)
+#endif
     add_cflags(&a, t, u->cold);
     // A file holding a giant function (over 3,000 lines: about 60 of the ~500, mostly system codecs and the video
     // decoder) without LICM's promotion: on those it alone took many minutes per file (sdk_053: 13 min, 104 s
@@ -625,8 +723,11 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     cache_init(&t, game_dir, work);  // (after `zig version`: its answer is part of every object's key)
     int reused = 0;
     LOG("[gamebuild] generator %s%s%s, compiler %s%s, %d jobs, for a CPU with %s%s%s\n", t.gen, t.gen_script[0] ? " " : "",
-        t.gen_script, t.cc, t.zig ? " cc" : "", o->jobs, gamelib_cpu_name(), gamelib_cpu_march() ? ": -march=" : "",
-        gamelib_cpu_march() ? gamelib_cpu_march() : "");
+        t.gen_script, t.cc, t.zig ? (zig_clang(&t) ? " clang" : " cc") : "", o->jobs, gamelib_cpu_name(),
+        gamelib_cpu_march() ? ": -march=" : "", gamelib_cpu_march() ? gamelib_cpu_march() : "");
+    if (t.zig && zig_clang(&t))
+        LOG("[gamebuild] Wine: zig's cache can't lock its manifest there, so the game code is compiled with `zig clang` "
+            "and the flags `zig cc` would give it\n");
 
     // 1. the generator, all modules at once; their finished files are compiled while it goes on
     Gen gens[NMOD];
