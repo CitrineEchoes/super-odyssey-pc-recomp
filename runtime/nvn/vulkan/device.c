@@ -2891,8 +2891,17 @@ int vk_prepare_install(void (*progress)(int phase, int done, int total), volatil
     // played with the empty one and saved it over the 313 MB file. Nor does the driver see what the preparation put in
     // its own disk cache (read when the device is made): the game starts again in a new process after it
     // (runtime/ui/setup.mm restart_after_prep), or takes the file in (vk_prepare_take_cache) when it can't.
+    // The file is taken in at once, before saves are allowed again, whatever the passes' result (a stopped one wrote
+    // the part it did): without it, quitting from the start page after a preparation - not Play, which starts a new
+    // process - saved this process's old cache over the prepared file at the exit (quick_exit_handler) or at an
+    // autosave.
     pcache_preparing = true;
     int code = vk_prepare_install_passes(exe, progress, cancel);
+    if (!getenv("ODYSSEY_PREP_NO_TAKE")) {
+        pthread_mutex_lock(&pcache_save_lock);  // (an autosave on its thread waits for the merge)
+        vk_prepare_take_cache();
+        pthread_mutex_unlock(&pcache_save_lock);
+    }
     pcache_preparing = false;
     if (code == 0) variants_mark_write();
     if (code == 0 && key[0]) {
