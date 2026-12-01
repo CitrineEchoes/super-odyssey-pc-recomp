@@ -43,6 +43,7 @@ cp docs/icon/icon_512.png "$U/icon.png"
 cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_programs.txt data/pipeline-seed.bin.zst data/shader-variants.bin data/shader-fills.bin data/prep-index.bin README.md \
    LICENSE "$U/"
 mkdir -p "$U/lang" && cp runtime/ui/lang/*.txt "$U/lang/"  # (the menu's translations: runtime/ui/i18n.mm)
+mkdir -p "$U/data/mods/smoo-plus" && cp data/mods/smoo-plus/*.json "$U/data/mods/smoo-plus/"  # (the code mods' manifests: runtime/codemod.c codemod_manifest_path, next to the app)
 mkdir -p "$U/fsr2" && cp third_party/fsr2/shaders/* third_party/fsr2/LICENSE.txt "$U/fsr2/"  # (FSR 2: runtime/nvn/vulkan/fsr2.c)
 [ -d "$L/helper/odysseygen" ] || { echo "no game code generator helper: tools/linux/gen_helper.sh $ARCH first"; exit 1; }
 cp -R "$L/helper/odysseygen" build/zig "$U/"
@@ -50,6 +51,8 @@ mkdir "$U/gamelib-src"
 cp "$P/bin/bsdtar" "$U/"
 cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
    runtime/hle/hot_functions.txt "$U/gamelib-src/"
+# (gen.py --hle-funcs: a code mod's sdk gets the runtime's HLE bodies; this generator has no runtime/ next to it)
+python3 tools/hle_funcs.py runtime "$U/gamelib-src/hle_funcs.txt"
 cp tools/linux/AppRun "$APPDIR/" && chmod +x "$APPDIR/AppRun"
 cp recomplauncher.json "$APPDIR/"  # (RecompLauncher reads /recomplauncher.json from the AppImage)
 cp tools/linux/superodysseyrecomp.desktop "$APPDIR/"

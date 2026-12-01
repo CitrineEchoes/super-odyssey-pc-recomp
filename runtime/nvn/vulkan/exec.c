@@ -7275,11 +7275,18 @@ typedef struct { NvnTexture *key; TexBackend copy; } Snap;
 static Snap snaps[16];
 static int nsnaps;
 
+// A bound texture handle the draw can use. NVN's handle 0 is a real one - texture 0 with sampler 0 of the bound pools -
+// but here 0 was "nothing bound": the game's own textures start after the 256 reserved descriptors (objects.c's device
+// integers), so its pools never hold a texture at 0 and its draws keep exactly that. A code mod's own pools can: SMOO-Plus's
+// ImGui font is texture 0 with sampler 0 of its pools, and without this every glyph of its menus sampled nothing (invisible).
+static inline bool tex_handle_live(uint64_t h) {
+    return h || (st.tpool && st.tpool->count > 0 && ((const NvnTexEntry *)st.tpool->entries)[0].tex);
+}
 static NvnTexture *shader_texture_object(int stage, ShaderTexture *st_) {
     int slot = ((int)st_->handle_offset - 0x20) / 8;
     uint64_t h = (slot >= 0 && slot < 32) ? st.tex[stage][slot] : 0;
     uint32_t tic = h & 0xFFFFF;
-    if (!h || !st.tpool || tic >= (uint32_t)st.tpool->count) return NULL;
+    if (!tex_handle_live(h) || !st.tpool || tic >= (uint32_t)st.tpool->count) return NULL;
     return ((NvnTexEntry *)st.tpool->entries)[tic].tex;
 }
 
@@ -7602,7 +7609,7 @@ static const NvnTexEntry *shader_texture_entry(int stage, ShaderTexture *st_) {
     int slot = ((int)st_->handle_offset - 0x20) / 8;
     uint64_t h = (slot >= 0 && slot < 32) ? st.tex[stage][slot] : 0;
     uint32_t tic = h & 0xFFFFF;
-    if (!h || !st.tpool || tic >= (uint32_t)st.tpool->count) return NULL;
+    if (!tex_handle_live(h) || !st.tpool || tic >= (uint32_t)st.tpool->count) return NULL;
     return &((NvnTexEntry *)st.tpool->entries)[tic];
 }
 
@@ -7666,7 +7673,7 @@ static void resolve_feedback(Prog *pr) {
                         int slot = ((int)infos[sg]->tex[i].handle_offset - 0x20) / 8;
                         uint64_t h = slot >= 0 && slot < 32 ? st.tex[sg][slot] : 0;
                         uint32_t tsc = (uint32_t)(h >> 20) & 0xFFF;
-                        if (h && st.spool && tsc < (uint32_t)st.spool->count) {
+                        if (tex_handle_live(h) && st.spool && tsc < (uint32_t)st.spool->count) {
                             const NvnSamplerDesc *sd = &((const NvnSamplerDesc *)st.spool->entries)[tsc];
                             static int past = -1;
                             if (past < 0) { const char *e = getenv("ODYSSEY_FEEDBACK_ALL_LEVELS"); past = !e || atoi(e) != 0; }
@@ -8911,7 +8918,7 @@ static void texture_info(int stage, ShaderInfo *si, int i, VkDescriptorImageInfo
     uint32_t tic = h & 0xFFFFF, tsc = (uint32_t)(h >> 20) & 0xFFF;
     sc[0] = sc[1] = 1;
     wh[0] = wh[1] = 0;
-    if (h && st.tpool && tic < (uint32_t)st.tpool->count) {
+    if (tex_handle_live(h) && st.tpool && tic < (uint32_t)st.tpool->count) {
         NvnTexEntry *e = &((NvnTexEntry *)st.tpool->entries)[tic];
         // (frame interpolation: the frame's entry - the game rewrites the pool while replays run)
         if (g_interp_log && stage < 2) e = (NvnTexEntry *)interp_texentry(stage, i, e, sizeof *e);
@@ -8950,7 +8957,7 @@ static void texture_info(int stage, ShaderInfo *si, int i, VkDescriptorImageInfo
                 }
         }
     }
-    if (h && st.spool && tsc < (uint32_t)st.spool->count) {
+    if (tex_handle_live(h) && st.spool && tsc < (uint32_t)st.spool->count) {
         NvnSamplerDesc *desc = &((NvnSamplerDesc *)st.spool->entries)[tsc];
 #ifndef __APPLE__  // (the temporal upscalers: every Vulkan build)
         const TexBackend *sampled = sampled_texture ? sampled_texture->backend : NULL;
@@ -10124,7 +10131,7 @@ have_pipe:
                 int slot = ((int)pr->fi->tex[i].handle_offset - 0x20) / 8;
                 uint64_t h = (slot >= 0 && slot < 32) ? st.tex[1][slot] : 0;
                 uint32_t tic = h & 0xFFFFF;
-                NvnTexture *x = h && st.tpool && tic < (uint32_t)st.tpool->count ? ((NvnTexEntry *)st.tpool->entries)[tic].tex : NULL;
+                NvnTexture *x = tex_handle_live(h) && st.tpool && tic < (uint32_t)st.tpool->count ? ((NvnTexEntry *)st.tpool->entries)[tic].tex : NULL;
                 TexBackend *xb = x ? x->backend : NULL;
                 LOG("[rt-draw]   texture %d (slot %d, handle %llx): %s %llx %ux%u fmt %#x%s%s%s\n", i, slot, (unsigned long long)h,
                     !h ? "NOT BOUND (handle 0)" : !x ? "NO TEXTURE at that pool id" : "texture", (unsigned long long)(x ? x->addr : 0),
@@ -10163,7 +10170,7 @@ have_pipe:
                 int slot = ((int)pr->fi->tex[i].handle_offset - 0x20) / 8;
                 uint64_t h = (slot >= 0 && slot < 32) ? st.tex[1][slot] : 0;
                 uint32_t tic = h & 0xFFFFF;
-                NvnTexture *x = h && st.tpool && tic < (uint32_t)st.tpool->count ? ((NvnTexEntry *)st.tpool->entries)[tic].tex : NULL;
+                NvnTexture *x = tex_handle_live(h) && st.tpool && tic < (uint32_t)st.tpool->count ? ((NvnTexEntry *)st.tpool->entries)[tic].tex : NULL;
                 if (!small && x && x->format == 0x3f && x->width <= 400 && x->height <= 228) chain = true;
                 if (x && o < sizeof tx - 64)
                     o += snprintf(tx + o, sizeof tx - o, " t%d=%llx %ux%u f%#x lv%u", slot, (unsigned long long)x->addr, x->width,
@@ -10802,13 +10809,13 @@ static void debug_draw(Prog *pr, CmdRec *r, bool indexed) {
         uint64_t h = slot >= 0 && slot < 32 ? st.tex[1][slot] : 0;
         {   // the component swizzle it is sampled with: the texture's own, and its pool entry's view (if it set one)
             uint32_t tic = (uint32_t)h & 0xFFFFF;
-            const NvnTexEntry *e = h && st.tpool && tic < (uint32_t)st.tpool->count ? &((const NvnTexEntry *)st.tpool->entries)[tic] : NULL;
+            const NvnTexEntry *e = tex_handle_live(h) && st.tpool && tic < (uint32_t)st.tpool->count ? &((const NvnTexEntry *)st.tpool->entries)[tic] : NULL;
             LOG(" | swz tex %u%u%u%u", t->swizzle[0], t->swizzle[1], t->swizzle[2], t->swizzle[3]);
             if (e && e->has_view) LOG(" view(mask %#x) %u%u%u%u", e->view.setmask, e->view.swizzle[0], e->view.swizzle[1],
                                       e->view.swizzle[2], e->view.swizzle[3]);
         }
         uint32_t tsc = (uint32_t)(h >> 20) & 0xFFF;
-        if (h && st.spool && tsc < (uint32_t)st.spool->count) {
+        if (tex_handle_live(h) && st.spool && tsc < (uint32_t)st.spool->count) {
             const NvnSamplerDesc *sd = &((const NvnSamplerDesc *)st.spool->entries)[tsc];
             LOG(" | sampler %u: min %u mag %u wrap %u %u %u reduction %u lod %.2f..%.2f bias %.2f aniso %.0f compare %u/%u", tsc,
                 sd->min_filter, sd->mag_filter, sd->wrap[0], sd->wrap[1], sd->wrap[2], sd->reduction, sd->lod_min, sd->lod_max,

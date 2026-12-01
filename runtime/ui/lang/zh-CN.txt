@@ -537,3 +537,13 @@ What the shake button and key do. Shake: the controller shaken while held, as on
 Switch 2 controllers (Bluetooth) ||| Switch 2 控制器（蓝牙）
 The Switch 2 Pro Controller and Joy-Con 2 over Bluetooth, with their gyro and the game's HD rumble - no other program needed. Applies at the next start. Then hold the small Sync button on the controller until its lights sweep; after that any button reconnects it. Don't pair it in Windows' Bluetooth settings: the game connects it. ||| 通过蓝牙连接 Switch 2 Pro 手柄和 Joy-Con 2，支持其陀螺仪和游戏的高清震动——无需其他程序。下次启动时生效。之后按住手柄上的小型 Sync 键直到指示灯扫动；此后按任意键即可重新连接。请勿在 Windows 蓝牙设置中配对：由游戏自行连接。
 Off (the default). On to play with a Switch 2 Pro Controller or Joy-Con 2. ||| 关（默认）。要使用 Switch 2 Pro 手柄或 Joy-Con 2 游玩时开启。
+Online multiplayer (SMOO-Plus) ||| 在线多人游戏 (SMOO-Plus)
+Gives the game a network connection and runs a SMOO-Plus mod's code from mods/, for online co-op. ||| 让游戏可以联网，并运行 mods/ 中 SMOO-Plus Mod 的代码，用于在线合作。
+Off (the default) unless you play SMOO-Plus online. ||| 关闭（默认），除非你在线玩 SMOO-Plus。
+One switch for the network and for SMOO-Plus: on, the game can reach the internet, as a Switch with a connection, and a SMOO-Plus mod in mods/ is loaded - its own game code is built at the next start (a few minutes, once) - so players can meet on a server. Off (the default): as a Switch with no connection, and the code of any code mod in mods/ is ignored (its files still apply). Applies the next time the game starts. ||| 网络和 SMOO-Plus 共用一个开关：开启后，游戏可以联网，就像连上网络的 Switch；mods/ 中的 SMOO-Plus Mod 也会被加载——它的游戏代码会在下次启动时编译（几分钟，只需一次）——玩家就能在服务器上一起游玩。关闭（默认）：如同没有联网的 Switch，mods/ 中代码 Mod 的代码会被忽略（其文件仍然生效）。下次启动游戏时生效。
+\n\nODYSSEY_ONLINE is set in this session's environment: this run goes by it, whatever this says. ||| \n\n本次会话的环境变量中设置了 ODYSSEY_ONLINE：本次运行以它为准，与此处设置无关。
+\n\nRestart the game to apply. ||| \n\n重新启动游戏后生效。
+Your name for other players on an online mod's server, as your Switch account's nickname. Up to 32 characters; empty: Link. Applies the next time the game starts. ||| 你在在线 Mod 服务器上给其他玩家看的名字，如同你的 Switch 账号昵称。最多 32 个字符；留空：Link。下次启动游戏时生效。
+\n\nNeeds Online multiplayer (SMOO-Plus) on. ||| \n\n需要开启“在线多人游戏 (SMOO-Plus)”。
+Turn Online multiplayer (SMOO-Plus) on to load the list. ||| 开启“在线多人游戏 (SMOO-Plus)”以加载列表。
+A code mod: %s. This build of it can't run on %s (its memory mapping needs Linux); the recomp fork's build of the same release can.\n\n ||| 代码 Mod：%s。这个版本无法在 %s 上运行（它的内存映射需要 Linux）；同一版本的 recomp 分支构建可以运行。\n\n

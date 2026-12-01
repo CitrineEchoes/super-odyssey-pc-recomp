@@ -262,6 +262,19 @@ ORIGINAL_WRAPPERS_BY_BUILD = {
     },
 }
 
+# A code mod's module, by its offset from the module's base (the base is chosen at load: runtime/codemod.c subsdk4_base,
+# gen.py's base argument). The key is the module file's sha256 prefix, as gen.py computes it from the NSO it reads
+# ('sha256:552e8cb3' = SMOO-Plus SR-1.0.0's official subsdk4): these clang modules have no build id, and the embedded SDK
+# version they carry ('sdk910d1' there) is not unique to one binary. Our fork's build (sha256 fe0c76d5...) has the fix in
+# its source, so it has no entry here.
+ORIGINAL_WRAPPERS_REL_BY_BUILD = {
+    # SR-1.0.0's import stub for GameDataFunction::getNextStageName: its loading screen (SpeedbootLoad) reads the first
+    # byte of the answer, which is NULL on a save with no next stage (a first boot): runtime/hle/smoo_fixes.c
+    'sha256:552e8cb3': {
+        0x8cdc0: 'smoo_sr_next_stage_name',
+    },
+}
+
 def _coop_camera(gen, addr):
     return ('void odyssey_coop_near_zero(Cpu *); '
             f'c->x[30] = 0x{addr + 4:x}ull; odyssey_coop_near_zero(c);')

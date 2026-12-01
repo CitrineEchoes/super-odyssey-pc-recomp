@@ -46,6 +46,7 @@ extern "C" {
 #include "../diagnostics.h"
 #include "../platform.h"
 #include "../settings.h"
+#include "../smooit.h"
 #include "../updater.h"
 #include "menu.h"
 #include "setup.h"
@@ -1943,14 +1944,131 @@ static void tab_audio(void) {
     opt_end();
 }
 
-// Mods (runtime/mods.h): the folders in mods/ with game files, each on or off (applies the next time the game starts).
+// The online mod's server (runtime/smooit.h, settings smoo_server): smoo.it's public list, one row that starts the
+// download in the background and one refresh button. "Ask in the game" (the first choice, the empty setting) is
+// today's behaviour: the mod's own keyboard asks for the address. Picking a server only sets what the keyboard is
+// filled in with - the mod keeps its own copy in its save, so it is switched from the mod's menu, with this prefill.
+static void online_server_rows(void) {
+    const char *cur = g_settings.smoo_server;
+    if (!g_settings.online) {
+        opt_disable_next();
+        opt_action("Server", cur[0] ? cur : "Ask in the game", "Turn Online multiplayer (SMOO-Plus) on to load the list.");
+        return;
+    }
+    // (the menu calls this every frame; smooit_refresh_start's 5-minute limit makes the repeated calls free, and the
+    // download itself runs on its own thread, so the menu never waits on the network)
+    smooit_refresh_start(false);
+    SmooServer srv[SMOOIT_MAX_SERVERS];
+    int n = smooit_list(srv, SMOOIT_MAX_SERVERS);
+    // Online ones first, then offline, then the list's unknown states; the file's order inside each (cheap and
+    // stable, at most 64 entries).
+    int order[SMOOIT_MAX_SERVERS], total = 0;
+    for (int rank = 0; rank < 3; rank++)
+        for (int i = 0; i < n; i++) {
+            int r = srv[i].state == SMOO_STATE_ONLINE ? 0 : srv[i].state == SMOO_STATE_OFFLINE ? 1 : 2;
+            if (r == rank) order[total++] = i;
+        }
+    static char labels[1 + SMOOIT_MAX_SERVERS][96];
+    static const char *names[1 + SMOOIT_MAX_SERVERS];
+    snprintf(labels[0], sizeof labels[0], "%s", "Ask in the game");
+    names[0] = labels[0];
+    int sel = 0;
+    for (int k = 0; k < total; k++) {
+        const SmooServer *s = &srv[order[k]];
+        snprintf(labels[1 + k], sizeof labels[1 + k], "%s:%d - %s", s->host, s->port,
+                 s->state == SMOO_STATE_ONLINE ? "online" : s->state == SMOO_STATE_OFFLINE ? "offline" : "unknown");
+        names[1 + k] = labels[1 + k];
+        char chosen[96];
+        snprintf(chosen, sizeof chosen, "%s:%d", s->host, s->port);
+        if (cur[0] && !strcmp(cur, chosen)) sel = 1 + k;
+    }
+    char status[256], extra[300] = "";
+    smooit_refresh_status(status, sizeof status);
+    if (smooit_refresh_busy()) snprintf(extra, sizeof extra, "\n\nRefreshing...");
+    else if (status[0]) snprintf(extra, sizeof extra, "\n\n%s", status);
+    char desc[1400];
+    snprintf(desc, sizeof desc,
+             "The list comes from smoo.it. The online mod asks for a server the first time and keeps it in its save. "
+             "To switch later, pick one here and then use the mod's own menu (pause menu -> the mod's settings -> "
+             "Change Server IP / Port): the keyboard comes filled in.%s%s",
+             cur[0] && sel == 0 ? "\n\nThe server saved now isn't in the list." : "", extra);
+    int choice = sel;
+    opt_next_dropdown();
+    if (opt_choice("Server", &choice, names, 1 + total, 0, desc, false)) {
+        if (choice == 0) {
+            g_settings.smoo_server[0] = 0;
+        } else if (choice - 1 < total) {
+            const SmooServer *s = &srv[order[choice - 1]];
+            snprintf(g_settings.smoo_server, sizeof g_settings.smoo_server, "%s:%d", s->host, s->port);
+        }
+        settings_save();
+    }
+    if (smooit_refresh_busy()) {
+        opt_disable_next();
+        opt_action("Refresh list", "Refreshing...",
+                   "Downloads the current list from smoo.it in the background, so the game doesn't pause. If it can't "
+                   "be reached, the last saved list stays in use.");
+    } else if (opt_action("Refresh list", "", "Downloads the current list from smoo.it in the background, so the game "
+                            "doesn't pause. If it can't be reached, the last saved list stays in use.")) {
+        smooit_refresh_start(true);
+    }
+}
+
+// Online multiplayer (SMOO-Plus) (settings.c settings_online, settings_player_name; hle/nifm.c, services/acc.c, and the
+// code mods, runtime/mods.c): one switch for the network - as a Switch with a connection has it (off: the vanilla
+// Switch's, no connection) - and for a SMOO-Plus mod's code, and the account nickname the other players see. All are read
+// once a start, so a change is the next start's, and the section and rows say so while one is pending (as the mods'
+// switches above).
+static void online_section(void) {
+    // (ODYSSEY_ONLINE=0 / 1: this run's, whatever the setting says - read once, so the setting still says the next one's)
+    const char *env = getenv("ODYSSEY_ONLINE");
+    static int online_at_start = -1;     // (this run's: the network settings_online answered with)
+    static char name_start[33];          // ... and the name the account was shown with
+    if (online_at_start < 0) {
+        online_at_start = settings_online();
+        snprintf(name_start, sizeof name_start, "%s", settings_player_name());
+    }
+    bool online_pending = !(env && *env) && g_settings.online != online_at_start;
+    // (the name this start's account has, against the one the setting gives the next: "" is Link. ODYSSEY_PLAYER_NAME
+    // set: this run's whatever the setting says, as ODYSSEY_ONLINE)
+    const char *name_env = getenv("ODYSSEY_PLAYER_NAME");
+    bool name_pending = !(name_env && *name_env) &&
+                        strncmp(g_settings.player_name[0] ? g_settings.player_name : "Link", name_start, 32) != 0;
+    char desc[1200];
+    // (each part its own translation, as the menu's other rows with a pending note: i18n.mm keys a string whole)
+    snprintf(desc, sizeof desc, "%s%s%s",
+             tr("One switch for the network and for SMOO-Plus: on, the game can reach the internet, as a Switch with a "
+                "connection, and a SMOO-Plus mod in mods/ is loaded - its own game code is built at the next start (a few "
+                "minutes, once) - so players can meet on a server. Off (the default): as a Switch with no connection, and "
+                "the code of any code mod in mods/ is ignored (its files still apply). Applies the next time the game "
+                "starts."),
+             env && *env ? tr("\n\nODYSSEY_ONLINE is set in this session's environment: this run goes by it, whatever this "
+                              "says.") : "",
+             online_pending ? tr("\n\nRestart the game to apply.") : "");
+    opt_section(online_pending || name_pending ? "Online - restart the game to apply" : "Online");
+    opt_toggle("Online multiplayer (SMOO-Plus)", &g_settings.online, false, desc);
+    char name_desc[900];
+    snprintf(name_desc, sizeof name_desc, "%s%s%s",
+             tr("Your name for other players on an online mod's server, as your Switch account's nickname. Up to 32 "
+                "characters; empty: Link. Applies the next time the game starts."),
+             g_settings.online ? "" : tr("\n\nNeeds Online multiplayer (SMOO-Plus) on."),
+             name_pending ? tr("\n\nRestart the game to apply.") : "");
+    if (!g_settings.online) opt_disable_next();
+    opt_text("Player name", g_settings.player_name, sizeof g_settings.player_name, "Link", name_desc);
+    online_server_rows();
+}
+
+// Mods (runtime/mods.h): the folders in mods/ with game files, each on or off (applies the next time the game starts);
+// a known code mod (runtime/codemod.h) runs as the game's fourth module - one at a time, 1.0.0 only, with Online
+// multiplayer (SMOO-Plus) on.
 static void tab_mods(float scale) {
     const char *how = "Put each mod in its own folder in here, with its romfs folder inside - as mods for the Switch "
                       "emulators come: mods/<Mod name>/romfs/...\n\nMods made for version 1.0.0 of the game work best. "
                       "If two mods change the same file, the one higher in the list wins.\n\nCode mods: IPS and pchtxt "
                       "patches in a mod's exefs folder work (mods/<Mod name>/exefs/...) - switching one on or off "
-                      "rebuilds the patched parts of the game code at the next start. Mods that add their own program to the game (exefs "
-                      "with subsdk files, e.g. Super Mario Odyssey: Online) can't be used.";
+                      "rebuilds the patched parts of the game code at the next start. Of the mods that add their own "
+                      "program (subsdk), Super Mario Odyssey: Online 0.6.0-pre (game 1.0.0) runs, with Online "
+                      "multiplayer on; others can't be used.";
     opt_begin("##mods", scale);
     int n = mods_count();
     opt_section(mods_changed() ? "Mods - restart the game to apply" : "Mods");
@@ -1962,22 +2080,51 @@ static void tab_mods(float scale) {
         const ModInfo *m = mods_get(i);
         char d[1600];
         int k = snprintf(d, sizeof d, "mods/%s\n\n", m->id);
+        bool code = m->code_state != MOD_CODE_NONE;
+        if (code) {
+            if (m->code_state == MOD_CODE_ACTIVE) {
+                k += snprintf(d + k, sizeof d - k, "A code mod: %s, for game 1.0.0.\n\n", m->code_name);
+                if (m->code_blocked)
+                    k += snprintf(d + k, sizeof d - k, "Another code mod is on, and only one can run: while both are on, "
+                                  "neither does. Switch one off.\n\n");
+                else
+                    k += snprintf(d + k, sizeof d - k, "%s%s\n\n", m->on ? "Its code runs with the game's." : "Its code is off.",
+                                  // (a code mod that reaches a server: the Online setting lets it, off as the vanilla Switch)
+                                  m->on && !g_settings.online ? " It needs Online multiplayer (SMOO-Plus) on (below) to reach a server." : "");
+            } else if (m->code_state == MOD_CODE_NEEDS_GAME) {
+                k += snprintf(d + k, sizeof d - k, "A code mod: %s. It needs game 1.0.0, and these game files are "
+                              "another version, so it can't run.\n\n", m->code_name);
+            } else if (m->code_state == MOD_CODE_NEEDS_OS) {
+                k += snprintf(d + k, sizeof d - k, tr("A code mod: %s. This build of it can't run on %s (its memory "
+                              "mapping needs Linux); the recomp fork's build of the same release can.\n\n"), m->code_name,
+                              mods_code_os() == CODEMOD_OS_WINDOWS ? "Windows" : "macOS");
+            } else if (m->code_state == MOD_CODE_NEEDS_ONLINE) {
+                k += snprintf(d + k, sizeof d - k, "A code mod: %s. It needs Online multiplayer (SMOO-Plus) on - Mods > "
+                              "Online - so its code doesn't run; the game code is the original's, and this mod's own files "
+                              "still apply.\n\n", m->code_name);
+            } else if (m->code_state == MOD_CODE_OTHER) {
+                k += snprintf(d + k, sizeof d - k, "A code mod, but not one this version can run (only subsdk4, as the "
+                              "online mod's).\n\n");
+            } else {
+                k += snprintf(d + k, sizeof d - k, "A code mod this version doesn't know: its code can't be used, and "
+                              "the game code is recompiled from the original game on your PC.\n\n");
+            }
+        }
         int pfiles = 0, pmine = 0, papplied = m->code ? code_patches_applied(m->id) : 0;
-        if (m->code) code_patches_count(m->id, &pfiles, &pmine);
-        bool usable = m->romfs || pfiles > 0;
+        if (m->code && !code) code_patches_count(m->id, &pfiles, &pmine);
+        bool usable = m->romfs || pfiles > 0 || m->code_state == MOD_CODE_ACTIVE;
         if (!m->romfs) {
-            if (!pfiles)
-                k += snprintf(d + k, sizeof d - k, "A code mod that adds its own program to the game (no IPS or pchtxt "
-                                                   "patches): it can't be used here - the game code is recompiled from "
-                                                   "the original game on your PC.");
-            else {
+            if (!code && pfiles) {
                 k += snprintf(d + k, sizeof d - k, "A code mod: %d patch file%s", pfiles, pfiles == 1 ? "" : "s");
                 if (pmine >= 0) k += snprintf(d + k, sizeof d - k, ", %d for this version of the game", pmine);
                 k += snprintf(d + k, sizeof d - k, "%s.", m->on && papplied ? " - in use" : "");
-                snprintf(d + k, sizeof d - k, "\n\nSwitching it on or off rebuilds the patched parts of the game code at "
-                                              "the next start (usually under a minute).");
-            }
+                snprintf(d + k, sizeof d - k, "\n\nSwitching it on or off rebuilds the patched parts of the game code "
+                                              "at the next start (usually under a minute).");
+            } else if (!code)
+                snprintf(d + k, sizeof d - k, "A code patch (exefs) with no IPS or pchtxt patches: it can't be used "
+                                              "here - the game code is recompiled from the original game on your PC.");
         } else {
+            if (code) k += snprintf(d + k, sizeof d - k, "Its files:\n\n");
             k += snprintf(d + k, sizeof d - k, "%d file%s", m->files, m->files == 1 ? "" : "s");
             if (m->applied)
                 k += snprintf(d + k, sizeof d - k, ": %d replace%s the game's, %d %s new.", m->replaced,
@@ -1990,20 +2137,21 @@ static void tab_mods(float scale) {
             if (m->applied && m->skipped)
                 k += snprintf(d + k, sizeof d - k, " %d %s in %s the game doesn't have, left out.", m->skipped,
                               m->skipped == 1 ? "is" : "are", m->skipped == 1 ? "a folder" : "folders");
-            if (m->code && pfiles)
-                k += snprintf(d + k, sizeof d - k, " And %d code patch file%s%s%s.", pfiles, pfiles == 1 ? "" : "s",
-                              pmine >= 0 ? (pmine ? ", for this version of the game" : ", none for this version of the game") : "",
-                              m->on && papplied ? " - in use" : "");
-            else if (m->code) k += snprintf(d + k, sizeof d - k, " Its exefs folder has no IPS or pchtxt patches: not used.");
+        }
+        if (m->romfs && m->code && !code && pfiles)
+            k += snprintf(d + k, sizeof d - k, "\n\n%d code patch file%s%s%s.", pfiles, pfiles == 1 ? "" : "s",
+                          pmine >= 0 ? (pmine ? ", for this version of the game" : ", none for this version of the game") : "",
+                          m->on && papplied ? " - in use" : "");
+        if (m->romfs || usable)
             snprintf(d + k, sizeof d - k, "\n\nSwitching it on or off applies the next time the game starts%s.",
                      m->code && pfiles ? " (its code patches: the patched parts of the game code are rebuilt, usually under a minute)" : "");
-        }
         bool on = usable && m->on;
         ImGui::PushID(i);  // (two mods may have the same name)
         if (!usable) opt_disable_next();
         if (opt_toggle(m->name, &on, true, d)) mods_set_on(i, on);
         ImGui::PopID();
     }
+    online_section();
     opt_section("Folder");
     char url[1600];
     if (opt_action("Open mods folder", "", how) && mods_dir_url(url, sizeof url)) SDL_OpenURL(url);

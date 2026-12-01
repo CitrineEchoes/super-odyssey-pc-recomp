@@ -11,6 +11,7 @@
 #include <windows.h>
 #endif
 
+#include "codemod.h"
 #include "gamelib.h"
 #include "gamelib_cpu.h"
 #include "code_patches.h"
@@ -131,6 +132,7 @@ typedef struct {
     bool zig;
     char inc[1100], entry[1100], hle[1100];  // headers the game code includes, tools/gamelib_entry.c, HLE names
     char hot[1100];  // runtime/hle/hot_functions.txt (the game functions that run: below), "" = none
+    char hlefuncs[1100];  // gamelib-src/hle_funcs.txt (gen.py --hle-funcs: a code mod's sdk), "" = none
 #ifdef _WIN32
     char implib[1100];  // the .exe's import library (the runtime functions the game code calls)
     char zig_rt[1100];  // the release's zig: its runtime built ahead of time (zig/rt, tools/zig_slim.sh), "" = none
@@ -168,6 +170,10 @@ static bool find_tools(Tools *t) {
         !rt_resource("gamelib-src" SEP "hle_symbols.txt", "runtime/hle/hle_symbols.txt", t->hle, sizeof t->hle))
         return false;
     if (!rt_resource("gamelib-src" SEP "hot_functions.txt", "runtime/hle/hot_functions.txt", t->hot, sizeof t->hot)) t->hot[0] = 0;
+    // The runtime's HLE_FUNC names (a code mod's sdk bodies, gen.py --hle-funcs): a package ships them, a checkout has
+    // none (it walks runtime/) - an older package does too, and gen.py then refuses a code mod's sdk rather than
+    // generating one that runs the console's SDK code.
+    if (!rt_resource("gamelib-src" SEP "hle_funcs.txt", NULL, t->hlefuncs, sizeof t->hlefuncs)) t->hlefuncs[0] = 0;
     char *s = strrchr(t->inc, '/'), *b = strrchr(t->inc, '\\');
     if (b > s) s = b;
     if (s) *s = 0;
@@ -284,16 +290,20 @@ static void compiler(Args *a, const Tools *t) {
 // ------------------------------------------------------------------ the modules (as `make gen`)
 // main is the game, sdk the system libraries (both with the HLE replacements: runtime/hle/hle_symbols.txt), subsdk0
 // the video library (optional). Generated in this order; the library's tables list them as GEN_MODS does (main
-// subsdk0 sdk). share: of the generator's work (functions: 74,823 / 27,352 / 13,379).
+// subsdk0 sdk). share: of the generator's work (functions: 74,823 / 27,352 / 13,379). With a code mod on, its subsdk4
+// is generated too (a fourth module, at codemod.h's base) and main and sdk again with the manifest's sites (--sites):
+// that is the mod's library, beside the vanilla one (the Makefile's gen-codemod).
 typedef struct {
     const char *name, *base;
     bool hle;
     double share;
+    bool codemod;  // the code mod's own module: subsdk4 (--br-all, no HLE)
+    bool out0;     // main or sdk again, with the code mod's sites (--sites): its own folder, the mod's library
 } GenModule;
 static const GenModule MODULES[] = {
-    {"main", "0x7000000000", true, 0.65},
-    {"sdk", "0x7004000000", true, 0.24},
-    {"subsdk0", "0x7003000000", false, 0.11},
+    {"main", "0x7000000000", true, 0.65, false, false},
+    {"sdk", "0x7004000000", true, 0.24, false, false},
+    {"subsdk0", "0x7003000000", false, 0.11, false, false},
 };
 enum { NMOD = sizeof MODULES / sizeof MODULES[0] };
 
@@ -414,6 +424,8 @@ static bool file_cold(const char *path, const HotSet *h) {
     return !hot;
 }
 
+enum { LIB_VANILLA = 1u, LIB_CODEMOD = 2u };  // the libraries an object goes into (subsdk0's: both)
+
 typedef struct {
     char src[1100], obj[1100], log[1100];
     unsigned long long bytes;
@@ -421,6 +433,8 @@ typedef struct {
     bool started;
     bool cold;       // (defines no function that runs: compiled without optimization)
     bool hit;        // (its object reused from the last build: obj is in .gamecache)
+    bool entry;      // (the library's entry file: the module list, and a code mod's id)
+    unsigned libs;   // (LIB_VANILLA, LIB_CODEMOD: which library's link lists it)
     char key[40];    // (what its object is made from, hashed: the cache's name for it; "" = not cached)
     int longest;     // its longest function, in lines (generated files; 0 otherwise)
     uint64_t t_start;  // (ODYSSEY_LOG_GAMEBUILD: when its compile started)
@@ -432,7 +446,7 @@ typedef struct {
 } Units;
 
 static int longest_function(const char *path);
-static void add_unit(Units *us, const char *src, const char *work, const char *stem, bool generated) {
+static void add_unit(Units *us, const char *src, const char *work, const char *stem, bool generated, unsigned libs) {
     if (us->n == us->cap) {
         us->cap = us->cap ? us->cap * 2 : 64;
         us->u = (Unit *)realloc(us->u, sizeof *us->u * us->cap);
@@ -443,6 +457,8 @@ static void add_unit(Units *us, const char *src, const char *work, const char *s
     snprintf(u->log, sizeof u->log, "%s" SEP "%s.log", work, stem);
     u->generated = generated;
     u->started = false;
+    u->entry = false;
+    u->libs = libs;
     struct stat st;
     u->bytes = stat(src, &st) == 0 ? (unsigned long long)st.st_size : 0;
     u->longest = generated ? longest_function(src) : 0;
@@ -526,12 +542,19 @@ static int longest_function(const char *path) {
     return best;
 }
 
-static char g_modules_def[200];  // -DGAMELIB_MODULES=X(main) X(subsdk0) X(sdk): the modules this build has
+static char g_modules_def[200];  // -DGAMELIB_MODULES=X(main) X(subsdk0) X(sdk): the vanilla library's modules
+static char g_modded_modules_def[220];  // the code mod's: X(main) X(subsdk0) X(subsdk4) X(sdk), as the Makefile's
+// The code mod's library (runtime/codemod.h): its file, odyssey_game-<its first 8 hex digits>.<ext>, and the -D of its
+// id (its .id file, codemod_lib_id). "" without a code mod: the vanilla library.
+static char g_lib_name[1100];
+static char g_codemod_def[CODEMOD_ID_MAX + 40];  // (the compiler gets the string: -DNAME="text")
+static uint64_t g_codemod_manifest;              // its manifest's hash (codemod_manifest_path and codemod_hash_file)
+static char g_sites_arg[1100];                   // the generator's --sites argument ("" without a manifest)
 
-static void compile_args(const Tools *t, const Unit *u, bool entry, Args *out);
-static PlatProc start_compile(const Tools *t, const Unit *u, bool entry) {
+static void compile_args(const Tools *t, const Unit *u, Args *out);
+static PlatProc start_compile(const Tools *t, const Unit *u) {
     Args a = {0};
-    compile_args(t, u, entry, &a);
+    compile_args(t, u, &a);
     // ODYSSEY_GAME_PRINT_CC=<part of a file's name> (tests): its compile command as the compiler gets it (zig cc, or
     // zig clang's flags: the two must give the same object), to compare with `zig cc -###` after a zig update. No shell
     // quoting: paths with spaces read as more arguments.
@@ -552,8 +575,9 @@ static PlatProc start_compile(const Tools *t, const Unit *u, bool entry) {
 // 0.9.0 -> 1.0.1, 506 of the 509 objects came out byte for byte the same, and the whole build ran again (~2.5 min on a
 // fast PC, ~16 on a Steam Deck). The objects of the last build are kept in <game files>/.gamecache, each named by a
 // hash of what it is made from - its C source, the compile command (the build's id and the paths left out: generated
-// files never use the id, and the objects didn't change with it), the headers it includes and the compiler's version -
-// and a build takes an object from there instead of compiling a file whose hash it has. After a build that worked,
+// files never use the id, and the objects didn't change with it - a code mod's generated files don't use its library's
+// id either: only the entry does, and entries aren't kept), the headers it includes and the compiler's version - and a
+// build takes an object from there instead of compiling a file whose hash it has. After a build that worked,
 // .gamecache holds exactly that build's objects (~150 MB). ODYSSEY_GAME_NO_CACHE=1: everything compiled (tests).
 static char g_cache[1100], g_cache_new[1100];
 static uint64_t g_cache_salt[2];
@@ -597,7 +621,7 @@ static bool unit_key(const Tools *t, Unit *u) {
     if (!g_cache_on || !u->generated) return false;
     uint64_t h[2] = {g_cache_salt[0], g_cache_salt[1]};
     Args a = {0};
-    compile_args(t, u, false, &a);
+    compile_args(t, u, &a);
     for (int i = 1; i < a.n; i++) {  // (not the compiler's path: its version is in the salt)
         const char *s = a.v[i];
         if (!strncmp(s, "-I", 2) || !strncmp(s, "-DGAMELIB_ID=", 13) || !strcmp(s, u->src) || !strcmp(s, u->obj)) continue;
@@ -608,7 +632,7 @@ static bool unit_key(const Tools *t, Unit *u) {
     snprintf(u->key, sizeof u->key, "%016llx%016llx", (unsigned long long)h[0], (unsigned long long)h[1]);
     if (getenv("ODYSSEY_LOG_GAMEBUILD")) {  // (what went into the key: the cache's misses explained)
         Args b = {0};
-        compile_args(t, u, false, &b);
+        compile_args(t, u, &b);
         char cmd[2048] = "";
         size_t o = 0;
         for (int i = 1; i < b.n && o < sizeof cmd - 200; i++)
@@ -636,7 +660,7 @@ static void cache_keep(Units *us, const char *game_dir) {
     LOG("[gamebuild] %d compiled files kept for the next build (%s)\n", kept, g_cache);
 }
 
-static void compile_args(const Tools *t, const Unit *u, bool entry, Args *out) {
+static void compile_args(const Tools *t, const Unit *u, Args *out) {
     Args a = {0};
     compiler(&a, t);
 #ifdef _WIN32
@@ -664,12 +688,130 @@ static void compile_args(const Tools *t, const Unit *u, bool entry, Args *out) {
     char idd[160];
     snprintf(idd, sizeof idd, "-DGAMELIB_ID=\"%s\"", gamelib_id());  // (with the CPU level below the build's target)
     add(&a, idd);
-    if (entry) add(&a, g_modules_def);
+    // The entry's module list (tools/gamelib_entry.c), and for a code mod's library its own id too: the generated files
+    // use neither, so their cache keys don't change with the mod (only the entry's command does, and it isn't cached).
+    if (u->entry && (u->libs & LIB_CODEMOD)) {
+        add(&a, g_codemod_def);
+        add(&a, g_modded_modules_def);
+    } else if (u->entry) {
+        add(&a, g_modules_def);
+    }
     add(&a, "-c");
     add(&a, u->src);
     add(&a, "-o");
     add(&a, u->obj);
     *out = a;
+}
+
+// ------------------------------------------------------------------ a code mod's build (runtime/codemod.h)
+// The code mod that is on for this data root, read again here (runtime/codemod.h codemod_state): the setup page or the
+// launcher's --prepare may have scanned before this build started, and the mod's library's name and id come from its
+// state. False: no code mod - the vanilla build, as before.
+static bool codemod_build_plan(CodeModState *cm, char *why, size_t why_size) {
+    codemod_scan();
+    *cm = *codemod_state();
+    if (!cm->mod) return false;
+    if (!cm->base) {
+        snprintf(why, why_size, "%s", cm->why[0] ? cm->why : "the code mod has no base in memory");
+        return true;
+    }
+    return true;
+}
+
+// The generator's --sites file (the code mod's manifest) and its hash, as runtime/codemod.c found and hashed it for the
+// library's id: "" and 0 without one (a release may have none yet - the code is generated as the vanilla code). One
+// lookup for both (codemod_manifest_path), so the hash the build compiles in is the one the game computes.
+static uint64_t codemod_sites(const CodeModState *cm) {
+    g_sites_arg[0] = 0;
+    if (!cm->mod || !cm->mod->manifest[0]) return 0;
+    if (!codemod_manifest_path(cm->mod->manifest, g_sites_arg, sizeof g_sites_arg)) {
+        g_sites_arg[0] = 0;
+        LOG("[gamebuild] %s (the code mod's sites) isn't next to the app (nor in the data root): the game code is "
+            "generated without sites\n", cm->mod->manifest);
+        return 0;
+    }
+    return cm->manifest_hash;
+}
+
+// The vanilla library is there and its .id is this build's: a code mod's build keeps it (and links only its own).
+static bool vanilla_current(const char *game_dir) {
+    char lib[1100], idp[1100], id[128] = {0};
+    snprintf(lib, sizeof lib, "%s" SEP "%s", game_dir, GAMELIB_NAME);
+    if (!file_exists(lib)) return false;
+    snprintf(idp, sizeof idp, "%s.id", lib);
+    FILE *f = fopen(idp, "rb");
+    if (!f) return false;
+    size_t n = fread(id, 1, sizeof id - 1, f);
+    fclose(f);
+    while (n && (id[n - 1] == '\n' || id[n - 1] == '\r')) id[--n] = 0;
+    return !strcmp(id, gamelib_id());
+}
+
+// The libraries a generated module's files go into: the code mod's only, or the vanilla library's. subsdk0's go into both
+// (the mod doesn't patch it: the Makefile links the vanilla objects into either library).
+static unsigned module_libs(const GenModule *m) {
+    if (m->out0 || m->codemod) return LIB_CODEMOD;
+    return !strcmp(m->name, "subsdk0") ? (LIB_VANILLA | LIB_CODEMOD) : LIB_VANILLA;
+}
+
+// One library's link: its objects (the units whose libs has `libs`), to `tmp`. tag NULL: the vanilla library, with the
+// build's own file names and log lines; "codemod": the code mod's.
+static bool link_library(const Tools *t, const char *work, const char *tmp, const char *tag, const Units *us,
+                         unsigned libs, char *why, size_t why_size) {
+    char rsp[1100], log[1100], at[1200];
+    snprintf(rsp, sizeof rsp, "%s" SEP "%s", work, tag ? "link-codemod.rsp" : "link.rsp");
+    snprintf(log, sizeof log, "%s" SEP "%s", work, tag ? "link-codemod.log" : "link.log");
+    FILE *f = fopen(rsp, "wb");
+    if (!f) {
+        snprintf(why, why_size, "the game code couldn't be linked");
+        return false;
+    }
+    for (int k = 0; k < us->n; k++) {  // (forward slashes: the response file's backslashes are escapes)
+        if (!(us->u[k].libs & libs)) continue;
+        fputc('"', f);
+        for (const char *c = us->u[k].obj; *c; c++) fputc(*c == '\\' ? '/' : *c, f);
+        fputs("\"\n", f);
+    }
+    fclose(f);
+    Args a = {0};
+    snprintf(at, sizeof at, "@%s", rsp);
+#ifdef _WIN32
+    if (t->zig_rt[0]) {  // the linker itself, with the runtime built ahead of time (its flags and libraries: link.rsp)
+        char opt[1200];
+        add(&a, t->cc);
+        add(&a, "lld-link");
+        snprintf(opt, sizeof opt, "@%s" SEP "link.rsp", t->zig_rt);
+        add(&a, opt);
+        snprintf(opt, sizeof opt, "-LIBPATH:%s", t->zig_rt);
+        add(&a, opt);
+        snprintf(opt, sizeof opt, "-OUT:%s", tmp);
+        add(&a, opt);
+        add(&a, at);
+        add(&a, t->implib);
+    } else
+#endif
+    {
+        compiler(&a, t);
+        add_split(&a, GAMELIB_SHARED);
+        add(&a, "-o");
+        add(&a, tmp);
+        add(&a, at);
+#ifdef _WIN32
+        add(&a, t->implib);
+#endif
+    }
+    PlatProc p = spawn(a.v, log);
+    args_free(&a);
+    int r = p ? wait_for(p) : 255;
+    if (r != 0) {
+        char last[300];
+        log_tail(log, last, sizeof last);
+        if (tag) LOG("[gamebuild] linking the code mod's library failed (exit %d): %s\n", r, last);
+        else LOG("[gamebuild] linking failed (exit %d): %s\n", r, last);
+        snprintf(why, why_size, "the game code didn't link");
+        return false;
+    }
+    return true;
 }
 
 // ------------------------------------------------------------------ the build
@@ -682,14 +824,44 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         snprintf(why, why_size, "the game code builder is missing from this copy of " RT_APP_NAME);
         return false;
     }
-    char work[1100], lib[1100], tmp[1100];
+    char work[1100], lib[1100], tmp[1100], mod_lib[1100] = "", mod_tmp[1100] = "";
     snprintf(work, sizeof work, "%s" SEP ".gamebuild", game_dir);
     snprintf(lib, sizeof lib, "%s" SEP "%s", game_dir, GAMELIB_NAME);
     snprintf(tmp, sizeof tmp, "%s" SEP "%s.tmp", work, GAMELIB_NAME);
     rt_remove_game_file(game_dir, ".gamebuild");
-    rt_remove_game_file(game_dir, GAMELIB_NAME);
-    rt_remove_game_file(game_dir, GAMELIB_NAME ".id");
     mkdir(work, 0755);
+    // A code mod on (runtime/codemod.h): its subsdk4 is generated too, main and sdk again with the manifest's sites, and
+    // the build is the mod's library - odyssey_game-<its first 8 hex digits>.<ext>, with its id (gamelib_id, "-", the
+    // mod's sha256, "-", the manifest's part: its hash and the runtime's HLE_FUNC list's). The vanilla library is made
+    // again only when it isn't this build's (a first install, or another version), so switching the mod off later needs
+    // no build; the mod's build never touches it.
+    CodeModState cm = {0};
+    bool havemod = codemod_build_plan(&cm, why, why_size);
+    bool want_vanilla = true;
+    if (havemod) {
+        if (!cm.base) return false;  // (why: codemod_build_plan)
+        if (!codemod_lib_name(g_lib_name, sizeof g_lib_name, cm.sha)) {
+            snprintf(why, why_size, "the code mod's library has no name");
+            return false;
+        }
+        g_codemod_manifest = codemod_sites(&cm);
+        char id[CODEMOD_ID_MAX];
+        codemod_lib_id(id, sizeof id, gamelib_id(), cm.sha256, g_codemod_manifest);
+        snprintf(g_codemod_def, sizeof g_codemod_def, "-DCODEMOD_LIB_ID=\"%s\"", id);
+        snprintf(mod_lib, sizeof mod_lib, "%s" SEP "%s", game_dir, g_lib_name);
+        snprintf(mod_tmp, sizeof mod_tmp, "%s" SEP "%s.tmp", work, g_lib_name);
+        // (the last build's stays until this one's is ready: its id says whether it is still this build's)
+        want_vanilla = !vanilla_current(game_dir);
+        LOG("[gamebuild] code mod %s: subsdk4 at %#llx, its library %s (id %s%s)\n", cm.mod->name,
+            (unsigned long long)cm.base, g_lib_name, id,
+            g_sites_arg[0] ? "" : " (no sites: the manifest isn't there)");
+    }
+    if (want_vanilla) {
+        rt_remove_game_file(game_dir, GAMELIB_NAME);
+        rt_remove_game_file(game_dir, GAMELIB_NAME ".id");
+    } else {
+        LOG("[gamebuild] %s is this build's: kept (only the code mod's library is built)\n", GAMELIB_NAME);
+    }
     if (t.zig) {
         // (#121) The compiler runs at all: a damaged zig.exe (a 190 MB file a download or an unpacking tool cut short,
         // or an antivirus changed) stopped with an illegal instruction on every file, and the setup said only "The game
@@ -730,10 +902,13 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
             "and the flags `zig cc` would give it\n");
 
     // 1. the generator, all modules at once; their finished files are compiled while it goes on
-    Gen gens[NMOD];
+    Gen gens[NMOD + 3];  // (+ the code mod's subsdk4, and main and sdk with its sites)
     int ngen = 0;
     bool ok = true;
     for (int i = 0; i < NMOD && ok; i++) {
+        // A code mod's build needs the vanilla main and sdk only when the vanilla library has to be made again; its
+        // subsdk0 objects are shared by both libraries (the mod doesn't patch it), so they are always generated.
+        if (!want_vanilla && strcmp(MODULES[i].name, "subsdk0")) continue;
         char nso[1100];
         snprintf(nso, sizeof nso, "%s" SEP "exefs" SEP "%s", game_dir, MODULES[i].name);
         if (!file_exists(nso)) {
@@ -771,25 +946,99 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         args_free(&a);
         if (!g->p) { snprintf(why, why_size, "the game code builder didn't start"); ok = false; }
     }
-    {   // the library's module list in GEN_MODS order (main, subsdk0, sdk)
-        static const char *const order[] = {"main", "subsdk0", "sdk"};
-        int n = snprintf(g_modules_def, sizeof g_modules_def, "-DGAMELIB_MODULES=");
-        for (int k = 0; k < 3; k++)
-            for (int i = 0; i < ngen; i++)
-                if (!strcmp(gens[i].m->name, order[k]))
-                    n += snprintf(g_modules_def + n, sizeof g_modules_def - n, "%sX(%s)", n > 18 ? " " : "", order[k]);
+    // the code mod's modules (the Makefile's gen-codemod): its subsdk4 (--br-all: its clang code's compressed jump
+    // tables, no HLE), then main and sdk again with the manifest's sites into their own folders
+    GenModule codemod_modules[3] = {
+        {"subsdk4", "", false, 0.11, true, false},
+        {"main", "0x7000000000", true, 0.65, false, true},
+        {"sdk", "0x7004000000", true, 0.24, false, true},
+    };
+    for (int i = 0; havemod && i < 3 && ok; i++) {
+        const GenModule *m = &codemod_modules[i];
+        char nso[1100];
+        if (m->codemod) snprintf(nso, sizeof nso, "%s", cm.path);
+        else snprintf(nso, sizeof nso, "%s" SEP "exefs" SEP "%s", game_dir, m->name);
+        if (!file_exists(nso)) {
+            snprintf(why, why_size, "the code mod's %s isn't there: %s", m->codemod ? "subsdk4" : m->name, nso);
+            ok = false;
+            break;
+        }
+        LOG("[gamebuild] %s%s: the code mod's\n", m->name, m->out0 ? " (with its sites)" : " (--br-all)");
+        Gen *g = &gens[ngen++];
+        memset(g, 0, sizeof *g);
+        g->m = m;
+        g->exit = -1;
+        snprintf(g->log, sizeof g->log, "%s" SEP "gen_%s%s.log", work, m->name, m->out0 ? "-modded" : "");
+        snprintf(g->out, sizeof g->out, "%s" SEP "%s%s", work, m->name, m->out0 ? "-modded" : "");
+        Args a = {0};
+        add(&a, t.gen);
+        if (t.gen_script[0]) add(&a, t.gen_script);
+        add(&a, m->name);
+        add(&a, nso);
+        if (m->codemod) {
+            char base[32];
+            snprintf(base, sizeof base, "%#llx", (unsigned long long)cm.base);
+            add(&a, base);
+        } else {
+            add(&a, m->base);
+        }
+        add(&a, g->out);
+        if (m->hle) { add(&a, "--hle"); add(&a, t.hle); }
+        if (m->out0 && g_sites_arg[0]) { add(&a, "--sites"); add(&a, g_sites_arg); }
+        // (the runtime's HLE_FUNC names: this generator has no runtime/ next to it, and without them the mod's sdk
+        // bodies - nvnBootstrapLoader first - would be the console's code against the runtime's stubs)
+        if (m->out0 && !strcmp(m->name, "sdk") && t.hlefuncs[0]) { add(&a, "--hle-funcs"); add(&a, t.hlefuncs); }
+        if (m->codemod) add(&a, "--br-all");
+        g->p = spawn_proc(a.v, g->log, true);
+        args_free(&a);
+        if (!g->p) { snprintf(why, why_size, "the game code builder didn't start"); ok = false; }
+    }
+    {   // the libraries' module lists in load order (tools/gamelib_entry.c): the vanilla one's (main, subsdk0, sdk) and
+        // the code mod's (main, subsdk0, subsdk4, sdk: CODEMOD_MODS in the Makefile)
+        static const char *const order[] = {"main", "subsdk0", "subsdk4", "sdk"};
+        for (int modded = 0; modded < 2; modded++) {
+            char *def = modded ? g_modded_modules_def : g_modules_def;
+            size_t cap = modded ? sizeof g_modded_modules_def : sizeof g_modules_def;
+            int n = snprintf(def, cap, "-DGAMELIB_MODULES=");
+            for (int k = 0; k < 4; k++) {
+                bool present = false;
+                for (int i = 0; i < ngen && !present; i++) {
+                    const GenModule *m = gens[i].m;
+                    // (the vanilla list: the vanilla modules; the code mod's: its own modules and subsdk0, whose
+                    // objects both libraries share - the mod doesn't patch it)
+                    bool mine = modded ? (m->out0 || m->codemod || !strcmp(m->name, "subsdk0")) : !(m->out0 || m->codemod);
+                    if (!mine || strcmp(m->name, order[k])) continue;
+                    present = true;
+                }
+                if (present) n += snprintf(def + n, cap - n, "%sX(%s)", n > 18 ? " " : "", order[k]);
+            }
+        }
     }
 
+    double share_sum = 0;  // the generators' shares together (a code mod's build has two sets of them)
+    for (int i = 0; i < ngen; i++) share_sum += gens[i].m->share;
     Units units = {0};
-    int queued[NMOD] = {0};  // chunk files of each module put in units so far
-    bool tables[NMOD] = {false};
+    int queued[NMOD + 3] = {0};  // chunk files of each module put in units so far
+    bool tables[NMOD + 3] = {false};
     int next = 0, jobs = o->jobs < 1 ? 1 : o->jobs > 64 ? 64 : o->jobs;
     if (getenv("ODYSSEY_GAME_JOBS")) jobs = atoi(getenv("ODYSSEY_GAME_JOBS")) < 1 ? 1 : atoi(getenv("ODYSSEY_GAME_JOBS")) > 64 ? 64 : atoi(getenv("ODYSSEY_GAME_JOBS"));  // (tests: a Steam Deck's 8)
     struct { PlatProc p; int unit; } run[64];
     int nrun = 0;
     unsigned long long done_bytes = 0;
     double shown = 0;
-    add_unit(&units, t.entry, work, "gamelib_entry", false);
+    // The library entries (tools/gamelib_entry.c) come first and are compiled last, once every module's table exists:
+    // one per library this build makes, each listing its modules and (a code mod's) its own id.
+    int nentries = 0;
+    if (want_vanilla) {
+        add_unit(&units, t.entry, work, "gamelib_entry", false, LIB_VANILLA);
+        units.u[units.n - 1].entry = true;
+        nentries++;
+    }
+    if (havemod) {
+        add_unit(&units, t.entry, work, "gamelib_entry-codemod", false, LIB_CODEMOD);
+        units.u[units.n - 1].entry = true;
+        nentries++;
+    }
     while (ok) {
         // generator progress, newly finished files
         bool gens_done = true;
@@ -817,23 +1066,32 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
             if (g->exit != 0) gens_done = false;
             for (; queued[i] < g->files; queued[i]++) {
                 char src[1100], stem[64];
-                snprintf(stem, sizeof stem, "%s_%03d", g->m->name, queued[i]);
-                snprintf(src, sizeof src, "%s" SEP "%s.c", g->out, stem);
-                add_unit(&units, src, work, stem, true);
+                snprintf(stem, sizeof stem, "%s%s_%03d", g->m->name, g->m->out0 ? "-modded" : "", queued[i]);
+                snprintf(src, sizeof src, "%s" SEP "%s_%03d.c", g->out, g->m->name, queued[i]);
+                add_unit(&units, src, work, stem, true, module_libs(g->m));
             }
             if (g->exit == 0 && !tables[i]) {
                 char src[1100], stem[64];
-                snprintf(stem, sizeof stem, "%s_table", g->m->name);
-                snprintf(src, sizeof src, "%s" SEP "%s.c", g->out, stem);
-                add_unit(&units, src, work, stem, true);
+                snprintf(stem, sizeof stem, "%s%s_table", g->m->name, g->m->out0 ? "-modded" : "");
+                snprintf(src, sizeof src, "%s" SEP "%s_table.c", g->out, g->m->name);
+                add_unit(&units, src, work, stem, true, module_libs(g->m));
+                // the code mod's sites (gen.py --sites: <module>_sites.c, the registrations its code's checks read)
+                if (g->m->out0 && g_sites_arg[0]) {
+                    snprintf(src, sizeof src, "%s" SEP "%s_sites.c", g->out, g->m->name);
+                    if (file_exists(src)) {
+                        snprintf(stem, sizeof stem, "%s-modded_sites", g->m->name);
+                        add_unit(&units, src, work, stem, true, LIB_CODEMOD);
+                    }
+                }
                 tables[i] = true;
             }
             gen_frac += g->m->share * (g->exit == 0 ? 1 : g->n ? (double)g->ci / (double)g->n : 0);
         }
+        if (share_sum > 0) gen_frac /= share_sum;
         if (!ok) break;
         for (int k = 0; k < units.n; k++) written += units.u[k].bytes;
 
-        // compiles (unit 0, the entry, last: it lists the modules' tables, which come at the end). The biggest file
+        // compiles (the libraries' entries last: they list the modules' tables, which come at the end). The biggest file
         // waiting goes first: a few files hold enormous functions (7,000-10,000 lines) that take many minutes alone,
         // and started late they were the whole build's tail (the generator itself takes seconds, so they're all
         // waiting soon). next: the files started so far.
@@ -845,7 +1103,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         if (order_old < 0) order_old = getenv("ODYSSEY_GAME_ORDER_OLD") != NULL;
         while (nrun < jobs) {
             int pick = -1;
-            for (int k = 1; k < units.n; k++) {
+            for (int k = nentries; k < units.n; k++) {
                 if (units.u[k].started) continue;
                 if (pick < 0) { pick = k; continue; }
                 int gk = !order_old && units.u[k].longest > 3000 ? units.u[k].longest : 0;
@@ -865,7 +1123,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
                     continue;
                 }
             }
-            PlatProc p = start_compile(&t, &units.u[pick], false);
+            PlatProc p = start_compile(&t, &units.u[pick]);
             if (!p) { snprintf(why, why_size, "the compiler didn't start"); ok = false; break; }
             units.u[pick].started = true;
             units.u[pick].t_start = plat_now_ns();
@@ -896,11 +1154,12 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
             run[k--] = run[--nrun];
         }
         if (!ok) break;
-        if (gens_done && next == units.n - 1 && nrun == 0) {  // (all but the entry, unit 0, done)
+        if (gens_done && next == units.n - nentries && nrun == 0) {  // (all but the libraries' entries, done)
             int cold = 0;
             for (int k = 0; k < units.n; k++) cold += units.u[k].cold;
             LOG("[gamebuild] %d files: %d compiled (%d without optimization: no function that runs), %d reused from the "
-                "last build; by %.0f s\n", units.n - 1, units.n - 1 - reused, cold, reused, (plat_now_ns() - t0) / 1e9);
+                "last build; by %.0f s\n", units.n - nentries, units.n - nentries - reused, cold, reused,
+                (plat_now_ns() - t0) / 1e9);
             break;
         }
 
@@ -920,77 +1179,42 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     for (int i = 0; i < ngen; i++)
         if (gens[i].p && gens[i].exit < 0) stop(gens[i].p);
 
-    // 2. the entry (the modules' tables), then link
+    // 2. the entries (each library's modules), then the links
     if (ok) {
         if (o->progress) o->progress(shown > 0.95 ? shown : 0.95, "Finishing...");
-        PlatProc p = start_compile(&t, &units.u[0], true);
-        int r = p ? wait_for(p) : 255;
-        if (r != 0) {
-            char last[300];
-            log_tail(units.u[0].log, last, sizeof last);
-            LOG("[gamebuild] compiling %s failed (exit %d): %s\n", units.u[0].src, r, last);
-            snprintf(why, why_size, "the game code didn't compile");
-            ok = false;
-        }
-    }
-    if (ok) {
-        char rsp[1100], log[1100];
-        snprintf(rsp, sizeof rsp, "%s" SEP "link.rsp", work);
-        snprintf(log, sizeof log, "%s" SEP "link.log", work);
-        FILE *f = fopen(rsp, "wb");
-        if (f) {
-            for (int k = 0; k < units.n; k++) {  // (forward slashes: the response file's backslashes are escapes)
-                fputc('"', f);
-                for (const char *c = units.u[k].obj; *c; c++) fputc(*c == '\\' ? '/' : *c, f);
-                fputs("\"\n", f);
+        for (int k = 0; k < nentries && ok; k++) {
+            Unit *e = &units.u[k];
+            PlatProc p = start_compile(&t, e);
+            int r = p ? wait_for(p) : 255;
+            if (r != 0) {
+                char last[300];
+                log_tail(e->log, last, sizeof last);
+                LOG("[gamebuild] compiling %s failed (exit %d): %s\n", e->src, r, last);
+                snprintf(why, why_size, "the game code didn't compile");
+                ok = false;
             }
-            fclose(f);
-        }
-        Args a = {0};
-        char at[1200];
-        snprintf(at, sizeof at, "@%s", rsp);
-#ifdef _WIN32
-        if (t.zig_rt[0]) {  // the linker itself, with the runtime built ahead of time (its flags and libraries: link.rsp)
-            char opt[1200];
-            add(&a, t.cc);
-            add(&a, "lld-link");
-            snprintf(opt, sizeof opt, "@%s" SEP "link.rsp", t.zig_rt);
-            add(&a, opt);
-            snprintf(opt, sizeof opt, "-LIBPATH:%s", t.zig_rt);
-            add(&a, opt);
-            snprintf(opt, sizeof opt, "-OUT:%s", tmp);
-            add(&a, opt);
-            add(&a, at);
-            add(&a, t.implib);
-        } else
-#endif
-        {
-            compiler(&a, &t);
-            add_split(&a, GAMELIB_SHARED);
-            add(&a, "-o");
-            add(&a, tmp);
-            add(&a, at);
-#ifdef _WIN32
-            add(&a, t.implib);
-#endif
-        }
-        PlatProc p = f ? spawn(a.v, log) : 0;
-        args_free(&a);
-        int r = p ? wait_for(p) : 255;
-        if (r != 0) {
-            char last[300];
-            log_tail(log, last, sizeof last);
-            LOG("[gamebuild] linking failed (exit %d): %s\n", r, last);
-            snprintf(why, why_size, "the game code didn't link");
-            ok = false;
         }
     }
-    if (ok) {
+    if (ok && want_vanilla) ok = link_library(&t, work, tmp, NULL, &units, LIB_VANILLA, why, why_size);
+    if (ok && havemod) ok = link_library(&t, work, mod_tmp, "codemod", &units, LIB_CODEMOD, why, why_size);
+    if (ok && want_vanilla) {
         remove(lib);
         char idp[1100];
         snprintf(idp, sizeof idp, "%s.id", lib);
         FILE *f = NULL;
         if (rename(tmp, lib) != 0 || !(f = fopen(idp, "wb")) || fprintf(f, "%s\n", gamelib_id()) < 0) {
+            snprintf(why, why_size, "the game code couldn't be saved");
+            ok = false;
+        }
+        if (f) fclose(f);
+    }
+    if (ok && havemod) {
+        char id[CODEMOD_ID_MAX], idp[1100];
+        codemod_lib_id(id, sizeof id, gamelib_id(), cm.sha256, g_codemod_manifest);
+        snprintf(idp, sizeof idp, "%s.id", mod_lib);
+        FILE *f = NULL;
+        remove(mod_lib);  // (Windows' rename doesn't replace; and the last build's is no longer this one's)
+        if (rename(mod_tmp, mod_lib) != 0 || !(f = fopen(idp, "wb")) || fprintf(f, "%s\n", id) < 0) {
             snprintf(why, why_size, "the game code couldn't be saved");
             ok = false;
         }

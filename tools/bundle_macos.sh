@@ -20,9 +20,11 @@ case "$VERSION" in
     v*) VERSION="${VERSION#v}" ;;
 esac
 GEN_HELPER=build/helper/odysseygen
+GEN_PY=build/gen-venv/bin/python  # (tools/hle_funcs.py: the runtime's HLE_FUNC names, gamelib-src/hle_funcs.txt)
 ZIG=build/zig
 [ -x "$EXE" ] || { echo "no $EXE"; exit 1; }
 [ -x "$GEN_HELPER/odysseygen" ] || { echo "no $GEN_HELPER (make gen-helper)"; exit 1; }
+[ -x "$GEN_PY" ] || { echo "no $GEN_PY (make gen-helper)"; exit 1; }
 [ -x "$ZIG/zig" ] || { echo "no $ZIG (tools/fetch_zig.sh)"; exit 1; }
 # the app must hold no game code: that's built on the player's machine (grep without -q: with pipefail, nm cut off
 # early would hide a match)
@@ -38,6 +40,8 @@ cp -R "$ZIG" "$C/Resources/zig"
 mkdir "$C/Resources/gamelib-src"
 cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
    "$C/Resources/gamelib-src/"
+# (gen.py --hle-funcs: a code mod's sdk gets the runtime's HLE bodies; this generator has no runtime/ next to it)
+"$GEN_PY" tools/hle_funcs.py runtime "$C/Resources/gamelib-src/hle_funcs.txt"
 # the app icon from the 512 px PNG (sips + iconutil), the window / Dock icon at run time, the menu font, the shader list
 IS=$(mktemp -d)/icon.iconset
 mkdir -p "$IS"
@@ -49,6 +53,9 @@ cp docs/icon/icon_512.png "$IS/icon_512x512.png"
 iconutil -c icns "$IS" -o "$C/Resources/icon.icns"
 cp docs/icon/icon_512.png "$C/Resources/icon.png"
 cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_programs.txt README.md LICENSE "$C/Resources/"
+# the code mods' manifests (runtime/codemod.c codemod_manifest_path, runtime/gamebuild.c codemod_sites: the sites a mod
+# hooks, which the game code built with it carries), next to the app as in the Windows zip and the Linux package
+mkdir -p "$C/Resources/data/mods/smoo-plus" && cp data/mods/smoo-plus/*.json "$C/Resources/data/mods/smoo-plus/"
 mkdir -p "$C/Resources/lang" && cp runtime/ui/lang/*.txt "$C/Resources/lang/"
 L="$C/Resources/licenses"
 mkdir -p "$L"

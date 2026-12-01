@@ -201,14 +201,20 @@ typedef struct {
     int warmup;          // WARMUP_*: how long the start replays known pipelines (nvn/vulkan/exec.c vk_pipeline_prewarm)
     bool mute_unfocused; // no sound while the window isn't in front (services/audio.c)
     bool discord_presence; // the kingdom and time played on the player's Discord profile (runtime/discord.c)
-    bool online;         // "Online multiplayer": the console has a network - nn::nifm says so, so the game's online
-                         // features may run (hle/nifm.c; its sockets and lookups go through services/bsd.c,
-                         // services/sfdnsres.c). Off by default: vanilla, as on a Switch with no connection.
-                         // ODYSSEY_ONLINE=0/1 overrides it.
+    bool online;         // "Online multiplayer (SMOO-Plus)": the console has a network - nn::nifm says so, so the game's
+                         // online features may run (hle/nifm.c; its sockets and lookups go through services/bsd.c,
+                         // services/sfdnsres.c) - and a known code mod (SMOO-Plus) in mods/ runs (runtime/mods.h
+                         // MOD_CODE_NEEDS_ONLINE). Off by default: vanilla, as on a Switch with no connection and no
+                         // code mod, whatever is in mods/. ODYSSEY_ONLINE=0/1 overrides it (the menu's Mods tab:
+                         // Online).
     bool config_at_start;  // the configuration page before the game at every start (runtime/ui/setup.mm config_run)
     bool check_updates;  // look for a newer release at start (runtime/updater.c)
     char gpu[128];       // the graphics card by its Vulkan name, "" = automatic (nvn/vulkan/device.c; read at start;
                          // ODYSSEY_GPU=<index> overrides)
+    char player_name[33];  // the account nickname the game and a code mod's server see, as the Switch account's: at
+                           // most 32 bytes of UTF-8; "" = Link (settings_player_name; services/acc.c; read at start)
+    char smoo_server[96];  // the online mod's server the menu picked, "host:port"; "" = no choice, ask in the game
+                           // (settings_smoo_server; runtime/smooit.c, hle/swkbd.c)
     // HDR (nvn/vulkan/device.c swapchain, exec.c present_view and the game's HDR composite, maxwell/translate.c
     // comp_hdr): an HDR10 window (PQ, BT.2020) where the display offers it, and the game's own highlights kept above
     // SDR white instead of its tone curve flattening them (native, not an expansion of the finished picture)
@@ -276,8 +282,15 @@ void settings_save(void);
 bool settings_restore_switch(char *backup, size_t backup_size);
 // The console mode in effect this run (read once: a change applies at the next start; ODYSSEY_HANDHELD=1 / =0 overrides)
 bool settings_handheld(void);
-// The setting `online` (the console's network), or ODYSSEY_ONLINE=0 / 1 (vanilla: false)
-bool settings_online(void);
+bool settings_online(void);  // the setting `online` (Online multiplayer (SMOO-Plus): the network and the code mods), or
+                             // ODYSSEY_ONLINE=0 / 1 (vanilla: false)
+// The account nickname (services/acc.c; a code mod's server shows it): ODYSSEY_PLAYER_NAME, else the setting
+// `player_name`, else "Link"; at most 32 bytes of UTF-8 (a character is never split)
+const char *settings_player_name(void);
+// The online mod's server for one run: ODYSSEY_SMOO_SERVER ("host:port"; empty = unset), else the setting `smoo_server`
+// ("" = no choice). Read when the mod's keyboard appears, so a choice made in the menu applies at once. The menu offers
+// smoo.it's list and the mod's own keyboard prompts are filled in from it (runtime/smooit.h); with "", nothing changes.
+const char *settings_smoo_server(void);
 // The game's dynamic resolution this run (read once; ODYSSEY_GAME_DYNRES=0 / =1 overrides)
 bool settings_game_dynres(void);
 // The language code to serve the game ("es", "en-US", ...): the setting, or the host locale for LANG_AUTO

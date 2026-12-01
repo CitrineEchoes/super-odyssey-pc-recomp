@@ -1,7 +1,10 @@
 // Loads the recompiled game code library (runtime/gamelib.h).
 #include "gamelib.h"
+#include "gamelib_codemod.h"  // GamelibCodeMods (one of a code mod's libraries: not in gamelib.h, which is GAMELIB_ID's)
 #include "gamelib_cpu.h"
 
+#include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +15,7 @@
 #endif
 
 #include "code_patches.h"
+#include "codemod.h"
 #include "paths.h"
 #include "rt.h"
 
@@ -92,7 +96,8 @@ static bool id_same(const char *id) {
     return false;
 }
 
-// The library's id file (<library>.id, written next to it by the build): its gamelib_id, read without loading it.
+// The vanilla library's id file (<library>.id, written next to it by the build): its gamelib_id, read without loading
+// it. (A code mod's library has its own: id_mod_matches.)
 static bool id_matches(const char *lib) {
     char path[1100], id[128] = {0};
     snprintf(path, sizeof path, "%s.id", lib);
@@ -104,10 +109,33 @@ static bool id_matches(const char *lib) {
     return id_same(id);
 }
 
+// A code mod's library's: its id (codemod.h), with the mod on the one this start looks for - its build, its CPU level and
+// its manifest's hash. With the mod off the vanilla library is the one loaded; a modded one is still its own (it is the
+// code mod's build's), so gamelib_present says it is there.
+static bool id_mod_matches(const char *lib) {
+    char path[1100], id[CODEMOD_ID_MAX] = {0};
+    snprintf(path, sizeof path, "%s.id", lib);
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    size_t n = fread(id, 1, sizeof id - 1, f);
+    fclose(f);
+    while (n && (id[n - 1] == '\n' || id[n - 1] == '\r')) id[--n] = 0;
+    return codemod_id_matches(id);
+}
+
 static bool exists(const char *p) {
     FILE *f = fopen(p, "rb");
     if (f) fclose(f);
     return f != NULL;
+}
+
+// A library's file next to `dir` (the one a name was found in)
+static void beside(char *out, size_t cap, const char *at, const char *name) {
+    snprintf(out, cap, "%s", at);
+    char *s = strrchr(out, '/'), *b = strrchr(out, '\\');
+    if (b > s) s = b;
+    if (s) snprintf(s + 1, cap - (size_t)(s + 1 - out), "%s", name);
+    else snprintf(out, cap, "%s", name);
 }
 
 // The places to look, in order (gamelib.h). Returns how many were filled.
@@ -119,6 +147,25 @@ static int candidates(const char *game_dir, char out[3][1100]) {
     if (rt_resource(GAMELIB_NAME, NULL, exe_side, sizeof exe_side) && exists(exe_side))
         snprintf(out[n++], 1100, "%s", exe_side);
     if (game_dir) snprintf(out[n++], 1100, "%s/%s", game_dir, GAMELIB_NAME);
+    return n;
+}
+
+// The code mod's library next to the vanilla one (odyssey_game-<its first 8 hex digits>.<ext>, runtime/codemod.h): the one
+// make gen / the setup built with the mod on, so switching the mod off keeps it and builds nothing again. With the mod on
+// and no library built by that build yet (has_id false: its generator's sites changed - make gen makes it again): none.
+static int modded_candidates(const char *game_dir, char out[3][1100], bool *has_id) {
+    char name[64];
+    const CodeModState *cm = codemod_state();
+    if (has_id) *has_id = false;
+    if (!cm->mod || !codemod_lib_name(name, sizeof name, cm->sha)) return 0;
+    int n = 0;
+    char vanilla[3][1100];
+    int nv = candidates(game_dir, vanilla);
+    for (int i = 0; i < nv && n < 3; i++) {
+        beside(out[n], 1100, vanilla[i], name);
+        if (has_id && exists(out[n]) && id_mod_matches(out[n])) *has_id = true;
+        n++;
+    }
     return n;
 }
 
@@ -168,16 +215,48 @@ static bool lib_file_ok(const char *path) {
     return ok;
 }
 
+// A code mod's library's file name: odyssey_game-<8 hex digits><the ext GAMELIB_NAME has> (codemod.h codemod_lib_name)
+static bool modded_lib_name(const char *entry) {
+    const char *dot = strrchr(GAMELIB_NAME, '.');
+    size_t n = strlen("odyssey_game-");
+    if (!dot) return false;
+    for (size_t i = 0; i < 8; i++)
+        if (!isxdigit((unsigned char)entry[n + i])) return false;
+    return !strncmp(entry, "odyssey_game-", n) && !strcmp(entry + n + 8, dot);
+}
+
 bool gamelib_present(const char *game_dir) {
     if (g_tables) return true;
     char c[3][1100];
-    int n = candidates(game_dir, c);
+    bool modded = modded_candidates(game_dir, c, NULL) > 0;  // (a code mod on: its library, built with it; gamelib_load)
+    int n = modded ? modded_candidates(game_dir, c, NULL) : candidates(game_dir, c);
     for (int i = 0; i < n; i++)
-        if (exists(c[i]) && id_matches(c[i]) && lib_file_ok(c[i])) return true;
+        if (exists(c[i]) && (modded ? id_mod_matches(c[i]) : id_matches(c[i])) && lib_file_ok(c[i])) return true;
+    // Without a code mod, a code mod's library (next to the vanilla place) is still a library this build has - this
+    // build's code with the mod's: the setup finds it there instead of building the vanilla one again.
+    if (modded) return false;
+    char v[3][1100];
+    int nv = candidates(game_dir, v);
+    for (int i = 0; i < nv; i++) {
+        char dir[1100];
+        beside(dir, sizeof dir, v[i], "");
+        DIR *d = opendir(dir[0] ? dir : ".");
+        if (!d) continue;
+        struct dirent *e;
+        bool found = false;
+        while (!found && (e = readdir(d))) {
+            if (!modded_lib_name(e->d_name)) continue;
+            char at[1300];
+            snprintf(at, sizeof at, "%s%c%s", dir[0] ? dir : ".", dir[0] ? '/' : ' ', e->d_name);
+            found = exists(at) && id_mod_matches(at) && lib_file_ok(at);
+        }
+        closedir(d);
+        if (found) return true;
+    }
     return false;
 }
 
-static const GameLibTables *open_lib(const char *path) {
+static const GameLibTables *open_lib(const char *path, bool modded) {
 #ifdef _WIN32
     HMODULE h = LoadLibraryA(path);
     if (!h) { snprintf(g_error, sizeof g_error, "can't load %s (error %lu)", path, GetLastError()); return NULL; }
@@ -189,29 +268,38 @@ static const GameLibTables *open_lib(const char *path) {
 #endif
     if (!entry) { snprintf(g_error, sizeof g_error, "%s: not game code", path); return NULL; }
     const GameLibTables *t = entry();
-    if (!t || t->abi != GAMELIB_ABI || !t->id || !id_same(t->id)) {
+    if (!t || t->abi != GAMELIB_ABI || !t->id || !(id_same(t->id) || (modded ? id_mod_matches(path) : codemod_id_matches(t->id)))) {
         snprintf(g_error, sizeof g_error, "%s was built for another version", path);
         return NULL;  // (left loaded: nothing of it runs)
     }
     return t;
 }
 
-bool gamelib_load(const char *game_dir, char *why, size_t why_size) {
+bool gamelib_tried(void) {
     static bool tried;
-    if (!tried) {
-        tried = true;
+    if (tried) return true;
+    tried = true;
+    return false;
+}
+
+bool gamelib_load(const char *game_dir, char *why, size_t why_size) {
+    if (!gamelib_tried()) {
         snprintf(g_error, sizeof g_error, "the game code hasn't been built yet: `make gen`, then `make` (README.md)");
         char c[3][1100];
-        int n = candidates(game_dir, c);
+        // a code mod on (runtime/codemod.h): its library (the vanilla one is always there too, for the mod off); without
+        // one: the vanilla one, as before
+        bool has_id = false;
+        bool modded = modded_candidates(game_dir, c, &has_id) > 0 && has_id;  // (none built by this build: not loaded)
+        int n = modded ? modded_candidates(game_dir, c, NULL) : candidates(game_dir, c);
         const char *env = getenv("ODYSSEY_GAME_LIB");
         for (int i = 0; i < n && !g_tables; i++) {
             if (!exists(c[i])) continue;
-            bool given = i == 0 && env && *env;  // ODYSSEY_GAME_LIB: loaded as given, the library's own id decides
-            if (!given && !id_matches(c[i])) {
+            bool given = !modded && i == 0 && env && *env;  // ODYSSEY_GAME_LIB: loaded as given, the library's own id decides
+            if (!given && !(modded ? id_mod_matches(c[i]) : id_matches(c[i]))) {
                 snprintf(g_error, sizeof g_error, "%s was built for another version", c[i]);
                 continue;
             }
-            g_tables = open_lib(c[i]);
+            g_tables = open_lib(c[i], modded);
             if (g_tables) {
                 char mods[160] = "";
                 for (uint32_t k = 0; k < g_tables->nmodules; k++)
@@ -226,3 +314,30 @@ bool gamelib_load(const char *game_dir, char *why, size_t why_size) {
 }
 
 const GameLibTables *gamelib_tables(void) { return g_tables; }
+
+bool gamelib_is_modded(void) {
+    const GameLibTables *g = gamelib_tables();
+    for (uint32_t i = 0; g && i < g->nmodules; i++)
+        if (!strcmp(g->modules[i].name, "subsdk4")) return true;
+    return false;
+}
+
+void gamelib_codemods(GamelibCodeMods *out) {
+    memset(out, 0, sizeof *out);
+    const GameLibTables *g = gamelib_tables();
+    if (!g || !g->id || !gamelib_is_modded()) return;
+    // GAMELIB_ID, "-", the mod's sha256, "-", its manifest's hash: what the library needs. With that mod on, it is the
+    // mod's (codemod_id_matches: this start's); without one, the library's name says the mod - which has to be there
+    (void)codemod_id_matches(g->id);
+    const char *t = strstr(g->id, CODEMOD_ID_MARK);
+    size_t n = strlen(GAMELIB_ID) + 1;
+    if (!t || strlen(g->id) < n + 64 + 17) return;
+    snprintf(out->ids[0], sizeof out->ids[0], "%s", g->id + n - 1);  // ("-<sha256>-<manifest>")
+    const CodeModState *cm = codemod_state();
+    if (cm->mod) snprintf(out->names[0], sizeof out->names[0], "%s", cm->mod->name);
+    else {
+        char sha[17];
+        if (codemod_lib_for_id(g->id, sha)) snprintf(out->names[0], sizeof out->names[0], "%.8s", sha);
+    }
+    out->n = 1;
+}

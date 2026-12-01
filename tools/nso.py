@@ -14,6 +14,7 @@ class Nso:
         assert raw[:4] == b'NSO0', path
         flags = struct.unpack_from('<I', raw, 0xC)[0]
         self.build_id = raw[0x40:0x60].rstrip(b'\0').hex()
+        self.sdk_version = struct.unpack_from('<I', raw, 0x30)[0]
         segs = []
         for i in range(3):
             file_off, mem_off, dec_size = struct.unpack_from('<III', raw, 0x10 + i * 0x10)
@@ -43,6 +44,12 @@ class Nso:
         rel = lambda i: mod0 + struct.unpack_from('<i', self.image, mod0 + 4 + i * 4)[0]
         self.dynamic, self.bss_start, self.bss_end = rel(0), rel(1), rel(2)
         self.eh_start, self.eh_end, self.module_obj = rel(3), rel(4), rel(5)
+        # An NSO has no ELF headers: MOD0's eh_frame_hdr/eh_frame_hdr_end describe PT_EH_FRAME, whose contents
+        # (the .eh_frame_hdr) are followed by .eh_frame. A Nintendo build's header pointer can be all zeros (no
+        # header), and clang/LLD's can be empty or mispositioned: then .eh_frame is found by its first CIE.
+        self.position = self.eh_end if self.eh_end and self.eh_end < len(self.image) else 0
+        if not self._is_cie(self.position):
+            self.position = self._find_cie()
         dyn = {}
         needed = []
         off = self.dynamic
@@ -75,6 +82,27 @@ class Nso:
                 for i in range(n):
                     r_off, r_info, r_add = struct.unpack_from('<QQq', self.image, b + i * 24)
                     self.relocs.append((r_off, r_info & 0xFFFFFFFF, r_info >> 32, r_add))
+
+    def _is_cie(self, off):
+        """A CIE wholly inside the image: length, CIE id 0, version 1, the 'zR' augmentation (what the LLD build
+        puts in every FDE's CIE)."""
+        if off <= 0 or off + 16 > len(self.image):
+            return False
+        n = self.u32(off)
+        return 4 < n < len(self.image) - off and self.u32(off + 4) == 0 and self.image[off + 8] == 1 and \
+            bytes(self.image[off + 9:off + 12]) in (b'zR\0', b'zPL')
+
+    def _find_cie(self):
+        """The first CIE: the first CIE signature starting before the read-only data's end (the .eh_frame comes after
+        the .eh_frame_hdr that LLD can leave somewhere else, and CIE signatures are rare in data)."""
+        hi = self.rodata[0] + self.rodata[1]
+        pat = b'\x01zR\0'
+        i = self.image.find(pat, 0, hi)
+        while i >= 0:
+            if self._is_cie(i - 9):  # (version at byte 9 of the CIE)
+                return i - 9
+            i = self.image.find(pat, i + 1, hi)
+        return 0
 
     def cstr(self, off):
         end = self.image.index(b'\0', off)

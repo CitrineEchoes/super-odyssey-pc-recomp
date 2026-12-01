@@ -73,6 +73,9 @@ static inline IpcBuf *in_buf(IpcReq *req, int i) {
 Service *service_new(const char *name, ServiceHandler h, void *state);
 Service *service_lookup(const char *name);  // from the registry (services/*.c)
 void ipc_return_object(IpcResp *resp, Service *s);
+// The generic answer (success, 0x40 zero bytes, the [ipc] STUB line): service_lookup's fallback, and services/ssl.c's
+// answer while ODYSSEY_SSL_TRACE is off.
+void ipc_stub_handler(Service *s, IpcReq *req, IpcResp *resp);
 
 typedef struct { const char *name; ServiceHandler handler; } ServiceDef;
 #ifdef __APPLE__

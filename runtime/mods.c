@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "hle.h"
+#include "paths.h"  // rt_data_root (mods_codemod_scan asks the game files)
 #include "settings.h"
 #include "localization.h"
 #include "code_patches.h"
@@ -91,6 +92,209 @@ static ModInfo *add(ModInfo **v, int *n, int *cap, const char *id) {
     return m;
 }
 
+// ---- code mods: the exefs/ a mod has
+enum { CODEMOD_NONE, CODEMOD_SUBSDK4, CODEMOD_OTHER };
+enum { SHA_UNKNOWN, SHA_UNREADABLE, SHA_KNOWN };
+
+// "subsdk<digit>", nothing after it: the digit (-1: not one)
+static int subsdk_number(const char *name) {
+    if (strncasecmp(name, "subsdk", 6) || !isdigit((unsigned char)name[6]) || name[7]) return -1;
+    return name[6] - '0';
+}
+
+// A mod's exefs/: sub 4 is a code mod (a LibHakkun module); any other numbered sub-exefs is a module this doesn't
+// support. main and the patches (.ips, .pchtxt, ...) aren't modules (CODEMOD_NONE: they still can't be used).
+static int exefs_kind(const char *dir) {
+    DIR *d = opendir(dir);
+    if (!d) return CODEMOD_NONE;
+    int kind = CODEMOD_NONE;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        int n = subsdk_number(e->d_name);
+        char p[1400];
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        if (n == 4 && !is_dir(p)) kind = CODEMOD_SUBSDK4;
+        else if (n > 0 && !is_dir(p) && kind != CODEMOD_SUBSDK4) kind = CODEMOD_OTHER;
+    }
+    closedir(d);
+    return kind;
+}
+
+// ---- sha256 (a code mod's identity: its NSO build id is all zeros)
+typedef struct { uint32_t h[8]; uint64_t n; uint8_t buf[64]; size_t k; } Sha256;
+static const uint32_t K256[64] = {
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
+    0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+    0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08,
+    0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+#define ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
+static void sha_block(Sha256 *s, const uint8_t *p) {
+    uint32_t w[64];
+    for (int i = 0; i < 16; i++)
+        w[i] = (uint32_t)p[4 * i] << 24 | (uint32_t)p[4 * i + 1] << 16 | (uint32_t)p[4 * i + 2] << 8 | p[4 * i + 3];
+    for (int i = 16; i < 64; i++) {
+        uint32_t s0 = ROR(w[i - 15], 7) ^ ROR(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        uint32_t s1 = ROR(w[i - 2], 17) ^ ROR(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint32_t a = s->h[0], b = s->h[1], c = s->h[2], d = s->h[3], e = s->h[4], f = s->h[5], g = s->h[6], h = s->h[7];
+    for (int i = 0; i < 64; i++) {
+        uint32_t t1 = h + (ROR(e, 6) ^ ROR(e, 11) ^ ROR(e, 25)) + ((e & f) ^ (~e & g)) + K256[i] + w[i];
+        uint32_t t2 = (ROR(a, 2) ^ ROR(a, 13) ^ ROR(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+        h = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
+    }
+    s->h[0] += a, s->h[1] += b, s->h[2] += c, s->h[3] += d, s->h[4] += e, s->h[5] += f, s->h[6] += g, s->h[7] += h;
+}
+static void sha_init(Sha256 *s) {
+    static const uint32_t iv[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+                                   0x5be0cd19};
+    memcpy(s->h, iv, sizeof iv);
+    s->n = s->k = 0;
+}
+static void sha_bytes(Sha256 *s, const void *p, size_t n) {
+    const uint8_t *b = p;
+    s->n += n;
+    for (; n; n--) {
+        s->buf[s->k++] = *b++;
+        if (s->k == 64) sha_block(s, s->buf), s->k = 0;
+    }
+}
+static void sha_done(Sha256 *s, uint8_t out[32]) {
+    uint64_t bits = s->n * 8;
+    uint8_t pad[72] = {0x80};
+    size_t n = s->k < 56 ? 56 - s->k : 120 - s->k;
+    for (int i = 0; i < 8; i++) pad[n + i] = (uint8_t)(bits >> (56 - 8 * i));
+    sha_bytes(s, pad, n + 8);
+    for (int i = 0; i < 8; i++)
+        out[4 * i] = (uint8_t)(s->h[i] >> 24), out[4 * i + 1] = (uint8_t)(s->h[i] >> 16),
+        out[4 * i + 2] = (uint8_t)(s->h[i] >> 8), out[4 * i + 3] = (uint8_t)s->h[i];
+}
+// The file's sha256 into sha: SHA_KNOWN, SHA_UNKNOWN (no such file) or SHA_UNREADABLE
+static int sha256_file(const char *path, uint8_t sha[32]) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return SHA_UNKNOWN;
+    Sha256 s;
+    sha_init(&s);
+    static uint8_t buf[1 << 16];
+    size_t n;
+    int r = SHA_KNOWN;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) sha_bytes(&s, buf, n);
+    if (ferror(f)) r = SHA_UNREADABLE;
+    fclose(f);
+    if (r == SHA_KNOWN) sha_done(&s, sha);
+    return r;
+}
+
+// A mod's exefs/ folders: the one next to its romfs/ (mods/Luigi/romfs -> mods/Luigi/exefs) and the console layouts'
+// below it (mods/Luigi/atmosphere/contents/<title id>/exefs, mods/contents/<title id>/exefs). An exefs/ mod's own
+// folder (mods/Luigi/exefs) is its only one. n (at most 3) are put in out.
+static int code_dirs(const char *id, char out[3][600]) {
+    char p[512];
+    snprintf(p, sizeof p, "%s", id);
+    size_t n = strlen(p);
+    if (n > 6 && (!strcasecmp(p + n - 6, "/romfs") || !strcasecmp(p + n - 6, "/exefs"))) p[n -= 6] = 0;
+    int k = 0;
+    snprintf(out[k++], 600, MODS_DIR "/%s/exefs", p);
+    snprintf(out[k++], 600, MODS_DIR "/%s/atmosphere/contents/" TITLE_ID "/exefs", p);
+    snprintf(out[k++], 600, MODS_DIR "/%s/contents/" TITLE_ID "/exefs", p);
+    return k;
+}
+
+// A file of one of those folders ("subsdk4"), the first that has it: true, out = its host path
+static bool code_file(const char *id, const char *file, char *out, size_t cap) {
+    char dirs[3][600];
+    int n = code_dirs(id, dirs);
+    struct stat sb;
+    for (int i = 0; i < n; i++) {
+        snprintf(out, cap, "%s/%s", dirs[i], file);
+        if (stat(out, &sb) == 0 && !S_ISDIR(sb.st_mode)) return true;
+    }
+    out[0] = 0;
+    return false;
+}
+
+// The game version a mod's code is built for: main's build id (a code mod is all zeros there)
+static bool game_matches(const CodeMod *cm) {
+    char h[0x48] = {0};
+    const Module *main = loader_module("main");  // (loading: the first file; NULL: ask the file)
+    if (main) {
+        uint64_t id = 0;
+        for (int i = 0; i < 8; i++) id = id << 8 | main->build_id[i];
+        return id == cm->game_buildid;
+    }
+    char path[1024];
+    snprintf(path, sizeof path, "%s/extracted/exefs/main", rt_data_root());  // (main.c boot: the game files in extracted/)
+    FILE *f = fopen(path, "rb");
+    if (!f || fread(h, 1, sizeof h, f) != sizeof h) {
+        if (f) fclose(f);
+        return false;
+    }
+    fclose(f);
+    if (memcmp(h, "NSO0", 4)) return false;
+    uint64_t id = 0;
+    for (int i = 0; i < 8; i++) id = id << 8 | (uint8_t)h[0x40 + i];
+    return id == cm->game_buildid;
+}
+
+// A known code mod's state on this OS (code_state's rule, apart from the files): ACTIVE when the mod runs here, else
+// NEEDS_GAME (another game version), NEEDS_OS (this OS can't map its code: Windows and macOS without page-congruent
+// aliases) or NEEDS_ONLINE (Online multiplayer (SMOO-Plus) off: a code mod is for online play). `os`: the OS asked
+// (CODEMOD_OS_*); `online`: the setting's answer.
+int mods_code_state(bool game_matches, const CodeMod *cm, int os, bool online) {
+    if (!game_matches) return MOD_CODE_NEEDS_GAME;
+    if (!codemod_runs_on(cm, os)) return MOD_CODE_NEEDS_OS;
+    return online ? MOD_CODE_ACTIVE : MOD_CODE_NEEDS_ONLINE;
+}
+
+// This build's OS, for a code mod's rule (codemod_runs_on) and the words the log and the Mods tab use: Windows and macOS
+// map a module's pages twice only where the alias has the same offset in its page(s) as its source, so only the recomp
+// fork's build runs there (runtime/codemod.h).
+int mods_code_os(void) {
+#if defined(_WIN32)
+    return CODEMOD_OS_WINDOWS;
+#elif defined(__APPLE__)
+    return CODEMOD_OS_MACOS;
+#else
+    return CODEMOD_OS_LINUX;
+#endif
+}
+
+// A mod's code: CODEMOD_NONE, or why it can't run - MOD_CODE_UNKNOWN (not a known code mod), MOD_CODE_OTHER (not a
+// subsdk4), MOD_CODE_NEEDS_GAME (a known one, for another game version), MOD_CODE_NEEDS_OS (a known one, for this game,
+// whose code this OS can't map) or MOD_CODE_NEEDS_ONLINE (a known one, with Online multiplayer (SMOO-Plus) off);
+// MOD_CODE_ACTIVE: it can run. Its subsdk4 is hashed once here (`known` says which ones this build runs: runtime/codemod.c's
+// codemod_known; the test's, its own) and the hash kept (m->code_sha256: mods_codemod_scan reads it, no second read of the
+// file).
+static int code_state(ModInfo *m, const CodeMod *(*known)(const uint8_t sha256[32])) {
+    m->code_state = MOD_CODE_NONE;
+    if (!m->code) return MOD_CODE_NONE;
+    char dirs[3][600], path[1400];
+    int n = code_dirs(m->id, dirs), kind = CODEMOD_NONE;
+    for (int i = 0; i < n && kind == CODEMOD_NONE; i++) kind = exefs_kind(dirs[i]);  // (its own exefs/ first)
+    if (kind == CODEMOD_OTHER) {
+        m->code_state = MOD_CODE_OTHER;
+        return MOD_CODE_OTHER;
+    }
+    if (kind != CODEMOD_SUBSDK4 || !code_file(m->id, "subsdk4", path, sizeof path)) return MOD_CODE_NONE;  // (main, patches: as before)
+    if (sha256_file(path, m->code_sha256) != SHA_KNOWN) {
+        m->code_state = MOD_CODE_UNKNOWN;
+        return MOD_CODE_UNKNOWN;
+    }
+    const CodeMod *cm = known(m->code_sha256);
+    if (!cm) {
+        m->code_state = MOD_CODE_UNKNOWN;
+        return MOD_CODE_UNKNOWN;
+    }
+    snprintf(m->code_name, sizeof m->code_name, "%s", cm->name);
+    snprintf(m->code_game, sizeof m->code_game, "%s", cm->game_name);
+    m->code_state = mods_code_state(game_matches(cm), cm, mods_code_os(), settings_online());
+    return m->code_state;
+}
+
 // The romfs/ and exefs/ folders under mods/ (the console layout's are 5 levels down)
 static void scan(const char *rel, int depth, ModInfo **v, int *n, int *cap) {
     char dirp[1100];
@@ -131,6 +335,20 @@ static int mod_cmp(const void *a, const void *b) {
     return c ? c : strcasecmp(x->id, y->id);
 }
 
+// One code mod at a time: the ones that would run are the ACTIVE ones that are on (its state alone: scan_once's rule,
+// mods_codemod_scan) - and with more than one, none does, and the log says which (and why).
+static void single_mod_rule(ModInfo *v, int n) {
+    int on = 0;
+    for (int i = 0; i < n; i++) on += v[i].code_state == MOD_CODE_ACTIVE && v[i].on;
+    if (on <= 1) return;
+    for (int i = 0; i < n; i++)
+        if (v[i].code_state == MOD_CODE_ACTIVE) v[i].code_blocked = true;
+    LOG("[mods] %d code mods are on and only one can run: none of them will", on);
+    for (int i = 0; i < n; i++)
+        if (v[i].code_state == MOD_CODE_ACTIVE && v[i].on) LOG(", %s", v[i].name);
+    LOG("\n");
+}
+
 static void scan_once(void) {
     pthread_mutex_lock(&g_lock);
     if (!g_scanned) {
@@ -150,16 +368,92 @@ static void scan_once(void) {
                 break;
             }
         }
+        // one code mod at a time: two on, and neither runs (the menu says why, code_blocked). Each subsdk4 is hashed once
+        // here (code_state), and mods_codemod_scan reads that hash: no second read of the file.
+        for (int i = 0; i < n; i++) if (v[i].code) code_state(&v[i], codemod_known);
+        single_mod_rule(v, n);
         if (n > 1) qsort(v, n, sizeof *v, mod_cmp);
         g_mods = v, g_nmods = n;
         for (int i = 0; i < n; i++) {
             int pf = 0, mine;
             if (v[i].code) code_patches_count(v[i].id, &pf, &mine);
-            LOG("[mods] %s (mods/%s): %s, %d game files%s, %d patch files%s\n", v[i].name, v[i].id, v[i].on ? "on" : "off",
-                v[i].files, v[i].romfs ? "" : " (code only)", pf, v[i].code && !pf ? " (exefs without IPS / pchtxt: can't be used)" : "");
+            static char patches[96];
+            snprintf(patches, sizeof patches, " (%d IPS / pchtxt patch file%s)", pf, pf == 1 ? "" : "s");
+            const char *state = "";
+            if (!v[i].romfs) state = pf ? patches : " - code patches only, can't be used";
+            else if (v[i].code_state == MOD_CODE_NEEDS_GAME) {
+                static char why[96];  // (one line at a time: LOG below prints it before the next mod's)
+                snprintf(why, sizeof why, " (its code mod is for game %s, and these game files aren't)", v[i].code_game);
+                state = why;
+            }
+            else if (v[i].code_state == MOD_CODE_NEEDS_OS) {
+                // (the same words on Windows and macOS: both map a module's pages twice only where the alias has the same
+                // offset in its page(s) as its source)
+                static char why_os[160];
+                snprintf(why_os, sizeof why_os, " (its code mod can't run on %s: this build of it maps memory in a way only "
+                          "Linux supports - use the recomp fork's build)",
+                          mods_code_os() == CODEMOD_OS_WINDOWS ? "Windows" : "macOS");
+                state = why_os;
+            }
+            else if (v[i].code_state == MOD_CODE_NEEDS_ONLINE)
+                state = " (its code mod needs Online multiplayer (SMOO-Plus) on - Mods > Online)";
+            else if (v[i].code_state == MOD_CODE_UNKNOWN) state = " (its code mod isn't one this version knows: can't be used)";
+            else if (v[i].code_state == MOD_CODE_OTHER) state = " (its code mod isn't a subsdk4: can't be used)";
+            else if (v[i].code_blocked) state = " (another code mod is on: only one can run)";
+            else if (v[i].code_state == MOD_CODE_ACTIVE) state = v[i].on ? " (its code mod runs)" : " (its code mod is off)";
+            else if (v[i].code) state = pf ? patches : " (its code patches can't be used)";
+            LOG("[mods] %s (mods/%s): %s, %d files%s%s%s\n", v[i].name, v[i].id, v[i].on ? "on" : "off", v[i].files,
+                v[i].code_name[0] ? ", code mod " : "", v[i].code_name, state);
         }
     }
     pthread_mutex_unlock(&g_lock);
+}
+
+// The one code mod that runs at this start (runtime/codemod.h): its folder, the file, its hash and its name. The ones
+// that count are the code mods that run or would (ACTIVE, NEEDS_GAME, NEEDS_OS, NEEDS_ONLINE; on) - scan_once has marked
+// all of them code_blocked when more than one is on, and then none runs. The file was hashed once (scan_once: pick->sha256).
+bool mods_codemod_scan(CodeModState *state) {
+    scan_once();
+    memset(state, 0, sizeof *state);
+    const ModInfo *pick = NULL;
+    int on = 0;
+    for (int i = 0; i < g_nmods; i++) {
+        if (!g_mods[i].on || g_mods[i].code_blocked) continue;
+        if (g_mods[i].code_state == MOD_CODE_ACTIVE) on++;
+        else if (g_mods[i].code_state == MOD_CODE_NEEDS_GAME) {
+            on++;
+            LOG("[mods] %s is on, and its code mod is for game %s (these game files aren't): the game code stays the "
+                "vanilla library's\n", g_mods[i].name, g_mods[i].code_game);
+        }
+        else if (g_mods[i].code_state == MOD_CODE_NEEDS_OS) {
+            on++;
+            LOG("[mods] %s is on, and its code mod can't run on %s (its memory mapping needs Linux; the recomp fork's "
+                "build of the same release can): the game code stays the vanilla library's\n", g_mods[i].name,
+                mods_code_os() == CODEMOD_OS_WINDOWS ? "Windows" : "macOS");
+        }
+        else if (g_mods[i].code_state == MOD_CODE_NEEDS_ONLINE) {
+            on++;
+            LOG("[mods] %s is on, and its code mod needs Online multiplayer (SMOO-Plus) on (Mods > Online): the game code "
+                "stays the vanilla library's\n", g_mods[i].name);
+        }
+    }
+    if (on > 1) {  // (not with the other one on: one at a time, and only one runs; single_mod_rule says which)
+        LOG("[mods] %d code mods are on and only one can run: none of them will\n", on);
+        return false;
+    }
+    for (int i = 0; i < g_nmods && !pick; i++)
+        if (g_mods[i].on && !g_mods[i].code_blocked && g_mods[i].code_state == MOD_CODE_ACTIVE) pick = &g_mods[i];
+    if (on != 1 || !pick) return false;
+    char path[1400];
+    if (!code_file(pick->id, "subsdk4", path, sizeof path)) return false;
+    memcpy(state->sha256, pick->code_sha256, sizeof state->sha256);
+    const CodeMod *cm = codemod_known(state->sha256);
+    if (!cm) return false;
+    state->mod = cm;
+    snprintf(state->path, sizeof state->path, "%s", path);
+    for (int i = 0; i < 8; i++) snprintf(state->sha + 2 * i, 3, "%02x", state->sha256[i]);
+    LOG("[mods] code mod %s: mods/%s, %s (%s)\n", cm->name, pick->id, path, state->sha);
+    return true;
 }
 
 int mods_count(void) {
