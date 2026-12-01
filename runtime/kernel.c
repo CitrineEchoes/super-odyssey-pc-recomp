@@ -270,6 +270,17 @@ void rt_unwind_point(void) {
 }
 
 static KThread *g_main_kthread;  // (the game's main thread: the sampler's ODYSSEY_SAMPLE_THREAD=main)
+// The game's time-critical threads - Switch priority 30 or higher (a lower number): its sound threads at 28 - one step
+// above normal on the host too. All of the game's threads ran at the host's normal priority, so on a CPU with few
+// threads the loading threads of a kingdom trip (7 of them, priority 43-48) and the renderer's took the sound thread's
+// turns and the music cut out (#209). Only raised - the loaders stay normal: one starved below normal while holding a
+// core's gate would hold up the main thread. ODYSSEY_GUEST_PRIO_HIGH=<n>: up to that priority (0: none raised).
+static bool guest_prio_high(int prio) {
+    static int limit = -2;
+    if (limit == -2) limit = ENV("ODYSSEY_GUEST_PRIO_HIGH") ? atoi(ENV("ODYSSEY_GUEST_PRIO_HIGH")) : 30;
+    return limit > 0 && prio <= limit;
+}
+
 static void *thread_main(void *arg) {
     KThread *t = arg;
     t_cur = t;
@@ -277,6 +288,7 @@ static void *thread_main(void *arg) {
     { char tn[16]; snprintf(tn, sizeof tn, "g%llu c%d p%d", (unsigned long long)t->id, t->gate, t->prio); prctl(PR_SET_NAME, tn); }
 #endif
     crash_handler_install();
+    if (guest_prio_high(t->prio)) plat_thread_guest_priority(true);
     if (t == g_main_kthread) { extern void sampler_main_thread(void); sampler_main_thread(); }
     rt_set_fpcr(0);
     if (!setjmp(t->unwind)) {
@@ -913,6 +925,7 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
     case 0x0D: {  // SetThreadPriority
         KObject *o = handle_get((uint32_t)x[0]);
         if (o) ((KThread *)o)->prio = (int)x[1];
+        if (o && (KThread *)o == t_cur) plat_thread_guest_priority(guest_prio_high((int)x[1]));  // (its own: see thread_main)
         x[0] = o ? R_OK : R_INVALID_HANDLE;
         break;
     }

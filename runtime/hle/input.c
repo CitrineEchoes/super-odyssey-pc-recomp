@@ -802,11 +802,13 @@ static void motion_push(uint64_t now) {
         // mostly plain throws, a spin only when the real gyro's noise tipped it (#204, #145), and the real pose (how the
         // controller was held) turned it into an up throw. Now the pose is held at rest while it shakes, and the spin
         // throw button flicks: the same shake (the swing), turning steadily about y.
-        // (the Shake button too: with Cappy on Mario's head a shake is the spin throw #204 expected; out, the homing
-        // attack, and held while rolling, the rolls - neither asks for a direction. ODYSSEY_SHAKE_TURN_Z=1: about z, as before)
-        static int turn_z = -1;
-        if (turn_z < 0) turn_z = getenv("ODYSSEY_SHAKE_TURN_Z") && atoi(getenv("ODYSSEY_SHAKE_TURN_Z"));
-        bool flick = now < atomic_load(&flick_inject_until_ns) || !turn_z;
+        // (the Shake button: a shake again - up and down, turning about z, no direction - as before 1.0.10. 1.0.10-1.2.0
+        // gave it the spin throw's sideways turn, and held, that turn read as one long swing: one roll or one throw per
+        // press instead of a roll after roll while held (#168), and it did what the Spin throw button does (#145, #204).
+        // The spin throw is the Spin throw button's. ODYSSEY_SHAKE_FLICK=1: the Shake button turns sideways, as 1.0.10.)
+        static int shake_flick = -1;
+        if (shake_flick < 0) shake_flick = getenv("ODYSSEY_SHAKE_FLICK") && atoi(getenv("ODYSSEY_SHAKE_FLICK"));
+        bool flick = now < atomic_load(&flick_inject_until_ns) || shake_flick;
         // (the up throw button, #145: the same swing turning about x - up / down; ODYSSEY_UP_TURN=<rate>: its rate, tests)
         static float up_turn = 0;
         if (up_turn == 0) up_turn = getenv("ODYSSEY_UP_TURN") ? (float)atof(getenv("ODYSSEY_UP_TURN")) : 4.0f;  // (tested: +4 Cappy straight up; -4 a spin)

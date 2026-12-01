@@ -19,6 +19,7 @@ void plat_sleep_until_ns(uint64_t t) {
     nanosleep(&ts, NULL);
 }
 void plat_commit(uint64_t addr, uint64_t size) { (void)addr, (void)size; }
+void plat_thread_guest_priority(bool high) { (void)high; }
 const char *plat_symbol(uint64_t pc, uint64_t *offset) { (void)pc, *offset = 0; return NULL; }
 void plat_print_backtrace(void) {}
 

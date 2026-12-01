@@ -66,6 +66,10 @@ void plat_thread_realtime(uint64_t period_ns);  // periodic timing thread (vsync
 // the priority to give plat_thread_boost_end. (Windows; elsewhere nothing - raising a priority needs privileges.)
 int plat_thread_boost_begin(void);
 void plat_thread_boost_end(int old);
+// The calling guest thread one step above normal (high: a Switch priority the game gives its time-critical threads,
+// such as its sound) or back to normal (runtime/kernel.c thread_main, SetThreadPriority). Linux: a lower nice value
+// where allowed (fails quietly without the privilege); macOS: nothing.
+void plat_thread_guest_priority(bool high);
 
 // ---- process
 void plat_init(void);                                // first thing in main()

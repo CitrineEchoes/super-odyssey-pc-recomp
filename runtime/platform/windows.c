@@ -63,6 +63,9 @@ int plat_thread_boost_begin(void) {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     return old;
 }
+void plat_thread_guest_priority(bool high) {
+    SetThreadPriority(GetCurrentThread(), high ? THREAD_PRIORITY_ABOVE_NORMAL : THREAD_PRIORITY_NORMAL);
+}
 void plat_thread_boost_end(int old) {
     if (old != THREAD_PRIORITY_ERROR_RETURN && old < THREAD_PRIORITY_TIME_CRITICAL) SetThreadPriority(GetCurrentThread(), old);
 }

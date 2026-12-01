@@ -1362,6 +1362,17 @@ static void tab_display(void) {
 }
 
 // Graphics: how sharp and clean the 3D image is (resolution, upscaling, anti-aliasing, DLSS, textures)
+// (#227) Under the upscaler's mode: with a fixed Resolution the mode doesn't set the render size (device.c: only
+// Match display and 100% let it) - said where the mode is chosen, not only in Resolution's description.
+static void temporal_fixed_res_note(void) {
+    if (g_settings.res_mode == RES_MATCH || g_settings.res_mode == RES_DISPLAY || settings_handheld()) return;
+    opt_disable_next();
+    opt_action("Mode's render size", "Not used: Resolution is fixed",
+               "Quality, Balanced and Performance pick the render size only with Graphics > Resolution set to 100% or "
+               "Match display. With a fixed resolution the game renders at that size whatever the mode (and at or above "
+               "the display's size the upscaler only anti-aliases), so the modes perform the same.");
+}
+
 static void tab_graphics(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##graphics", scale);
@@ -1546,6 +1557,7 @@ static void tab_graphics(void) {
         opt_choice(backend == TEMPORAL_XESS ? "XeSS mode" : backend == TEMPORAL_FSR4 ? "FSR 4 mode" :
                    backend == TEMPORAL_FSR2 ? "FSR 2 mode" : "FSR 3.1 mode",
                    settings_temporal_mode(), modes, DLSS_MODE_COUNT, DLSS_QUALITY, help);
+        temporal_fixed_res_note();
         const char *status = *settings_temporal_mode() == DLSS_OFF ? "Off" : backend == TEMPORAL_FSR2 ?
             (vk_fsr2_available() ? "FSR 2" : "Regular rendering") : backend == TEMPORAL_XESS ?
             (vk_xess_available() ? "XeSS" : "Regular rendering") : backend == TEMPORAL_FSR4 && vk_fsr4_available() ? "FSR 4 ML" :
@@ -1558,6 +1570,7 @@ static void tab_graphics(void) {
         opt_choice("DLSS mode", &g_settings.dlss_mode, modes, DLSS_MODE_COUNT, DLSS_OFF,
                    "DLAA anti-aliases at display resolution. Quality, Balanced and Performance render at progressively "
                    "lower resolutions. Changes apply during play; history resets while the new mode is prepared.");
+        temporal_fixed_res_note();
         opt_next_dropdown();
         opt_choice("DLSS preset", &g_settings.dlss_preset, presets, DLSS_PRESET_COUNT, DLSS_PRESET_DEFAULT,
                    "Model hint for NVIDIA DLSS. Default uses K for DLAA/Quality/Balanced and M for Performance. Changes during play.");
@@ -2067,8 +2080,8 @@ static void tab_mods(float scale) {
                       "If two mods change the same file, the one higher in the list wins.\n\nCode mods: IPS and pchtxt "
                       "patches in a mod's exefs folder work (mods/<Mod name>/exefs/...) - switching one on or off "
                       "rebuilds the patched parts of the game code at the next start. Of the mods that add their own "
-                      "program (subsdk), Super Mario Odyssey: Online 0.6.0-pre (game 1.0.0) runs, with Online "
-                      "multiplayer on; others can't be used.";
+                      "program (subsdk), only the SMOO-Plus builds listed in docs/smoo-plus.md run (game 1.0.0, with "
+                      "Online multiplayer on); others can't be used.";
     opt_begin("##mods", scale);
     int n = mods_count();
     opt_section(mods_changed() ? "Mods - restart the game to apply" : "Mods");
@@ -2611,9 +2624,9 @@ static void tab_about(void) {
         static const char *const names[] = {"Shake", "Homing throw"};
         int i = g_settings.shake_homing ? 1 : 0;
         if (opt_choice("Shake button and key", &i, names, 2, 0,
-                       "What the shake button and key do. Shake: the controller shaken while held, as on the Switch - "
-                       "with Cappy on Mario's head that is a spin throw; with Cappy out, a homing attack; and the shake "
-                       "moves (shaking a pole, rolling faster). Homing throw: one press throws Cappy and sends it homing "
+                       "What the shake button and key do. Shake: the controller shaken up and down while held, as on the "
+                       "Switch - with Cappy on Mario's head a throw; with Cappy out, a homing attack; and the shake moves "
+                       "(roll after roll while held, shaking a pole). The spin throw is the Spin throw button's. Homing throw: one press throws Cappy and sends it homing "
                        "at the nearest target (with Cappy already out: the homing attack alone) - never a spin; the Spin "
                        "throw button does that (#137)."))
             g_settings.shake_homing = i;

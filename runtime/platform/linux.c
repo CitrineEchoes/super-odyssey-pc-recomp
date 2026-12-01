@@ -185,6 +185,7 @@ void plat_thread_realtime(uint64_t period_ns) {
 }
 int plat_thread_boost_begin(void) { return 0; }  // (see platform.h)
 void plat_thread_boost_end(int old) { (void)old; }
+void plat_thread_guest_priority(bool high) { setpriority(PRIO_PROCESS, (id_t)gettid(), high ? -5 : 0); }
 
 // ---- process
 // Started from a desktop there is no terminal: stdout / stderr go to SuperOdysseyRecomp.log in the default data folder,
