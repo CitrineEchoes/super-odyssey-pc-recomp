@@ -24,6 +24,7 @@
 #include "motion_gate.h"
 #include "dsu.h"
 #include "../switch2.h"
+#include "../xinput_fallback.h"
 
 enum {
     BTN_A = 0, BTN_B, BTN_X, BTN_Y, BTN_LSTICK, BTN_RSTICK, BTN_L, BTN_R, BTN_ZL, BTN_ZR, BTN_PLUS, BTN_MINUS,
@@ -1182,6 +1183,7 @@ void input_handle_event(const SDL_Event *e) {
     if (!scanned) {
         scanned = true;
         switch2_start();  // Switch 2 controllers over Bluetooth (settings.ini `switch2`): virtual gamepads, from their own thread
+        xinput_fallback_start();  // (Windows: an XInput controller SDL doesn't list - a streaming host's virtual one)
         int n = 0;
         SDL_JoystickID *ids = SDL_GetGamepads(&n);
         for (int i = 0; i < n; i++) {
