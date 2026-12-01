@@ -14,6 +14,7 @@
 #include "maxwell/shader.h"
 #include "nvn.h"
 #include "renderer.h"
+#include "metal_view.h"
 
 static id<MTLDevice> dev;
 static id<MTLCommandBuffer> cmdbuf;
@@ -367,6 +368,8 @@ static id<MTLTexture> view_texture(NvnTexture *t, const NvnTextureView *v, bool 
     if (!has_view || !v->setmask) return base;
     MTLPixelFormat pf = (v->setmask & 4) ? renderer_pixel_format(v->format) : base.pixelFormat;
     NSUInteger lv0 = (v->setmask & 1) ? v->base_level : 0;
+    if (base.textureType == MTLTextureType3D && lv0 >= base.mipmapLevelCount)
+        lv0 = base.mipmapLevelCount - 1;
     NSUInteger nlv = (v->setmask & 1) && v->num_levels ? v->num_levels : base.mipmapLevelCount - lv0;
     NSUInteger ly0 = (v->setmask & 2) ? v->min_layer : 0;
     if (base.textureType != MTLTextureTypeCube && base.textureType != MTLTextureTypeCubeArray && ly0 >= base.arrayLength)
@@ -416,6 +419,7 @@ static void begin_pass(void) {
         renderer_mark_gpu_owned(t);
         id<MTLTexture> tex = view_texture(t, &st.rt.cview[i], st.rt.has_cview[i], true, nil);
         rp.colorAttachments[i].texture = tex;
+        metal_set_3d_render_plane(rp.colorAttachments[i], st.rt.has_cview[i] ? &st.rt.cview[i] : NULL);
         rp.colorAttachments[i].loadAction = MTLLoadActionLoad;
         // reshaped output: areas outside the game's 16:9 drawing (interiors, fades) start black each frame
         extern bool renderer_texture_first_write(NvnTexture *t);
