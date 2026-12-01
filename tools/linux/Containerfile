@@ -10,6 +10,32 @@ ARG DEBIAN_FRONTEND=noninteractive
 # retry a whole update+install. APT::Update::Error-Mode (apt 2.4 in 22.04 has it) makes an update fail when a list
 # can't be fetched; apt_update below also checks the output, which works with any apt and was tested with a stub.
 RUN printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAPT::Update::Error-Mode "any";\n' > /etc/apt/apt.conf.d/80-retries
+# The image's Ubuntu sources go through apt's mirror method (mirror+file:, apt 2.4 in 22.04): on 2026-12-01
+# archive.ubuntu.com and security.ubuntu.com were unreachable from GitHub's runners for over ten minutes,
+# while azure.archive.ubuntu.com (the mirror GitHub's own Ubuntu runners use) and mirrors.edge.kernel.org answered
+# and carry all four jammy pockets, so the amd64 image lists all three and apt moves on to the next mirror when one
+# fails. arm64 is left alone: its image uses ports.ubuntu.com/ubuntu-ports, which these mirrors don't carry. The
+# rewrite matches ubuntu:22.04's /etc/apt/sources.list exactly ("deb http://archive.ubuntu.com/ubuntu/ jammy main
+# restricted", "deb http://security.ubuntu.com/ubuntu/ jammy-security main restricted", trailing slash); if a future
+# base image changes that and nothing is rewritten, the build stops here instead of silently using one host.
+RUN set -eu; \
+    if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+        printf '%s\n' \
+            'http://azure.archive.ubuntu.com/ubuntu/' \
+            'http://archive.ubuntu.com/ubuntu/' \
+            'http://mirrors.edge.kernel.org/ubuntu/' > /etc/apt/ubuntu-mirrors.txt; \
+        sed -i -e 's|^deb http://archive\.ubuntu\.com/ubuntu/|deb mirror+file:/etc/apt/ubuntu-mirrors.txt|' \
+               -e 's|^deb http://security\.ubuntu\.com/ubuntu/|deb mirror+file:/etc/apt/ubuntu-mirrors.txt|' \
+            /etc/apt/sources.list; \
+        if ! grep -q '^deb mirror+file:/etc/apt/ubuntu-mirrors.txt ' /etc/apt/sources.list; then \
+            echo "apt mirrors: /etc/apt/sources.list had no archive.ubuntu.com / security.ubuntu.com deb line - the base image's sources changed" >&2; \
+            exit 1; \
+        fi; \
+        if grep -qE '^deb[[:space:]]+http://(archive|security)\.ubuntu\.com/ubuntu/' /etc/apt/sources.list; then \
+            echo "apt mirrors: a deb line still points at archive.ubuntu.com / security.ubuntu.com after the rewrite" >&2; \
+            exit 1; \
+        fi; \
+    fi
 RUN set -eu; \
     # Retry a whole sequence for about ten minutes (waits 20+40+80+160+300 s), then fail. Every attempt starts at
     # apt-get update: a half-finished update is not continued.
