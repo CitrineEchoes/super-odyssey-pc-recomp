@@ -546,3 +546,4 @@ One switch for the network and for SMOO-Plus: on, the game can reach the interne
 Your name for other players on an online mod's server, as your Switch account's nickname. Up to 32 characters; empty: Link. Applies the next time the game starts. ||| 你在在线 Mod 服务器上给其他玩家看的名字，如同你的 Switch 账号昵称。最多 32 个字符；留空：Link。下次启动游戏时生效。
 \n\nNeeds Online multiplayer (SMOO-Plus) on. ||| \n\n需要开启“在线多人游戏 (SMOO-Plus)”。
 Turn Online multiplayer (SMOO-Plus) on to load the list. ||| 开启“在线多人游戏 (SMOO-Plus)”以加载列表。
+A code mod: %s. This build of it can't run on %s (its memory mapping needs Linux); the recomp fork's build of the same release can.\n\n ||| 代码 Mod：%s。这个版本无法在 %s 上运行（它的内存映射需要 Linux）；同一版本的 recomp 分支构建可以运行。\n\n

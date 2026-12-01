@@ -149,10 +149,14 @@ static void region_remove(uint64_t addr) {
     }
 }
 
-// A code mod's rtld slot (rt.h RTLD_BASE/RTLD_SIZE: below the window) and its aliases (rtld.c: a module's RW view of its
-// .text and .rodata, where the code mod writes the game's code) are listed like the window's memory, so the SDK never maps
-// over them and QueryMemory tells where an alias is. Vanilla: nothing is on either.
-static bool in_rtld_slot(uint64_t addr) { return rtld_on() && addr >= RTLD_BASE && addr < RTLD_BASE + RTLD_SIZE; }
+// A code mod's rtld slot (rt.h RTLD_BASE/RTLD_SIZE: below the window; on macOS at a free 16 MB of its own, 0: none this
+// boot) and its aliases (rtld.c: a module's RW view of its .text and .rodata, where the code mod writes the game's code)
+// are listed like the window's memory, so the SDK never maps over them and QueryMemory tells where an alias is. Vanilla:
+// nothing is on either.
+static bool in_rtld_slot(uint64_t addr) {
+    uint64_t base = RTLD_BASE;  // (a constant outside macOS)
+    return rtld_on() && base && addr >= base && addr < base + RTLD_SIZE;
+}
 static bool rtld_alias_contains(uint64_t addr) {
     for (int i = 0, n = rtld_alias_count(); i < n; i++) {
         uint64_t a, s, src;
@@ -164,8 +168,10 @@ static bool rtld_alias_contains(uint64_t addr) {
 // Only the reserved guest window [GUEST_LO, GUEST_HI) can hold guest memory: the address space around it is reported
 // inaccessible (type 0x10), not free. Reported free, the SDK's random pick for a mapping could land outside the window
 // (seen once: the hid shared memory at 0x7af5cdf400) - on host memory, or on nothing (a crash at start-up).
-// (A code mod's rtld is below the window: its slot is reported free - rtld.c's search of the ASLR region for an alias -
-// until it is listed: kernel_init.)
+// That is the whole gap below the window too, on macOS most of it: macOS keeps 0xFC0000000-0x7000000000 for itself, and
+// the code mod's rtld slot sits below that (rt.h RTLD_BASE). Nothing of it is ever reported usable.
+// (A code mod's rtld is below the window: its slot and its aliases are listed like the window's memory - kernel_init -
+// and an address in the slot, or on an alias, is answered from that list, as rtld.c's search of the ASLR region reads it.)
 static void query_memory(uint64_t addr, uint64_t out) {
     uint64_t prev_end = GUEST_LO;
     uint64_t info[5] = {0};  // addr, size, type|attr<<32, perm|ipc<<32, device|pad<<32
@@ -215,8 +221,12 @@ static void check_map(const char *what, uint64_t addr, uint64_t size) {
             (unsigned long long)addr, (unsigned long long)size, (unsigned long long)HLE_HEAP,
             (unsigned long long)(HLE_HEAP + HLE_HEAP_SIZE), (unsigned long long)HLE_BASE, (unsigned long long)(HLE_BASE + HLE_SIZE));
     if (addr >= GUEST_LO && addr + size <= GUEST_HI) return;
-    if (rtld_on() && addr >= RTLD_BASE && addr + size <= GUEST_LO && (in_rtld_slot(addr) || rtld_alias_contains(addr)))
-        return;  // (a code mod's own: rtld's slot and the aliases, both below the window)
+    // (a code mod's own: rtld's slot and the aliases, both below the window. macOS' slot is 0 when there was no free
+    // 16 MB for it, and the mod doesn't run then - base 0 is never "any address below the window")
+    uint64_t rtld_base = RTLD_BASE;
+    if (rtld_on() && rtld_base && addr >= rtld_base && addr + size <= GUEST_LO &&
+        (in_rtld_slot(addr) || rtld_alias_contains(addr)))
+        return;
     LOG("[kernel] %s at %llx+%llx: outside the guest window %llx-%llx\n", what, (unsigned long long)addr,
         (unsigned long long)size, (unsigned long long)GUEST_LO, (unsigned long long)GUEST_HI);
 }
@@ -1070,8 +1080,9 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
     case 0x74: case 0x75: {  // MapProcessMemory(dst, process, src, size) / UnmapProcessMemory(dst, process, src, size)
         // A code mod's LibHakkun (hk/hook/MapUtil.cpp mapRoToRw) maps an RW alias of each module's .text and .rodata with
         // svc 0x74, of its own process (GetInfo 65001's handle), and writes the game's code through it: the alias has to be
-        // the same physical pages as the original (rtld.c's aliases: platform.h plat_alias, Linux - one per module, made
-        // before a code mod's init). Without a code mod nothing maps an alias: as before.
+        // the same physical pages as the original (rtld.c's aliases: platform.h plat_alias - Linux's shared mappings,
+        // macOS' Mach VM remaps, Windows' section views - one per module, made before a code mod's init). Without a code
+        // mod nothing maps an alias: as before.
         uint64_t process = x[1] & 0xffffffffu, src = x[2], size = x[3];
         if (!loader_module("subsdk4") || process != PSEUDO_PROCESS)
             FATAL("unimplemented svc 0x%x at %llx (x0=%llx x1=%llx x2=%llx x3=%llx)\n", imm, pc, x[0], x[1], x[2], x[3]);
@@ -1098,9 +1109,9 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
                 break;
             }
             if (!plat_alias(x[0], src, size))
-                FATAL("svc 0x74: no alias of %#llx+%#llx at %#llx: the alias address isn't 64 KB-congruent with its "
-                      "source, and Windows can only map a view there: this build of the mod can't run on Windows (its "
-                      "memory mapping needs Linux; use the recomp fork's build)\n", (unsigned long long)src,
+                FATAL("svc 0x74: no alias of %#llx+%#llx at %#llx: the alias isn't at the same offset in its page as its "
+                      "source, and Windows and macOS can only share a page there: this build of the mod can't run on this "
+                      "OS (its memory mapping needs Linux; use the recomp fork's build)\n", (unsigned long long)src,
                       (unsigned long long)size, (unsigned long long)x[0]);
             region_insert(x[0], size, 7, 3, false);  // (MemoryState_Alias: what QueryMemory says there, so nothing maps over it)
             LOG("[kernel] MapProcessMemory %#llx <- %#llx+%#llx (a code mod's RW alias)\n", (unsigned long long)x[0],
@@ -1249,14 +1260,27 @@ void kernel_init(void) {
         region_add(m->base + m->ro_off, m->data_off - m->ro_off, 3, 1);
         region_add(m->base + m->data_off, m->size - m->data_off, 4, 3);
     }
-    // A code mod's rtld image (below the window: rt.h RTLD_BASE; its pages, as every module's here) and the RW aliases of
-    // every module (rtld.c: made at the boot's start, before a code mod's init). Both listed, so QueryMemory reports them.
+    // A code mod's rtld image (below the window: rt.h RTLD_BASE, on macOS the free 16 MB its reservation found; its
+    // pages, as every module's here) and the RW aliases of every module (rtld.c: made at the boot's start, before a code
+    // mod's init). Both listed, so QueryMemory reports them.
     uint64_t rb, rs, rto, rts, rro, rrs, rdo, rds;
-    if (loader_rtld_image(&rb, &rs, &rto, &rts, &rro, &rrs, &rdo, &rds)) {
+    bool rtld_image = loader_rtld_image(&rb, &rs, &rto, &rts, &rro, &rrs, &rdo, &rds);
+    if (rtld_image) {
         region_add(rb + rto, rro - rto, 3, 5);
         region_add(rb + rro, rdo - rro, 3, 1);
         region_add(rb + rdo, rs - rdo, 4, 3);
     }
+#ifdef __APPLE__
+    // ... and the rest of the slot, below GUEST_LO with the image: the runtime's own reservation, which the guest never
+    // maps. Listed as inaccessible so a query there is answered from this map: the image is the next region below the
+    // window, and the gap after it would otherwise be reported as the space past the window's start (macOS' own range).
+    if (rtld_on() && RTLD_BASE) {
+        uint64_t base = RTLD_BASE, end = base + RTLD_SIZE;
+        uint64_t image_lo = rtld_image ? rb + rto : end, image_hi = rtld_image ? rb + rs : end;
+        if (base < image_lo) region_insert(base, image_lo - base, 0x10, 0, false);
+        if (image_hi < end) region_insert(image_hi, end - image_hi, 0x10, 0, false);
+    }
+#endif
     for (int i = 0, n = rtld_alias_count(); i < n; i++) {
         uint64_t addr, size, src;
         if (rtld_alias_at(i, &addr, &size, &src)) region_insert(addr, size, 7, 3, false);  // (MemoryState_Alias)

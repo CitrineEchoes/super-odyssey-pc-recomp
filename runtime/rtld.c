@@ -23,7 +23,11 @@
 
 // Where the game's rtld image goes with a code mod: below main, in a slot of its own (rt.h RTLD_BASE, RTLD_SIZE), so it
 // sorts first (LibHakkun's index 0) and main stays index 1. rtld is a 7 KB NSO on 1.0.0 and 1.4.1.
+#ifndef __APPLE__
 _Static_assert(RTLD_BASE + RTLD_SIZE <= MAIN_BASE, "rtld's slot is below main's");
+#endif
+// (macOS: RTLD_BASE is where platform/macos.c's scan found a free 16 MB below the game - 0 when there was none, and then
+// the code mod doesn't run this boot. Checked at the boot, rtld_build, as the constant is on Linux and Windows.)
 
 // ---- the node rtld has for a module (nn::ro::detail::RoModule; AArch64, __RTLD_PAST_19XX__ not defined)
 // (the test compiles .refs/w5/ro_proof.c' static_asserts of the same offsets and sizeof against LibHakkun's header)
@@ -417,6 +421,19 @@ static bool module_aliases(Module *m, char *why, size_t why_size) {
 // gets the game without the mod).
 bool rtld_build(char *why, size_t why_size) {
     if (!g_on) return false;
+    // rtld's slot: below main's, in a section of its own, where LibHakkun's sort puts it first. A constant on Linux and
+    // Windows (the _Static_assert above); on macOS what platform/macos.c's scan found, 0 when there was no free 16 MB
+    // below the game - the mod doesn't run then, as for every other reason it can't.
+    uint64_t base = RTLD_BASE;
+    if (!base) {
+        snprintf(why, why_size, "no free 16 MB below the game for rtld (macOS keeps 0xFC0000000-0x7000000000 for itself)\n");
+        return false;
+    }
+    if (base + RTLD_SIZE > MAIN_BASE) {
+        snprintf(why, why_size, "rtld's slot %#llx+%#llx isn't below main's\n", (unsigned long long)base,
+                 (unsigned long long)RTLD_SIZE);
+        return false;
+    }
     if (!g_list || !g_host_data) {
         snprintf(why, why_size, "no module list (rtld_prepare / rtld_register_host_data)\n");
         return false;

@@ -202,7 +202,7 @@ static void load_rtld(const char *path, uint64_t base) {
     memset(&m, 0, sizeof m);
     m.name = "rtld";
     uint64_t size = nso_size(path);
-    if (!size) return;
+    if (!size || !base) return;  // (no rtld slot below the game this boot - macOS, rt.h RTLD_BASE: rtld.c's why)
     if (base + size > GUEST_LO) {
         LOG("[rtld] %s: its slot %#llx+%#llx is past the window's start\n", path, (unsigned long long)base,
             (unsigned long long)size);

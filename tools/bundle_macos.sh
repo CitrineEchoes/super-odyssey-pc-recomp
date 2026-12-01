@@ -53,6 +53,9 @@ cp docs/icon/icon_512.png "$IS/icon_512x512.png"
 iconutil -c icns "$IS" -o "$C/Resources/icon.icns"
 cp docs/icon/icon_512.png "$C/Resources/icon.png"
 cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_programs.txt README.md LICENSE "$C/Resources/"
+# the code mods' manifests (runtime/codemod.c codemod_manifest_path, runtime/gamebuild.c codemod_sites: the sites a mod
+# hooks, which the game code built with it carries), next to the app as in the Windows zip and the Linux package
+mkdir -p "$C/Resources/data/mods/smoo-plus" && cp data/mods/smoo-plus/*.json "$C/Resources/data/mods/smoo-plus/"
 mkdir -p "$C/Resources/lang" && cp runtime/ui/lang/*.txt "$C/Resources/lang/"
 L="$C/Resources/licenses"
 mkdir -p "$L"

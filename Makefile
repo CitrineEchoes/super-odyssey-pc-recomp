@@ -518,6 +518,27 @@ test-win-alias: $(WIN_ALIAS_TEST)
 	$(WIN_TEST_RUN) $(WIN_ALIAS_TEST)
 endif
 
+# The macOS runtime's own test: plain console program over the real memory code (no game, no SDL), printing ok/FAIL and
+# exiting non-zero on a FAIL - the guest window and the code mod's rtld slot below it, plat_share, plat_alias at a
+# page-congruent address, the refusal of one that isn't, plat_unalias and the reboot's reset (runtime/platform/macos.c;
+# tests/mac_alias_test.c). A macOS host only
+# (Apple Silicon: 16 KB pages; Intel Macs: 4 KB).
+MAC_ALIAS_TEST := $(B)/mac_alias_test
+$(MAC_ALIAS_TEST): tests/mac_alias_test.c runtime/platform/macos.c runtime/platform.h runtime/rt.h
+	@mkdir -p $(dir $@)
+	$(CC) -O1 -g -std=gnu11 -Wall -Wno-unused-function -Iruntime -Iruntime/nvn $(OSFLAGS) -o $@ tests/mac_alias_test.c \
+		runtime/platform/macos.c
+
+ifeq ($(PLATFORM),macos)
+.PHONY: test-mac-native
+test-mac-native: $(MAC_ALIAS_TEST)
+	$(MAC_ALIAS_TEST)
+else
+.PHONY: test-mac-native
+test-mac-native:
+	@echo "test-mac-native: a macOS host (platform/macos.c's Mach VM pages and aliases)"; exit 2
+endif
+
 # Code mods' live sites (runtime/codemod_sites.c; docs/smoo-plus.md): tests/codemod_sites_test.c - the
 # words a mod writes, each checked (registers against Unicorn, an emulator; a CMP's flags against the encoding; the jumps
 # and x30; an entry site's switch between its body and the mod's word, a mid site's original and its nop), and the fatal

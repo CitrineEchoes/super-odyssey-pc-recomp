@@ -42,8 +42,12 @@ const CodeMod *codemod_known(const uint8_t sha256[32]) {
     return NULL;
 }
 
-bool codemod_runs_on(const CodeMod *cm, bool windows) {
-    return cm && (!windows || cm->alias64k);
+bool codemod_runs_on(const CodeMod *cm, int os) {
+    if (!cm) return false;
+    // Linux maps a shared range anywhere. Windows and macOS map a module's pages twice only where the alias sits at the
+    // same offset in its page(s) as its source (64 KB on Windows, at least 16 KB on macOS), which the recomp fork's
+    // LibHakkun picks; the official builds' random 4 KB-aligned aliases aren't.
+    return os == CODEMOD_OS_LINUX || cm->alias64k;
 }
 
 #ifdef _WIN32  // (codemod_peek: only the Windows window asks, runtime/platform/windows_mem.c)
@@ -178,7 +182,7 @@ static bool subsdk4_is_known(const char *path, uint64_t game_id) {
     nx_sha256(buf, (size_t)n, sha);
     free(buf);
     const CodeMod *cm = codemod_known(sha);
-    return cm && cm->game_buildid == game_id && codemod_runs_on(cm, true);  // (this file's code: _WIN32)
+    return cm && cm->game_buildid == game_id && codemod_runs_on(cm, CODEMOD_OS_WINDOWS);  // (this file's code: _WIN32)
 }
 
 // mods/ searched like mods.c does: a subsdk4 in an exefs/, at most six folders down (the console layouts are five).

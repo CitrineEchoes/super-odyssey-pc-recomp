@@ -218,6 +218,9 @@ bool plat_reserve_guest(uint64_t lo, uint64_t hi) {
     return true;
 }
 
+// (Windows: one reservation from the code mod's rtld slot to the window's end, as it always was: nothing extra here)
+bool plat_reserve_guest_space(uint64_t lo, uint64_t hi) { return plat_reserve_guest(lo, hi); }
+
 void plat_commit(uint64_t addr, uint64_t size) {
     if (!size) return;
     if (!g_placeholders) {

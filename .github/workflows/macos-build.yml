@@ -5,14 +5,15 @@
 # fork's workflow. No game files or game code are involved: the package holds the app and the setup's tools only,
 # and players build the game code from their own copy.
 #
-# Two jobs, as in the fork's macos-build.yml: a quick compile check of the runtime on every PR (the full DMG is
-# heavy: SDL3 + LGPL FFmpeg + a relocatable Python built from source, the frozen generator, zig, then the bundle),
-# and the DMG itself when asked - add the "build-macos" label to a PR, or dispatch manually.
+# Two jobs, as in the fork's macos-build.yml: a quick compile check of the runtime on every PR, with the guest window's
+# memory test (make test-mac-native: tests/mac_alias_test.c); and the DMG itself when asked (the full DMG is heavy: SDL3
+# + LGPL FFmpeg + a relocatable Python built from source, the frozen generator, zig, then the bundle) - add the
+# "build-macos" label to a PR, or dispatch manually.
 name: macos-build
 
 on:
   pull_request:
-    paths: ['runtime/**', 'Makefile', '.github/workflows/**']
+    paths: ['runtime/**', 'tests/**', 'Makefile', '.github/workflows/**']
   workflow_dispatch:
     inputs:
       version:
@@ -35,6 +36,8 @@ jobs:
           set -o pipefail
           mkdir -p build
           make -j"$(sysctl -n hw.ncpu)" runtime-objs 2>&1 | tee build/check.log
+      - name: Test the guest window's shared pages and aliases
+        run: make test-mac-native
       - name: Log on failure
         if: failure()
         run: |

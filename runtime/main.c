@@ -72,8 +72,9 @@ static void rtld_init_main(Cpu *c) {
 
 // Claim the guest address range before anything else can map there. The host allocator places
 // regions at random addresses in the same window; on a collision, re-exec for a fresh layout.
+// (macOS also reserves the code mod's rtld slot below the window there, at a free place of its own: rt.h RTLD_BASE.)
 __attribute__((constructor(101))) static void reserve_guest_space(void) {
-    if (plat_reserve_guest(GUEST_RESERVE_LO, GUEST_HI)) return;
+    if (plat_reserve_guest_space(GUEST_RESERVE_LO, GUEST_HI)) return;
     const char *tries = getenv("ODYSSEY_REEXEC");
     int n = tries ? atoi(tries) : 0;
     if (n >= 20) {
@@ -137,6 +138,9 @@ void rq_drain(void);                  // nvn/rqueue.c: the queued lists, fences 
 void interp_quiesce(void);            // nvn/vulkan/device.c: a frame's matching / replay, queued or running
 void vk_shader_jobs_quiesce(void);    // nvn/vulkan/exec.c: shader jobs (they read the shader code)
 #endif
+// (macOS has none of those: the Metal backend has no render thread (rqueue.c rq_enabled), no interpolation thread and no
+// background shader jobs - it translates, compiles and submits on the game thread - and its backend_reset waits for the
+// GPU and drops the guest heap's wrapper itself, metal.m. The audio threads and the render queue above apply to every OS.)
 
 // Reboot, step 1.5: every host thread that may read the game's memory stops before the backend drops it. The audio
 // mixer did not, and read wave data in the unmapped heap during a restart (renderer_tick -> adpcm_next, signal 11).
@@ -171,6 +175,8 @@ static void teardown(void) {
     for (const ResetFn *p = start; p < stop; p++)
         if (*p) { (*p)(); n++; }
     kernel_reset();
+    // macOS: the code mod's rtld slot below the window keeps its reservation (the next boot's loader shares its image
+    // there again); the window's own pages come back zero.
     if (!plat_reset_guest(GUEST_LO, GUEST_HI)) FATAL("cannot reset guest memory\n");
     backend_guest_memory_reset();
     g_nmodules = 0;
@@ -201,15 +207,9 @@ static void boot(const char *root) {
     // library (odyssey_game-<its hash>.<ext>, runtime/codemod.h) is a developer build - `make codemod` (README) - not
     // something the game builds for the player yet. Without it there is no subsdk4 either: the mod's hooks aren't in
     // the game code this run.
-#ifdef __APPLE__
-    // (a code mod needs shared pages for LibHakkun's RW aliases: platform/linux.c and platform/windows_mem.c have them)
-    if (codemod_state()->mod) {
-        LOG("[codemod] %s: code mods run on Linux and Windows for now: running without the mod\n", codemod_state()->mod->name);
-        codemod_off();
-    }
-#elif defined(_WIN32)
+#ifdef _WIN32
     // (Windows maps the aliases only with the window in placeholder mode: platform/windows_mem.c; an older Windows
-    // without VirtualAlloc2 / MapViewOfFile3 got the plain window, and the mod can't run - as on macOS)
+    // without VirtualAlloc2 / MapViewOfFile3 got the plain window, and the mod can't run)
     {
         extern bool win_guest_placeholders(void);  // runtime/platform/windows_mem.c
         if (codemod_state()->mod && !win_guest_placeholders()) {

@@ -2093,8 +2093,9 @@ static void tab_mods(float scale) {
                 k += snprintf(d + k, sizeof d - k, "A code mod: %s. It needs game 1.0.0, and these game files are "
                               "another version, so it can't run.\n\n", m->code_name);
             } else if (m->code_state == MOD_CODE_NEEDS_OS) {
-                k += snprintf(d + k, sizeof d - k, "A code mod: %s. This build of it can't run on Windows (its memory "
-                              "mapping needs Linux); the recomp fork's build of the same release can.\n\n", m->code_name);
+                k += snprintf(d + k, sizeof d - k, tr("A code mod: %s. This build of it can't run on %s (its memory "
+                              "mapping needs Linux); the recomp fork's build of the same release can.\n\n"), m->code_name,
+                              mods_code_os() == CODEMOD_OS_WINDOWS ? "Windows" : "macOS");
             } else if (m->code_state == MOD_CODE_NEEDS_ONLINE) {
                 k += snprintf(d + k, sizeof d - k, "A code mod: %s. It needs Online multiplayer (SMOO-Plus) on - Mods > "
                               "Online - so its code doesn't run; the game code is the original's, and this mod's own files "

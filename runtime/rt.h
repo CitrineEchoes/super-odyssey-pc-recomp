@@ -15,18 +15,29 @@
 #define ENV_ON(name) ({ static int env_on_ = -1; if (env_on_ < 0) env_on_ = getenv(name) != NULL; env_on_; })
 
 // ---- address space layout (guest addresses == host addresses)
-// macOS reserves 0x2_0000_0000-0x70_0000_0000, and guest addresses must fit in 39 bits, so the
-// guest lives in a 12.5 GB window at 0x70_0000_0000 claimed at startup (see main.c).
+// Guest addresses must fit in 39 bits, so the guest lives in a 12.5 GB window at 0x70_0000_0000 claimed at startup (see
+// main.c). macOS keeps 0xFC0000000-0x7000000000 reserved in every process (no access;
+// mach_vm_allocate there fails with KERN_NO_SPACE - the app, dyld's shared cache, stacks and malloc sit lower), so the code mod's rtld slot can't sit directly below main there:
+// platform/macos.c reserves it at the highest free 16 MB-aligned place below 0xF00000000.
 #define GUEST_LO     0x7000000000ull
 #define GUEST_HI     0x7320000000ull
 // rtld (a code mod's module list, runtime/rtld.c): the game's own rtld image, below main's slot - 16 MB, which main
 // leaves free on 1.0.0 and 1.4.1 (its image starts at MAIN_BASE). No code mod: the window is unchanged, nothing of it
 // is claimed or loaded.
-#define RTLD_BASE    0x6FFF000000ull   // (MAIN_BASE - 16 MB: LibHakkun sorts its module list by base, rtld first)
 #define RTLD_SIZE    0x0001000000ull
+#ifdef __APPLE__
+// macOS: where platform/macos.c's scan found a free 16 MB below the game (0: none this boot, and the code mod doesn't run
+// - rtld.c's why). Never inside the window, and 16 MB-aligned, so an alias of it at a 64 KB-congruent address in
+// ALIAS_BASE is at the same offset in its pages as its source (platform/macos.c plat_alias).
+#define RTLD_BASE rt_rtld_base()   // (platform.h: the reservation's base)
+// ... and the window is upstream's again: [GUEST_LO, GUEST_HI), with the rtld slot a reservation of its own below it.
+#define GUEST_RESERVE_LO GUEST_LO
+#else
+#define RTLD_BASE    0x6FFF000000ull   // (MAIN_BASE - 16 MB: LibHakkun sorts its module list by base, rtld first)
 // The host reservation starts at the rtld slot (main.c): with no code mod nothing is ever mapped or reported there
 // (query_memory still starts the guest's view at GUEST_LO).
 #define GUEST_RESERVE_LO RTLD_BASE
+#endif
 // As the console's rtld has them (main, subsdk0, sdk): the bases `make gen` generates the modules at. Each image fits in
 // its slot (a slot's size is what the next base leaves it: main's in 48 MB, subsdk0's in 16 MB, sdk's in 0x8000000).
 #define MAIN_BASE    0x7000000000ull

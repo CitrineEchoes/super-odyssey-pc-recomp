@@ -1109,11 +1109,19 @@ static void snapshots_invalidate(NvnTexture *t) {  // NULL = all
     for (int i = 0; i < 8; i++) if ((!t || snap_tex[i] == t) && snap_ok[i]) { snap_ok[i] = false; snap_why[i] = snap_reason; }
 }
 
+// A bound texture handle the draw can use. NVN's handle 0 is a real one - texture 0 with sampler 0 of the bound pools -
+// but here 0 was "nothing bound": the game's own textures start after the 256 reserved descriptors (objects.c's device
+// integers), so its pools never hold a texture at 0 and its draws keep exactly that. A code mod's own pools can: SMOO-Plus's
+// ImGui font is texture 0 with sampler 0 of its pools, and without this every glyph of its menus sampled nothing (invisible).
+static inline bool tex_handle_live(uint64_t h) {
+    return h || (st.tpool && st.tpool->count > 0 && ((const NvnTexEntry *)st.tpool->entries)[0].tex);
+}
+
 static NvnTexture *shader_texture_object(int stage, ShaderTexture *st_) {
     int slot = ((int)st_->handle_offset - 0x20) / 8;
     uint64_t h = (slot >= 0 && slot < 32) ? st.tex[stage][slot] : 0;
     uint32_t tic = h & 0xFFFFF;
-    if (!h || !st.tpool || tic >= (uint32_t)st.tpool->count) return NULL;
+    if (!tex_handle_live(h) || !st.tpool || tic >= (uint32_t)st.tpool->count) return NULL;
     return ((NvnTexEntry *)st.tpool->entries)[tic].tex;
 }
 
@@ -1198,7 +1206,7 @@ static void bind_textures(int stage, ShaderInfo *si) {
         uint32_t tic = h & 0xFFFFF, tsc = (uint32_t)(h >> 20) & 0xFFF;
         tex_sc[stage][i][0] = tex_sc[stage][i][1] = 1;
         if (i < 64) tex_wh[stage][i][0] = tex_wh[stage][i][1] = 0;
-        if (h && st.tpool && tic < (uint32_t)st.tpool->count) {
+        if (tex_handle_live(h) && st.tpool && tic < (uint32_t)st.tpool->count) {
             NvnTexEntry *e = &((NvnTexEntry *)st.tpool->entries)[tic];
             if (e->tex) tex = sampled_texture(e->tex, &e->view, e->has_view, st_->type);
             if (e->tex && stage == 1) {
@@ -1242,7 +1250,7 @@ static void bind_textures(int stage, ShaderInfo *si) {
                             e->view.swizzle[1], e->view.swizzle[2], e->view.swizzle[3],
                             (unsigned)(tex.swizzle.red | tex.swizzle.green << 8 | tex.swizzle.blue << 16 | tex.swizzle.alpha << 24));
                         renderer_save_texture(base, "build/glyph_gpu.png");
-                        NvnSamplerDesc *sd = (h && st.spool && tsc < (uint32_t)st.spool->count) ? &((NvnSamplerDesc *)st.spool->entries)[tsc] : NULL;
+                        NvnSamplerDesc *sd = (tex_handle_live(h) && st.spool && tsc < (uint32_t)st.spool->count) ? &((NvnSamplerDesc *)st.spool->entries)[tsc] : NULL;
                         if (sd) { const uint32_t *w = (const uint32_t *)sd; LOG("[dtex] glyph sampler words %08x %08x %08x %08x %08x %08x %08x %08x\n", w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]); }
                     }
                 }
@@ -1269,7 +1277,7 @@ static void bind_textures(int stage, ShaderInfo *si) {
                     e->tex->height, e->tex->format, e->tex->addr, total, nz, renderer_is_gpu_owned(e->tex));
             }
         }
-        if (h && st.spool && tsc < (uint32_t)st.spool->count) smp = sampler_for(&((NvnSamplerDesc *)st.spool->entries)[tsc]);
+        if (tex_handle_live(h) && st.spool && tsc < (uint32_t)st.spool->count) smp = sampler_for(&((NvnSamplerDesc *)st.spool->entries)[tsc]);
         if (!tex) tex = dummy_texture(st_->type);
         if (!smp) smp = default_sampler();
         if (g_debug_frame && tex.textureType == MTLTextureType2D && stage == 1) {
@@ -1434,7 +1442,7 @@ static void dispatch_compute(uint32_t gx, uint32_t gy, uint32_t gz) {
         id<MTLSamplerState> smp = nil;
         uint32_t tic = h & 0xFFFFF, tsc = (uint32_t)(h >> 20) & 0xFFF;
         tex_sc[0][i][0] = tex_sc[0][i][1] = 1;
-        if (h && st.tpool && tic < (uint32_t)st.tpool->count) {
+        if (tex_handle_live(h) && st.tpool && tic < (uint32_t)st.tpool->count) {
             NvnTexEntry *e = &((NvnTexEntry *)st.tpool->entries)[tic];
             if (e->tex) tex = sampled_texture(e->tex, &e->view, e->has_view, st_->type);
             if (e->tex && i < 64) renderer_texture_scale(e->tex, &tex_sc[0][i][0], &tex_sc[0][i][1]);
@@ -1447,7 +1455,7 @@ static void dispatch_compute(uint32_t gx, uint32_t gy, uint32_t gz) {
                     tex = fc;
                 }
         }
-        if (h && st.spool && tsc < (uint32_t)st.spool->count) smp = sampler_for(&((NvnSamplerDesc *)st.spool->entries)[tsc]);
+        if (tex_handle_live(h) && st.spool && tsc < (uint32_t)st.spool->count) smp = sampler_for(&((NvnSamplerDesc *)st.spool->entries)[tsc]);
         [ce setTexture:tex ? tex : dummy_texture(st_->type) atIndex:i];
         [ce setSamplerState:smp ? smp : default_sampler() atIndex:i];
     }
@@ -1554,7 +1562,7 @@ static void debug_draw(Prog *pr, CmdRec *r, bool indexed) {
     for (int i = 0; i < pr->fi->ntex; i++) LOG(" off%u", pr->fi->tex[i].handle_offset);
     LOG(" bound:");
     for (int i = 0; i < 32; i++) {
-        if (!st.tex[1][i]) continue;
+        if (!tex_handle_live(st.tex[1][i])) continue;
         uint32_t tic = st.tex[1][i] & 0xFFFFF;
         NvnTexture *t = st.tpool && tic < (uint32_t)st.tpool->count ? ((NvnTexEntry *)st.tpool->entries)[tic].tex : NULL;
         if (t) LOG(" %d=[%ux%ux%u t%u f%#x fl%#x %s]", i, t->width, t->height, t->depth, t->target, t->format, t->flags, t->label);
