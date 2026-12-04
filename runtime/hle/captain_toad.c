@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "../rt.h"
 
@@ -74,7 +75,41 @@ static void stage_play(Cpu *c) {
     original_stage_play(c);
 }
 
+// No VR Mode (the owner's choice: no headset; nothing on a PC plays Labo VR's split picture): the title menu
+// (SeasonSelect) has its "VR" button hidden - with the game's own ButtonSquareIconParts::hide, as it does itself in
+// SeasonSelect::appear - and not valid (+0x129, isValid), so the cursor, a click or a touch can't take it. Done after
+// each SeasonSelect::appear (virtual). The button's group: SeasonSelect +0x148. ODYSSEY_CT_VR=1 leaves it.
+static GuestFn original_season_appear;
+static uint64_t vr_name, get_button, button_hide;
+static void season_appear(Cpu *c) {
+    uint64_t self = c->x[0];
+    original_season_appear(c);
+    uint64_t group = guest_ptr(self, 0x150) ? *(uint64_t *)(uintptr_t)(self + 0x148) : 0;
+    if (!guest_ptr(group, 8)) return;
+    c->x[0] = group, c->x[1] = vr_name;
+    guest_call(c, get_button);
+    uint64_t btn = c->x[0];
+    if (!guest_ptr(btn, 0x130)) { LOG("[ct] title menu: no VR button found\n"); return; }
+    c->x[0] = btn;
+    guest_call(c, button_hide);
+    *(uint8_t *)(uintptr_t)(btn + 0x129) = 0;
+    static int nlog;
+    if (nlog++ < 3) LOG("[ct] title menu: VR Mode button hidden\n");
+}
+
 void ct_boot(void) {
+    {   // (the names and the "VR" string checked: another build leaves the menu as it is)
+        Module *mm = loader_module("main");
+        uint64_t app = loader_find_symbol("_ZN12SeasonSelect6appearEv");
+        get_button = loader_find_symbol("_ZNK11ButtonGroup9getButtonEPKc");
+        button_hide = loader_find_symbol("_ZN21ButtonSquareIconParts4hideEv");
+        vr_name = mm ? mm->base + 0xd0303e : 0;
+        const char *keep = getenv("ODYSSEY_CT_VR");
+        if (app && get_button && button_hide && vr_name && !memcmp((const void *)(uintptr_t)vr_name, "VR", 3) &&
+            !(keep && atoi(keep)) && (original_season_appear = dispatch_lookup(app)))
+            hle_override(app, season_appear, "Captain Toad: no VR Mode button");
+        LOG("[ct] hooks: VR Mode button %s\n", original_season_appear ? "hidden" : "kept");
+    }
     // (exePlay is reached from its nerve's execute - a virtual function without a name: `ldr x0, [x1]; b exePlay` at
     // main + 0x250550 - which is what the game calls through its vtable; checked against exePlay's own address)
     uint64_t play = loader_find_symbol("_ZN10StageScene7exePlayEv"), nrv = 0;
