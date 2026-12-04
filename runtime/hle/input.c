@@ -243,8 +243,10 @@ static void recompute_pad(void) {
 #define MOUSE_MIN 0.25f
 #define MOUSE_OVER 10.0f
 static _Atomic uint64_t g_camera_asked_ns;  // the game's camera last read its stick (the mouse goes there, not the pad)
-// (Captain Toad: its camera's update says so - runtime/hle/captain_toad.c)
-void input_camera_asked(void) { atomic_store(&g_camera_asked_ns, plat_now_ns()); }
+// (Captain Toad: its camera doesn't read a stick of ours. A level being played - runtime/hle/captain_toad.c - says the
+// mouse is in play instead; until its camera takes the mouse directly, the mouse is the right stick, which wakes it.)
+static _Atomic uint64_t g_playing_ns;
+void input_game_playing(void) { atomic_store(&g_playing_ns, plat_now_ns()); }
 static _Atomic int32_t mouse_acc_x, mouse_acc_y;  // movement since the last sample, in 1/16 counts
 static _Atomic bool mouse_held;                   // the pointer is held: its movement goes to the camera
 static void mouse_add(float dx, float dy) {
@@ -280,14 +282,20 @@ static bool mouse_code_bound(int code) {
 static bool in_game_menu(void) {
     extern bool menu_input_captured(void);
     if (!g_settings.mouse_menus || menu_input_captured()) return false;
-    return plat_now_ns() - atomic_load(&g_camera_asked_ns) > MENU_MOUSE_CAMERA_NS;
+    uint64_t asked = atomic_load(&g_camera_asked_ns), playing = atomic_load(&g_playing_ns);
+    return plat_now_ns() - (asked > playing ? asked : playing) > MENU_MOUSE_CAMERA_NS;
 }
+// Captain Toad with the mouse camera on: the left button touches the touch screen at the pointer (input_ct_touch) and
+// dragging with the right button turns the camera (input_mouse_window); the pointer is shown while playing.
+static bool ct_touch_mode(void) { return game_is_captain_toad() && g_settings.mouse_camera; }
 // The pointer (prototype; runtime/hle/odyssey_pointer.c): in a menu the pointer is free and shown, and its place in
 // the game's layout coordinates (1280 x 720, the origin in the middle, y up - the space the game's layouts use) is
 // kept for the menus that know where their items are (runtime/hle/odyssey_pointer.c).
 static _Atomic double pic[6];                 // the picture in the window's pixels: x, y, w, h; the drawable's w, h
 static _Atomic float pointer_lx, pointer_ly;  // the pointer in layout coordinates
 static _Atomic uint64_t pointer_moved_ns;     // when it last moved (inside the picture)
+static _Atomic uint64_t pointer_in_picture_ns;  // (the same, for the touch screen: input_ct_touch)
+static _Atomic bool pointer_outside;          // the pointer's last move left the picture
 void input_set_picture(double vx, double vy, double vw, double vh, double dw, double dh) {
     atomic_store(&pic[0], vx), atomic_store(&pic[1], vy), atomic_store(&pic[2], vw), atomic_store(&pic[3], vh);
     atomic_store(&pic[4], dw), atomic_store(&pic[5], dh);
@@ -298,10 +306,12 @@ static void pointer_motion(SDL_Window *w, float x, float y) {
     double px = x * pw / ww, py = y * ph / wh, vw = atomic_load(&pic[2]), vh = atomic_load(&pic[3]);
     if (vw <= 0 || vh <= 0) return;
     double u = (px - atomic_load(&pic[0])) / vw, v = (py - atomic_load(&pic[1])) / vh;
+    atomic_store(&pointer_outside, u < 0 || u > 1 || v < 0 || v > 1);
     if (u < 0 || u > 1 || v < 0 || v > 1) return;
     atomic_store(&pointer_lx, (float)(u * 1280 - 640));
     atomic_store(&pointer_ly, (float)(360 - v * 720));
     atomic_store(&pointer_moved_ns, plat_now_ns());
+    atomic_store(&pointer_in_picture_ns, plat_now_ns());
 }
 // Where the pointer is in the game's layout space, if it moved lately in a menu (a still pointer doesn't take the
 // selection back from the keys / controller)
@@ -329,7 +339,7 @@ static void pointer_note_device(bool is_pad) {
 // the camera in a cutscene either, which counts as a menu; the pointer showed over cutscenes.)
 #define POINTER_IDLE_NS 3000000000ull
 bool input_pointer_visible(void) {
-    bool v = !atomic_load(&mouse_held) && !atomic_load(&pointer_pad_last) && in_game_menu() &&
+    bool v = !atomic_load(&mouse_held) && !atomic_load(&pointer_pad_last) && (in_game_menu() || ct_touch_mode()) &&
              plat_now_ns() - atomic_load(&pointer_used_ns) < POINTER_IDLE_NS;
     static int lm = -1, was = -1;
     if (lm < 0) lm = getenv("ODYSSEY_LOG_MOUSE") != NULL;
@@ -445,6 +455,7 @@ static void mouse_stick(int32_t *rx, int32_t *ry) {
     if (plat_now_ns() - atomic_load(&g_camera_asked_ns) < 100000000ull) return;  // (the camera has it: below)
     extern _Atomic uint64_t g_mouse_direct_ns;
     if (plat_now_ns() - atomic_load(&g_mouse_direct_ns) < 100000000ull) return;  // (the follow camera takes it directly)
+    if (host_test && ct_touch_mode() && !test_keys[BIND_MOUSE_RIGHT]) { mouse_forget(); return; }  // (as input_mouse_direct)
     float x, y;
     mouse_tilt(&x, &y);
     float r = sqrtf(x * x + y * y);
@@ -468,6 +479,10 @@ bool input_mouse_direct(float *dh, float *dv) {
     *dh = *dv = 0;
     extern bool menu_input_captured(void);
     if (!(atomic_load(&mouse_held) || (host_test && g_settings.mouse_camera)) || menu_input_captured()) return false;
+    if (host_test && ct_touch_mode() && !test_keys[BIND_MOUSE_RIGHT]) {  // (a test drags with "key:Mouse Right")
+        mouse_forget();
+        return false;
+    }
     uint64_t now = plat_now_ns();
     static uint64_t last;
     bool stale = now - last > 250000000ull;  // (after a pause: what piled up meanwhile is old)
@@ -570,7 +585,11 @@ void input_mouse_window(SDL_Window *w) {
     input_cappy_service(input_primary_id());
     bool want = w && g_settings.mouse_camera && !host_test && !menu_input_captured() && SDL_GetKeyboardFocus() == w &&
                 !in_game_menu();  // (in the game's menus the pointer is free: it points at their items)
+    // (Captain Toad: the pointer is free to touch with, and held - turning the camera - only while the right button is)
+    if (ct_touch_mode()) want = want && (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_RMASK) && !mouse_code_bound(BIND_MOUSE_RIGHT);
     if (want == SDL_GetWindowRelativeMouseMode(w)) { mouse_held = want; return; }
+    static float held_x, held_y;  // (Captain Toad: where the pointer was when the drag began - it goes back there)
+    if (want && ct_touch_mode()) SDL_GetMouseState(&held_x, &held_y);
     if (!SDL_SetWindowRelativeMouseMode(w, want)) {
         static int nlog;
         if (nlog++ < 3) LOG("[input] mouse camera: relative mode %s failed: %s\n", want ? "on" : "off", SDL_GetError());
@@ -579,6 +598,7 @@ void input_mouse_window(SDL_Window *w) {
     mouse_held = want;
     mouse_forget();
     atomic_store(&pointer_mode_ns, plat_now_ns());
+    if (!want && ct_touch_mode()) SDL_WarpMouseInWindow(w, held_x, held_y);
     static int nlog;
     if (nlog++ < 8) LOG("[input] mouse camera: pointer %s\n", want ? "held (moves the camera)" : "free");
 }
@@ -1857,6 +1877,50 @@ static void fill_state(Cpu *c) {
 }
 
 HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_16NpadFullKeyStateERKj", hid_state_fullkey) { fill_state(c); }
+
+// The touch screen (Captain Toad: tapping enemies to stop them, moving platforms). With the mouse camera on, the left
+// button held is one finger at the pointer, in the touch screen's 1280 x 720 pixels (origin top left) - the picture's
+// place in the window as the game's menus see it (pointer_motion). A touch starts only with a press made while
+// playing (in the game's menus the left button stays A), inside the picture, not the click that focused the window,
+// with no overlay menu up and the button bound to nothing; it lasts until the button is released.
+// nn::hid::TouchScreenState<1>: {int64 sampling, int32 count, pad, TouchState {int64 delta time, u32 attributes
+// (1 start, 2 end), int32 finger id, x, y, diameter x, diameter y, rotation angle, pad}}. ODYSSEY_LOG_TOUCH=1 logs it.
+static bool touch_on;
+static int32_t touch_finger;
+static int64_t touch_sampling;
+HLE_FUNC("_ZN2nn3hid21InitializeTouchScreenEv", hid_touch_init) { (void)c; LOG("[input] touch screen: the mouse's left button\n"); }
+HLE_FUNC("_ZN2nn3hid19GetTouchScreenStateILm1EEEvPNS0_16TouchScreenStateIXT_EEE", hid_touch_state) {
+    uint8_t *s = (uint8_t *)(uintptr_t)c->x[0];
+    memset(s, 0, 0x38);
+    *(int64_t *)s = ++touch_sampling;
+    bool held = held_key(BIND_MOUSE_LEFT);
+    static bool was_held;
+    bool press = held && !was_held;
+    was_held = held;
+    if (press && getenv("ODYSSEY_LOG_TOUCH"))
+        LOG("[input] left press: mode %d menu %d overlay %d bound %d outside %d seen %d\n", ct_touch_mode(), in_game_menu(),
+            menu_input_captured(), mouse_code_bound(BIND_MOUSE_LEFT), atomic_load(&pointer_outside), atomic_load(&pointer_in_picture_ns) != 0);
+    if (!held) touch_on = false;
+    else if (press && ct_touch_mode() && !in_game_menu() && !menu_input_captured() && !mouse_code_bound(BIND_MOUSE_LEFT) &&
+             (host_test || plat_now_ns() - atomic_load(&window_focus_ns) > 300000000ull) && !atomic_load(&pointer_outside) &&
+             atomic_load(&pointer_in_picture_ns)) {
+        touch_on = true;
+        touch_finger++;
+    }
+    if (!touch_on) return;
+    float x = atomic_load(&pointer_lx) + 640, y = 360 - atomic_load(&pointer_ly);
+    *(int32_t *)(s + 8) = 1;
+    uint8_t *t = s + 0x10;
+    *(uint32_t *)(t + 8) = press ? 1 : 0;
+    *(int32_t *)(t + 12) = touch_finger;
+    *(int32_t *)(t + 16) = (int32_t)lroundf(fminf(fmaxf(x, 0), 1279));
+    *(int32_t *)(t + 20) = (int32_t)lroundf(fminf(fmaxf(y, 0), 719));
+    *(int32_t *)(t + 24) = *(int32_t *)(t + 28) = 15;  // (a fingertip's size)
+    static int lg = -1;
+    if (lg < 0) lg = getenv("ODYSSEY_LOG_TOUCH") != NULL;
+    static unsigned n;
+    if (lg && (press || n++ % 30 == 0)) LOG("[input] touch %s at %d, %d\n", press ? "starts" : "held", *(int32_t *)(t + 16), *(int32_t *)(t + 20));
+}
 HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyDualStateERKj", hid_state_dual) { fill_state(c); }
 HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyLeftStateERKj", hid_state_left) { fill_state(c); }
 HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_17NpadHandheldStateERKj", hid_state_handheld) { fill_state(c); }

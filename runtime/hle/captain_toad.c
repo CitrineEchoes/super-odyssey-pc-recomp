@@ -22,9 +22,7 @@ static GuestFn original_brigade_update;
 static bool guest_ptr(uint64_t p, uint64_t size) { return p >= GUEST_LO && p < GUEST_HI - size; }
 static void brigade_update(Cpu *c) {
     uint64_t self = c->x[0];
-    extern void input_camera_asked(void);
     extern bool input_mouse_direct(float *dh, float *dv);
-    input_camera_asked();  // (the game's camera is up: the pointer turns it, the mouse buttons aren't menu buttons)
     float dh, dv;
     if (guest_ptr(self, 0x240) && input_mouse_direct(&dh, &dv) && (dh || dv)) {
         uint8_t *b = (uint8_t *)(uintptr_t)self;
@@ -62,7 +60,33 @@ static void brigade_update(Cpu *c) {
     original_brigade_update(c);
 }
 
+// Playing a level (StageScene::exePlay, its nerve's step, every frame while a level is played - not in the pause menu,
+// the course select or the title): what tells the mouse it's in play rather than in a menu (input.c in_game_menu) -
+// the pointer touches, the right button drags the camera. (The camera's update isn't that signal: the game runs it
+// only while it is the active camera: at a level's start another holds the view until the right stick moves - the
+// mouse is that stick until this camera runs, input.c mouse_stick.)
+static GuestFn original_stage_play;
+static void stage_play(Cpu *c) {
+    extern void input_game_playing(void);
+    input_game_playing();
+    static bool once;
+    if (!once) once = true, LOG("[ct] a level is played (StageScene::exePlay)\n");
+    original_stage_play(c);
+}
+
 void ct_boot(void) {
+    // (exePlay is reached from its nerve's execute - a virtual function without a name: `ldr x0, [x1]; b exePlay` at
+    // main + 0x250550 - which is what the game calls through its vtable; checked against exePlay's own address)
+    uint64_t play = loader_find_symbol("_ZN10StageScene7exePlayEv"), nrv = 0;
+    Module *m = loader_module("main");
+    if (play && m) {
+        uint64_t a = m->base + 0x250550;
+        const uint32_t *w = (const uint32_t *)(uintptr_t)a;
+        int32_t imm = (int32_t)(w[1] << 6) >> 6;
+        if (w[0] == 0xf9400020u && (w[1] >> 26) == 0x05 && a + 4 + (int64_t)imm * 4 == play) nrv = a;
+    }
+    if (nrv && (original_stage_play = dispatch_lookup(nrv))) hle_override(nrv, stage_play, "Captain Toad: a level is played");
+    LOG("[ct] hooks: level play %s\n", original_stage_play ? "on" : "off (StageScene's play nerve not found)");
     const char *e = getenv("ODYSSEY_MOUSE_DIRECT");
     uint64_t upd = loader_find_symbol("_ZN25CameraPoserKinopioBrigade6updateEv");
     if ((!e || atoi(e) != 0) && upd && (original_brigade_update = dispatch_lookup(upd)))
