@@ -1,0 +1,72 @@
+// Captain Toad: Treasure Tracker 1.4 (main build 8f75c9b8b7ff69d9): the runtime's hooks for it (main.c ct_boot).
+// Found through the main module's own symbols, so nothing here is an address: a missing symbol leaves its hook off.
+#include <math.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+
+#include "../rt.h"
+
+// The mouse camera. The game's camera is CameraPoserKinopioBrigade: calcBaseAngle (called from its update, which is
+// virtual) reads the right stick (kp::tryGetKinopioCameraInputStickDir) and turns ONE axis a frame - the larger one -
+// by tilt x 1 (or 1.5) degrees: yaw +0xf4, pitch +0xf0 (kept so +0x100 + it stays within +0xe8 .. +0xec). The picture
+// follows those targets by at most 1 (or 3) degrees a frame (convergeBaseAngle: yaw shown +0xfc, pitch shown +0xf8).
+// The mouse through that stick was jerky: one axis at a time, a capped speed, a threshold. Here each camera update
+// takes the mouse's movement since the last (input.c input_mouse_direct: speed, inversion, smoothing from Controls)
+// as degrees and adds it to the targets and to what is shown alike, so the camera turns exactly as far as the mouse
+// went, both axes together, at once. It does so only where the stick would turn the camera: the update before left
+// +0x23c set (calcBaseAngle clears it while a player holds A, B, Y or ZR, as the game's stick rule), with a target.
+// The game's own reversed axes (al::CameraFlagCtrl: H at +0, V at +1; the poser's +0x88 -> +0x18) and the poser's
+// mirrored flag (+0x17d) apply as they do to the stick. ODYSSEY_MOUSE_DIRECT=0: the mouse is the right stick instead.
+// ODYSSEY_LOG_CAMERA=1 logs the angles.
+static GuestFn original_brigade_update;
+static bool guest_ptr(uint64_t p, uint64_t size) { return p >= GUEST_LO && p < GUEST_HI - size; }
+static void brigade_update(Cpu *c) {
+    uint64_t self = c->x[0];
+    extern void input_camera_asked(void);
+    extern bool input_mouse_direct(float *dh, float *dv);
+    input_camera_asked();  // (the game's camera is up: the pointer turns it, the mouse buttons aren't menu buttons)
+    float dh, dv;
+    if (guest_ptr(self, 0x240) && input_mouse_direct(&dh, &dv) && (dh || dv)) {
+        uint8_t *b = (uint8_t *)(uintptr_t)self;
+        float *f = (float *)(uintptr_t)self;  // (index = offset / 4)
+        bool can = b[0x23c] && *(uint64_t *)(b + 0x160);
+        uint64_t holder = *(uint64_t *)(b + 0x88), flags = guest_ptr(holder, 0x20) ? *(uint64_t *)(uintptr_t)(holder + 0x18) : 0;
+        if (can) {
+            if (guest_ptr(flags, 2)) {
+                const uint8_t *fl = (const uint8_t *)(uintptr_t)flags;
+                if (fl[0]) dh = -dh;
+                if (fl[1]) dv = -dv;
+            }
+            if (b[0x17d]) dh = -dh, dv = -dv;
+            float yaw = f[0xf4 / 4] + dh, shown = f[0xfc / 4] + dh;
+            yaw = fmodf(yaw, 360.0f);
+            if (yaw < 0) yaw += 360.0f;
+            while (shown - yaw > 180.0f) shown -= 360.0f;  // (the shown angle stays on the same turn as the target)
+            while (shown - yaw < -180.0f) shown += 360.0f;
+            f[0xf4 / 4] = yaw, f[0xfc / 4] = shown;
+            float base = f[0x100 / 4], lo = f[0xe8 / 4] - base, hi = f[0xec / 4] - base, pitch = f[0xf0 / 4];
+            float t = pitch + dv;
+            if (dv < 0 && t < lo) t = pitch < lo ? pitch : lo;  // (never further out than it already is)
+            if (dv > 0 && t > hi) t = pitch > hi ? pitch : hi;
+            f[0xf8 / 4] += t - pitch;
+            f[0xf0 / 4] = t;
+        }
+        static int lg = -1;
+        if (lg < 0) lg = getenv("ODYSSEY_LOG_CAMERA") != NULL;
+        static unsigned n;
+        if (lg && n++ % 10 == 0)
+            LOG("[ct-camera] mouse %.2f %.2f %s: yaw %.2f (shown %.2f), pitch %.2f (shown %.2f, range %.1f..%.1f)\n", dh,
+                dv, can ? "turns" : "held back", f[0xf4 / 4], f[0xfc / 4], f[0xf0 / 4], f[0xf8 / 4],
+                f[0xe8 / 4] - f[0x100 / 4], f[0xec / 4] - f[0x100 / 4]);
+    }
+    original_brigade_update(c);
+}
+
+void ct_boot(void) {
+    const char *e = getenv("ODYSSEY_MOUSE_DIRECT");
+    uint64_t upd = loader_find_symbol("_ZN25CameraPoserKinopioBrigade6updateEv");
+    if ((!e || atoi(e) != 0) && upd && (original_brigade_update = dispatch_lookup(upd)))
+        hle_override(upd, brigade_update, "Captain Toad camera: the mouse turns it directly");
+    else
+        LOG("[ct] mouse camera hook off (%s)\n", e && !atoi(e) ? "ODYSSEY_MOUSE_DIRECT=0" : "CameraPoserKinopioBrigade::update not found");
+}

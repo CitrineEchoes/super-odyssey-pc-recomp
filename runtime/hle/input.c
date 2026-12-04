@@ -243,6 +243,8 @@ static void recompute_pad(void) {
 #define MOUSE_MIN 0.25f
 #define MOUSE_OVER 10.0f
 static _Atomic uint64_t g_camera_asked_ns;  // the game's camera last read its stick (the mouse goes there, not the pad)
+// (Captain Toad: its camera's update says so - runtime/hle/captain_toad.c)
+void input_camera_asked(void) { atomic_store(&g_camera_asked_ns, plat_now_ns()); }
 static _Atomic int32_t mouse_acc_x, mouse_acc_y;  // movement since the last sample, in 1/16 counts
 static _Atomic bool mouse_held;                   // the pointer is held: its movement goes to the camera
 static void mouse_add(float dx, float dy) {

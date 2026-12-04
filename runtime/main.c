@@ -235,6 +235,7 @@ static void boot(const char *root) {
         odyssey_native_120_boot();
         odyssey_coop_boot();
     }
+    if (game_is_captain_toad()) { extern void ct_boot(void); ct_boot(); }
 
     uint32_t stack_size = 0x100000;
     int prio = 44;
