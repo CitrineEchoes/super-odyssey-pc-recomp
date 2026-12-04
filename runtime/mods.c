@@ -356,7 +356,11 @@ static void scan_once(void) {
         settings_load();  // (which mods are switched off; loads only once)
         ModInfo *v = NULL;
         int n = 0, cap = 0;
-        scan("", 0, &v, &n, &cap);
+        // Captain Toad has no mods (the owner's decision): mods/ isn't read, so no file or code of one applies. (The game
+        // may not be loaded yet - a code mod is looked for before: its main's header says which it is.)
+        Game game = g_game != GAME_OTHER ? g_game : loader_peek_game("extracted/exefs/main");
+        if (game == GAME_CAPTAIN_TOAD) LOG("[mods] Captain Toad: mods aren't supported, mods/ isn't read\n");
+        else scan("", 0, &v, &n, &cap);
         // a mod with both: one entry (its romfs/), marked as having code patches too
         for (int i = 0; i < n; i++) {
             if (v[i].romfs || !v[i].code) continue;  // (an exefs/ entry)

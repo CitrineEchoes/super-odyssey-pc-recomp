@@ -1,8 +1,7 @@
 // The installer (setup.h): shown at the first start, drawn by the menu (menu.mm calls setup_draw in setup mode, with
 // its ImGui context, fonts and input) over the pixel-art backdrop (backdrop.mm). The player picks:
-//   - the game: their own Super Mario Odyssey 1.0.0, as an NSP or XCI file (read in place with their prod.keys:
-//     runtime/nxpkg.c) or an extracted folder (exefs + romfs);
-//   - prod.keys (for an NSP / XCI), dumped from their console - read on this PC only, never copied anywhere;
+//   - the game: their own Captain Toad: Treasure Tracker 1.4, as an extracted folder (exefs + romfs, the update already
+//     applied). Only that: no NSP / XCI files, no prod.keys, no separate update, no mods (the owner's decision);
 //   - the install folder (default: this program's folder; another one gets a copy of the program first).
 // A thread then does the work: the code modules into the data root's extracted/exefs, the RomFS image
 // (extracted/romfs.bin, the only copy of the game data, plus the videos as files), the game code recompiled on this
@@ -47,7 +46,6 @@ extern "C" {
 #include "../diagnostics.h"
 #include "../gamebuild.h"
 #include "../gamelib.h"
-#include "../nxpkg.h"
 #include "../paths.h"
 #include "../platform.h"
 #include "../romfs_build.h"
@@ -152,50 +150,24 @@ static std::string norm(std::string s) {  // (comparing folders: one separator, 
     return s;
 }
 
-// prod.keys near a game file: next to it, in a folder beside it (dumps often keep the keys in their own folder), or
-// in the user's .switch folder (where the dumping tools put them).
-static std::string find_keys(const std::string &package) {
-    std::string d = dir_of(package);
-    if (file_exists(d + "/prod.keys")) return d + "/prod.keys";
-    if (DIR *dd = opendir(d.c_str())) {
-        std::string found;
-        while (struct dirent *e = readdir(dd)) {
-            std::string n = e->d_name;
-            if (n[0] == '.' || !is_dir(d + "/" + n)) continue;
-            if (file_exists(d + "/" + n + "/prod.keys")) { found = d + "/" + n + "/prod.keys"; break; }
-        }
-        closedir(dd);
-        if (!found.empty()) return found;
-    }
-    const char *home = getenv("USERPROFILE");
-    if (!home) home = getenv("HOME");
-    if (home && file_exists(std::string(home) + "/.switch/prod.keys")) return std::string(home) + "/.switch/prod.keys";
-    return "";
-}
-
 // ------------------------------------------------------------------ the choices (main thread; dialogs answer on any)
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static std::string g_pick_game;      // an NSP / XCI file or a folder
-static std::string g_keys;      // prod.keys
-static std::string g_update;    // the update's NSP ("" = none: the base game as it is)
+static std::string g_pick_game;      // the game's folder
 static std::string g_dest;      // the install folder ("" = here)
 static std::string g_here;      // this program's data root
 static std::string g_notice;    // a problem with a choice, shown under it
 static int g_notice_row = -1;
 
-enum { ROW_GAME, ROW_UPDATE, ROW_KEYS, ROW_DEST };
-static bool game_is_package(const std::string &g) { std::string e = ext_of(g); return e == ".nsp" || e == ".xci"; }
+enum { ROW_GAME, ROW_DEST };
 
 static void choose_game(const std::string &p) {
     pthread_mutex_lock(&g_lock);
     g_pick_game = p;
     g_notice.clear(), g_notice_row = -1;
-    std::string e = ext_of(p);
-    if (e == ".nsz" || e == ".xcz") {
-        g_notice = "Compressed NSZ / XCZ files can't be read: decompress it to an NSP / XCI first.", g_notice_row = ROW_GAME;
+    if (!is_dir(p)) {  // (a file dropped or typed in: game files like NSP / XCI aren't read)
+        g_notice = "Choose a folder: the extracted game with its exefs and romfs (game files like NSP or XCI can't be used).";
+        g_notice_row = ROW_GAME;
         g_pick_game.clear();
-    } else if (game_is_package(p) && g_keys.empty()) {
-        g_keys = find_keys(p);
     }
     pthread_mutex_unlock(&g_lock);
     LOG("[setup] game: %s\n", p.c_str());
@@ -204,23 +176,6 @@ static void choose_game(const std::string &p) {
 static void SDLCALL picked_game(void *, const char *const *files, int) {
     if (files && files[0]) choose_game(files[0]);
 }
-static void SDLCALL picked_keys(void *, const char *const *files, int) {
-    if (!files || !files[0]) return;
-    pthread_mutex_lock(&g_lock);
-    g_keys = files[0];
-    if (g_notice_row == ROW_KEYS) g_notice.clear(), g_notice_row = -1;
-    pthread_mutex_unlock(&g_lock);
-}
-static void SDLCALL picked_update(void *, const char *const *files, int) {
-    if (!files || !files[0]) return;
-    pthread_mutex_lock(&g_lock);
-    g_update = files[0];
-    if (g_notice_row == ROW_UPDATE) g_notice.clear(), g_notice_row = -1;
-    if (g_keys.empty()) g_keys = find_keys(g_update);
-    pthread_mutex_unlock(&g_lock);
-}
-// The update row (1.4.1 runs: runtime/loader.c KNOWN_GAMES)
-static bool update_supported(void) { return true; }
 static void SDLCALL picked_dest(void *, const char *const *files, int) {
     if (!files || !files[0]) return;
     pthread_mutex_lock(&g_lock);
@@ -239,7 +194,7 @@ static uint64_t g_t0;                       // when the work started (time left)
 static bool g_code_only;                    // the files are there: only the game code (a new version of the app)
 static bool g_prepared_here;                // a shader preparation finished in this process (restart_after_prep)
 static volatile int g_cancel;
-static std::string g_job_game, g_job_keys, g_job_update;  // the choices the work runs with
+static std::string g_job_game;  // the choice the work runs with
 static bool g_cli;                          // RecompLauncher's setup step (setup_prepare_cli): no shader pass
 
 static void set_step(const char *s) {
@@ -290,58 +245,7 @@ static bool copy_file_to(const std::string &src, const std::string &dst) {
     return fclose(out) == 0 && ok;
 }
 
-// The game files from an NSP / XCI: code modules, the RomFS image, the videos out of it as files (the movie player
-// opens them as files: hle/movie.c). With an update (upd: its NSP): the update's code modules, and the update's RomFS
-// (its BKTR patch over the base game's: nxpkg_extract_romfs_patched).
-static bool files_from_package(const std::string &root, const std::string &pkg, const std::string &keys, const std::string &upd) {
-    set_step("Opening your game file...");
-    char why[512] = "";
-    NxPkg *p = nxpkg_open(pkg.c_str(), keys.c_str(), why, sizeof why), *u = NULL;
-    if (!p) { fail("That game file can't be used", why); return false; }
-    if (!upd.empty()) {
-        set_step("Opening the update...");
-        u = nxpkg_open_update(upd.c_str(), keys.c_str(), why, sizeof why);
-        if (!u) { nxpkg_close(p); fail("That update can't be used", why); return false; }
-    }
-    double need = (double)nxpkg_romfs_size(u ? u : p) / 1e9 + 6, have = free_gb(rt_data_root());
-    if (have >= 0 && have < need) {
-        nxpkg_close(p), nxpkg_close(u);
-        char h[300];
-        snprintf(h, sizeof h, "Installing needs about %.0f GB free on this drive (the game data, the game code and the "
-                              "compiled shaders). Free some space or choose another install folder.", ceil(need));
-        fail("Not enough free space", h);
-        return false;
-    }
-    rt_remove_game_files(root.c_str());  // (an earlier or interrupted setup's; removes the folder too)
-    mkdir(root.c_str(), 0755);
-    set_step("Reading the game code...");
-    if (!nxpkg_extract_exefs(u ? u : p, (root + "/exefs").c_str(), why, sizeof why)) {
-        nxpkg_close(p), nxpkg_close(u);
-        fail(u ? "Reading the update failed" : "Reading the game file failed", why);
-        return false;
-    }
-    if (loader_peek_game((root + "/exefs/main").c_str()) != GAME_ODYSSEY) {
-        nxpkg_close(p), nxpkg_close(u);
-        fail("Wrong version of the game", "Captain Toad PC Recomp can't install from an NSP or XCI yet: choose the extracted "
-                                          "exefs and romfs folders of Captain Toad: Treasure Tracker 1.4 instead.");
-        return false;
-    }
-    set_step(u ? "Writing the game data with the update (checking every block)..." : "Writing the game data (checking every block)...");
-    bool ok = u ? nxpkg_extract_romfs_patched(p, u, (root + "/romfs.bin").c_str(), data_progress, why, sizeof why)
-                : nxpkg_extract_romfs(p, (root + "/romfs.bin").c_str(), data_progress, why, sizeof why);
-    nxpkg_close(p), nxpkg_close(u);
-    if (!ok) { fail("Reading the game file failed", why); return false; }
-    set_step("Copying the videos...");
-    mkdir((root + "/romfs").c_str(), 0755);
-    if (!romfs_image_extract_dir((root + "/romfs.bin").c_str(), "MovieData", (root + "/romfs/MovieData").c_str(), why, sizeof why)) {
-        fail("Setup didn't finish", why);
-        return false;
-    }
-    g_frac = 0.25f;
-    return true;
-}
-
-// The game files from an extracted folder (exefs + romfs), as before.
+// The game files from an extracted folder (exefs + romfs, the update applied).
 static bool files_from_folder(const std::string &root, const std::string &src) {
     set_step("Looking for the game files...");
     std::string exefs, romfs, package;
@@ -349,9 +253,10 @@ static bool files_from_folder(const std::string &root, const std::string &src) {
     find_game(src, 0, exefs, romfs, package);
     LOG("[setup] exefs: %s, romfs: %s\n", exefs.empty() ? "(none)" : exefs.c_str(), romfs.empty() ? "(none)" : romfs.c_str());
     if (exefs.empty() || romfs.empty()) {
-        if (!package.empty()) fail("That folder holds a game file", "Choose the NSP or XCI file itself (NSP / XCI file), with your prod.keys.");
+        if (!package.empty()) fail("That folder holds a game file", "Game files like NSP or XCI can't be used: extract your "
+                                    "game (with update 1.4 applied) and choose the folder with its exefs and romfs.");
         else if (g_scan_errno == EPERM || g_scan_errno == EACCES) fail("No access to that folder", "Copy the game files to a folder you own and choose that.");
-        else fail("No game files found there", "Choose your NSP or XCI file, or the folder with the extracted game (exefs and romfs).");
+        else fail("No game files found there", "Choose the folder with the extracted game (exefs and romfs), with update 1.4 applied.");
         return false;
     }
     if (loader_peek_game((exefs + "/main").c_str()) == GAME_OTHER) {
@@ -368,18 +273,8 @@ static bool files_from_folder(const std::string &root, const std::string &src) {
     }
     uint64_t rbytes = romfs_dir_bytes(romfs.c_str());
     double need = (double)rbytes / 1e9 + 6, have = free_gb(rt_data_root());
-    if (!is_dir(romfs + "/MovieData")) {  // (#124: without them the game crashed where it plays one)
-        fail("Game files incomplete", "Its romfs has no MovieData folder (the game's videos). Extract the game files "
-                                      "again, with every folder.");
-        return false;
-    }
-    if (rbytes < 4500000000ull) {
-        char h[300];
-        snprintf(h, sizeof h, "Its romfs holds %.1f GB, the base game's holds 5.5 GB: this is probably an update's romfs. "
-                              "Choose the base game.", rbytes / 1e9);
-        fail("Game files incomplete", h);
-        return false;
-    }
+    // (Odyssey's checks - a MovieData folder, a 5.5 GB romfs - are gone: Captain Toad 1.4's romfs has no videos and
+    // holds ~1.6 GB. Which game and version it is was checked on main above.)
     if (have >= 0 && have < need) {
         char h[300];
         snprintf(h, sizeof h, "Installing needs about %.0f GB free on this drive. Free some space or choose another "
@@ -392,7 +287,7 @@ static bool files_from_folder(const std::string &root, const std::string &src) {
     set_step("Copying the game code...");
     if (!romfs_copy_tree(exefs.c_str(), (root + "/exefs").c_str(), NULL)) { fail("Setup didn't finish", "Copying the game code failed."); return false; }
     mkdir((root + "/romfs").c_str(), 0755);
-    if (!romfs_copy_tree((romfs + "/MovieData").c_str(), (root + "/romfs/MovieData").c_str(), NULL)) {
+    if (is_dir(romfs + "/MovieData") && !romfs_copy_tree((romfs + "/MovieData").c_str(), (root + "/romfs/MovieData").c_str(), NULL)) {
         fail("Setup didn't finish", "Copying the videos failed.");
         return false;
     }
@@ -417,9 +312,7 @@ static void *work(void *) {
         return NULL;
     }
     if (!g_code_only) {
-        bool ok = game_is_package(g_job_game) ? files_from_package(root, g_job_game, g_job_keys, g_job_update)
-                                              : files_from_folder(root, g_job_game);
-        if (!ok) return NULL;
+        if (!files_from_folder(root, g_job_game)) return NULL;
     }
     set_step("Recompiling the game code...");
     // (one thread left free, #186: with every one compiling, the PC froze until it was done; the shader preparation
@@ -565,7 +458,7 @@ static void start_work(void) {
 }
 
 // ------------------------------------------------------------------ the page (render thread, menu.mm)
-enum { DLG_NONE, DLG_GAME_FILE, DLG_GAME_FOLDER, DLG_KEYS, DLG_DEST, DLG_UPDATE };
+enum { DLG_NONE, DLG_GAME_FOLDER, DLG_DEST };
 static std::atomic<int> g_want_dialog{DLG_NONE};  // (dialogs open on the main thread)
 static std::atomic<bool> g_want_install{false}, g_want_play{false};
 
@@ -636,9 +529,8 @@ static void row(const char *label, const std::string &value, const char *empty, 
     // Two columns: the label and the value (or a hint) on the left, wrapped before the buttons; the buttons on the
     // right, their right edge on the column's, centred on the left column's height. A thin line between rows.
     float pad = 2 * 16 * scale, gap = ImGui::GetStyle().ItemSpacing.x, colgap = 24 * scale;
-    float btnw = which == ROW_GAME && setup_docs_view() ? ImGui::CalcTextSize("Folder").x + pad
-               : which == ROW_GAME ? ImGui::CalcTextSize("NSP / XCI file").x + ImGui::CalcTextSize("Folder").x + 2 * pad + gap
-                                   : ImGui::CalcTextSize(which == ROW_KEYS || which == ROW_UPDATE ? "Choose..." : "Change...").x + pad;
+    float btnw = ImGui::CalcTextSize(which == ROW_GAME ? "Folder" : "Change...").x + pad;
+    (void)gap;
     float btnh = ImGui::GetFontSize() + 2 * 7 * scale;
     float leftw = colw - btnw - colgap;
     ImGui::Dummy(ImVec2(0, 10 * scale));
@@ -661,13 +553,9 @@ static void row(const char *label, const std::string &value, const char *empty, 
         ImGui::SetCursorPos(ImVec2(x0 + colw - btnw, by));
         ImGui::PushID(which);
         if (which == ROW_GAME) {
-            if (!setup_docs_view()) {
-                if (small_button("NSP / XCI file", scale)) g_want_dialog = DLG_GAME_FILE;
-                ImGui::SameLine();
-            }
             if (small_button("Folder", scale)) g_want_dialog = DLG_GAME_FOLDER;
-        } else if (small_button(which == ROW_KEYS || which == ROW_UPDATE ? "Choose..." : "Change...", scale)) {
-            g_want_dialog = which == ROW_KEYS ? DLG_KEYS : which == ROW_UPDATE ? DLG_UPDATE : DLG_DEST;
+        } else if (small_button("Change...", scale)) {
+            g_want_dialog = DLG_DEST;
         }
         ImGui::PopID();
         bottom = fmaxf(bottom, by + btnh);
@@ -1360,11 +1248,11 @@ void setup_draw(float scale, void *font_v, void *font_big_v) {
     ImGui::Dummy(ImVec2(0, 10 * scale));
 
     int st = g_state.load();
-    std::string step, head, hint, game, keys, dest, notice, update;
+    std::string step, head, hint, game, dest, notice;
     int notice_row;
     pthread_mutex_lock(&g_lock);
     step = g_step, head = g_fail_head, hint = g_fail_hint;
-    game = g_pick_game, keys = g_keys, update = g_update, dest = g_dest.empty() ? g_here : g_dest, notice = g_notice, notice_row = g_notice_row;
+    game = g_pick_game, dest = g_dest.empty() ? g_here : g_dest, notice = g_notice, notice_row = g_notice_row;
     pthread_mutex_unlock(&g_lock);
 
     if (st == ST_BUSY) {
@@ -1405,47 +1293,21 @@ void setup_draw(float scale, void *font_v, void *font_big_v) {
             ImGui::TextUnformatted(tr(hint.c_str()));
             ImGui::Dummy(ImVec2(0, 6 * scale));
         }
-        bool pkg = game_is_package(game);
-        if (setup_docs_view()) {
-            row("1. Your game: Captain Toad: Treasure Tracker", "", "The extracted exefs and romfs folders of your own copy of the game",
-                textw, scale, ROW_GAME, notice, notice_row);
-            row("2. Install the game to", dest, "", textw, scale, ROW_DEST, notice, notice_row);
-            ImGui::Dummy(ImVec2(0, 16 * scale));
-            accent_button("Install", scale, true);
-            ImGui::Dummy(ImVec2(0, 10 * scale));
-            ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
-            ImGui::SetWindowFontScale(0.7f);
-            ImGui::TextUnformatted(tr("Nothing of the game is included, and nothing is uploaded anywhere: your game files are only "
-                                      "read on this PC. The install takes about the size of the game plus a few GB (the recompiled "
-                                      "code and the compiled shaders)."));
-            ImGui::SetWindowFontScale(1);
-            ImGui::PopStyleColor();
-        } else {
-        row("1. Your game: Captain Toad: Treasure Tracker", game, "An NSP or XCI dumped from your console, or the extracted folder",
-            textw, scale, ROW_GAME, notice, notice_row);
-        if (update_supported())
-            row("2. Update 1.4.1 (optional)", update, pkg ? "The 1.4.1 update dumped from your console, as an NSP"
-                                                            : "For an NSP or XCI game file", textw, scale,
-                ROW_UPDATE, notice, notice_row, !pkg);
-        else
-            row("2. Update 1.4.1", "", "Not supported yet - planned for a later version", textw, scale, ROW_UPDATE, notice, notice_row, true);
-        if (pkg || !keys.empty())
-            row("3. prod.keys", keys, "The prod.keys dumped from your own console", textw, scale, ROW_KEYS, notice, notice_row);
-        else
-            row("3. prod.keys", "", "Only needed for an NSP or XCI file", textw, scale, ROW_KEYS, notice, notice_row, true);
-        row("4. Install the game to", dest, "", textw, scale, ROW_DEST, notice, notice_row);
+        row("1. Your game: Captain Toad: Treasure Tracker", game,
+            "The folder with your extracted game (exefs and romfs), with update 1.4 already applied", textw, scale,
+            ROW_GAME, notice, notice_row);
+        row("2. Install the game to", dest, "", textw, scale, ROW_DEST, notice, notice_row);
         ImGui::Dummy(ImVec2(0, 16 * scale));
-        bool ready = !game.empty() && (!pkg || !keys.empty());
-        if (accent_button(st == ST_FAILED ? "Try again" : "Install", scale, ready)) g_want_install = true;
+        if (accent_button(st == ST_FAILED ? "Try again" : "Install", scale, !game.empty()) && !setup_docs_view())
+            g_want_install = true;
         ImGui::Dummy(ImVec2(0, 10 * scale));
         ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
         ImGui::SetWindowFontScale(0.7f);
-        ImGui::TextUnformatted(tr("Nothing of the game is included, and nothing is uploaded anywhere: your game file and keys are "
-                                  "only read on this PC. The install takes about the size of the game plus a few GB "
-                                  "(the recompiled code and the compiled shaders)."));
+        ImGui::TextUnformatted(tr("Nothing of the game is included, and nothing is uploaded anywhere: your game files are only "
+                                  "read on this PC. The install takes about the size of the game plus a few GB (the recompiled "
+                                  "code and the compiled shaders)."));
         ImGui::SetWindowFontScale(1);
         ImGui::PopStyleColor();
-        }
     }
     ImGui::PopTextWrapPos();
     content_h = ImGui::GetCursorPosY() / scale;
@@ -1486,9 +1348,7 @@ bool setup_run(const char *root) {
     menu_setup_mode(true);
     // (tests) the choices as given
     if (const char *p = getenv("ODYSSEY_SETUP_PICK"); p && *p) choose_game(p);
-    if (const char *k = getenv("ODYSSEY_SETUP_KEYS"); k && *k) g_keys = k;
     if (const char *d = getenv("ODYSSEY_SETUP_DEST"); d && *d) g_dest = d;
-    if (const char *u = getenv("ODYSSEY_SETUP_UPDATE"); u && *u) g_update = u;
     if (const char *s = getenv("ODYSSEY_SETUP_START"); s && atoi(s) && !g_pick_game.empty() && g_state.load() == ST_IDLE)
         g_want_install = true;
     static const char *shot = getenv("ODYSSEY_SETUP_SHOT");  // (test) <frame>: the page as build/setup.png
@@ -1507,28 +1367,13 @@ bool setup_run(const char *root) {
         menu_apply_window_requests(w);
         bool busy = g_state.load() == ST_BUSY;
         switch (busy ? (int)DLG_NONE : g_want_dialog.exchange(DLG_NONE)) {
-        case DLG_GAME_FILE: {
-            static const SDL_DialogFileFilter f[] = {{"Switch game file (NSP, XCI)", "nsp;xci"}};
-            SDL_ShowOpenFileDialog(picked_game, NULL, w, f, 1, NULL, false);
-            break;
-        }
         case DLG_GAME_FOLDER: SDL_ShowOpenFolderDialog(picked_game, NULL, w, NULL, false); break;
-        case DLG_KEYS: {
-            static const SDL_DialogFileFilter f[] = {{"prod.keys", "keys"}};
-            SDL_ShowOpenFileDialog(picked_keys, NULL, w, f, 1, NULL, false);
-            break;
-        }
         case DLG_DEST: SDL_ShowOpenFolderDialog(picked_dest, NULL, w, g_here.c_str(), false); break;
-        case DLG_UPDATE: {
-            static const SDL_DialogFileFilter f[] = {{"Update (NSP)", "nsp"}};
-            SDL_ShowOpenFileDialog(picked_update, NULL, w, f, 1, NULL, false);
-            break;
-        }
         default: break;
         }
         if (g_want_install.exchange(false) && !busy) {
             pthread_mutex_lock(&g_lock);
-            std::string game = g_pick_game, keys = g_keys, dest = g_dest, update = update_supported() ? g_update : "";
+            std::string game = g_pick_game, dest = g_dest;
             // another folder for the game: the data root moves there (paths.c rt_set_data_root, remembered next to the
             // exe); the program itself stays where it is
             bool ok = true;
@@ -1540,7 +1385,7 @@ bool setup_run(const char *root) {
             }
             pthread_mutex_unlock(&g_lock);
             if (ok) {
-                g_job_game = game, g_job_keys = keys, g_job_update = update, g_code_only = false;
+                g_job_game = game, g_code_only = false;
                 start_work();
             }
         }

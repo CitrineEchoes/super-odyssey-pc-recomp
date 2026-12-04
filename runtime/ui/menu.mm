@@ -2538,13 +2538,15 @@ static void tab_about(void) {
                                 language_resolved(),
                                 "The game's text language. Until you pick one it follows your system's language. "
                                 "Applies the next time the game starts.")) {
-            if (g_settings.language == LANG_PT_BR && localization_ptbr_status() != PTBR_READY && !g_ptbr_saved) {
+            // (the Brazilian translation is a fan mod for Odyssey, installed into mods/: not for Captain Toad)
+            if (g_settings.language == LANG_PT_BR && !game_is_captain_toad() && localization_ptbr_status() != PTBR_READY &&
+                !g_ptbr_saved) {
                 g_settings.language = previous;
                 ptbr_request();
             } else settings_save();
         }
     }
-    if (g_settings.language == LANG_PT_BR && localization_ptbr_status() != PTBR_READY && !g_ptbr_saved) {
+    if (g_settings.language == LANG_PT_BR && !game_is_captain_toad() && localization_ptbr_status() != PTBR_READY && !g_ptbr_saved) {
         if (opt_button("Instalar tradu\xc3\xa7\xc3\xa3o brasileira...", localization_ptbr_message())) ptbr_request();
     } else if (g_settings.language == LANG_PT_BR && g_ptbr_saved) {
         opt_disable_next();
@@ -2890,7 +2892,8 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     // Display, Graphics, Performance, Overlay, Audio, Controls, Language, Mods, Updates, Quit
     static const int order[] = {0, 3, 4, 12, 1, 8, 11, 2, 10, 9};
     for (int i : order)
-        if (i != 9 || !prelaunch) tabs[ntabs++] = {names[i], i, true};
+        if ((i != 9 || !prelaunch) && !(i == 2 && game_is_captain_toad()))  // (Captain Toad: no Mods page - no mods)
+            tabs[ntabs++] = {names[i], i, true};
     int cur = 0;  // g_tab / g_tab_request hold ids
     for (int i = 0; i < ntabs; i++) if (tabs[i].id == g_tab) cur = i;
     if (!tabs[cur].on) cur = 0;
