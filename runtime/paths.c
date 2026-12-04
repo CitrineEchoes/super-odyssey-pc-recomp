@@ -89,7 +89,7 @@ static bool g_dev;  // the data root is a source checkout (it has extracted/)
 bool rt_dev_mode(void) { return g_dev; }
 
 // Where the installer's "Install the game to" choice is kept (DATA_FOLDER_FILE): Windows next to the exe; Linux in
-// $XDG_CONFIG_HOME/super-odyssey-pc-recomp (an AppImage's own folder is read-only), so the game can sit on another drive
+// $XDG_CONFIG_HOME/captain-toad-pc-recomp (an AppImage's own folder is read-only), so the game can sit on another drive
 // or a Steam Deck's SD card. false: not kept on this OS (macOS).
 static bool data_folder_file(char *out, size_t n) {
 #ifdef _WIN32
@@ -121,7 +121,7 @@ bool rt_launcher_data_root(char *root, size_t n) {
 #ifdef _WIN32
     snprintf(root, n, "%s", named[0] ? named : g_exe_dir);
 #elif defined(__linux__)
-    // $XDG_DATA_HOME/super-odyssey-pc-recomp, ~/.local/share/super-odyssey-pc-recomp by default
+    // $XDG_DATA_HOME/captain-toad-pc-recomp, ~/.local/share/captain-toad-pc-recomp by default
     const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
     if (named[0]) snprintf(root, n, "%s", named);
     else if (xdg && *xdg == '/') snprintf(root, n, "%s/" RT_LINUX_DIR, xdg);

@@ -3,7 +3,7 @@
      Windows 10 / 11. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity type="win32" name="SuperOdysseyPCRecomp.SuperOdysseyRecomp" version="0.3.0.0" processorArchitecture="amd64"/>
-  <description>Super Odyssey PC Recomp</description>
+  <description>Captain Toad PC Recomp</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

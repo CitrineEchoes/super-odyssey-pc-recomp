@@ -181,7 +181,7 @@ Put each mod in its own folder in here, with its romfs folder inside - as mods f
 Folder ||| Pasta
 Open mods folder ||| Abrir pasta de mods
 This version ||| Esta versão
-The version of Super Odyssey PC Recomp you're running. ||| A versão do Super Odyssey PC Recomp que você está executando.
+The version of Captain Toad PC Recomp you're running. ||| A versão do Captain Toad PC Recomp que você está executando.
 Check for updates ||| Procurar atualizações
 Looks for a newer release on the project's GitHub page. ||| Procura uma versão mais nova na página do projeto no GitHub.
 Check now ||| Procurar agora
@@ -190,7 +190,7 @@ Opens the project's GitHub page in your browser. ||| Abre a página do projeto n
 Check at start ||| Procurar ao iniciar
 Looks for a new release each time the game starts (in the background; only GitHub is contacted, and nothing about you or your game is sent). ||| Procura uma versão nova a cada vez que o jogo inicia (em segundo plano; só o GitHub é contatado, e nada sobre você ou seu jogo é enviado).
 Quit to Desktop ||| Sair para a área de trabalho
-Closes Super Odyssey PC Recomp after confirmation. ||| Fecha o Super Odyssey PC Recomp após uma confirmação.
+Closes Captain Toad PC Recomp after confirmation. ||| Fecha o Captain Toad PC Recomp após uma confirmação.
 Diagnostics ||| Diagnóstico
 Copy crash report ||| Copiar relatório de falha
 Creates one text file with the saved settings, log, hardware/driver and fault details. Copies its path to paste into the attachment file picker. Includes local paths; nothing is uploaded. ||| Cria um arquivo de texto com as configurações salvas, o log, os detalhes de hardware/driver e da falha. Copia o caminho dele para colar no seletor de anexos. Inclui caminhos locais; nada é enviado.
@@ -332,7 +332,7 @@ The game starts its next frame as soon as this one is handed to the graphics car
 How long the game spends at start getting the pipelines it has seen ready, so effects don't stutter the first time they appear. Each one keeps some graphics driver memory. Auto (the default): up to 1 GB, the first scene's and the most recent - as smooth as more in our tests, with the least memory. Normal: up to 15 s and 3 GB. Long: up to 30 s and 12 GB (at most half of this PC's memory). Applies at the next start. ||| Quanto tempo o jogo gasta no início preparando os pipelines que já viu, para os efeitos não engasgarem na primeira vez. Cada um ocupa memória do driver de vídeo. Automático (o padrão): até 1 GB, os da primeira cena e os mais recentes - tão suave quanto mais nos nossos testes, com o mínimo de memória. Normal: até 15 s e 3 GB. Longo: até 30 s e 12 GB (no máximo metade da memória deste PC). Vale na próxima inicialização.
 Discord ||| Discord
 Discord activity ||| Atividade no Discord
-Shows Super Odyssey PC Recomp, the kingdom you're in and the time played on your Discord profile, while the Discord app is open on this computer. Off: nothing is shown. Changes at once. ||| Mostra Super Odyssey PC Recomp, o reino em que você está e o tempo de jogo no seu perfil do Discord, enquanto o app do Discord estiver aberto neste computador. Desligado: nada é mostrado. Muda na hora.
+Shows Captain Toad PC Recomp, the kingdom you're in and the time played on your Discord profile, while the Discord app is open on this computer. Off: nothing is shown. Changes at once. ||| Mostra Captain Toad PC Recomp, o reino em que você está e o tempo de jogo no seu perfil do Discord, enquanto o app do Discord estiver aberto neste computador. Desligado: nada é mostrado. Muda na hora.
 Title screen ||| Tela inicial
 Cap Kingdom ||| Reino do Chapéu
 Cascade Kingdom ||| Reino da Cascata

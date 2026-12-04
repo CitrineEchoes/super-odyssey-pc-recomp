@@ -36,11 +36,13 @@ static uint32_t device_integer(uint32_t which) {
         [58] = 1, [59] = 1, [60] = 1, [61] = 1, [62] = 1, [63] = 1, [64] = 1,
     };
     // Odyssey 1.4.1 was built against a newer NVN and refuses one older than 53.311 (sead::GameFrameworkNx::
-    // initializeGraphicsSystem: no sead::Graphics then, and agl's setup faults on it); 1.0.0 keeps the version it saw
+    // initializeGraphicsSystem: no sead::Graphics then, and agl's setup faults on it); 1.0.0 keeps the version it saw.
+    // Captain Toad 1.4 refuses one older than 53.312 (the same check: cmp #0x138 at 0x7000539890): its minimum.
     if (which == 1) {
         static int v141 = -1;
         if (v141 < 0) v141 = loader_main_is_v141();
         if (v141) return 311;
+        if (game_is_captain_toad()) return 312;
     }
     return which < sizeof v / sizeof *v ? v[which] : 0;
 }

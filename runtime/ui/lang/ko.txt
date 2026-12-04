@@ -181,7 +181,7 @@ Put each mod in its own folder in here, with its romfs folder inside - as mods f
 Folder ||| 폴더
 Open mods folder ||| 모드 폴더 열기
 This version ||| 현재 버전
-The version of Super Odyssey PC Recomp you're running. ||| 실행 중인 Super Odyssey PC Recomp의 버전입니다.
+The version of Captain Toad PC Recomp you're running. ||| 실행 중인 Captain Toad PC Recomp의 버전입니다.
 Check for updates ||| 업데이트 확인
 Looks for a newer release on the project's GitHub page. ||| 프로젝트의 GitHub 페이지에서 새 릴리스를 찾습니다.
 Check now ||| 지금 확인
@@ -190,7 +190,7 @@ Opens the project's GitHub page in your browser. ||| 브라우저에서 프로�
 Check at start ||| 시작 시 확인
 Looks for a new release each time the game starts (in the background; only GitHub is contacted, and nothing about you or your game is sent). ||| 게임을 시작할 때마다 새 릴리스를 찾습니다 (백그라운드에서, GitHub에만 연결하며 사용자나 게임에 관한 정보는 전송하지 않습니다).
 Quit to Desktop ||| 바탕화면으로 나가기
-Closes Super Odyssey PC Recomp after confirmation. ||| 확인 후 Super Odyssey PC Recomp를 닫습니다.
+Closes Captain Toad PC Recomp after confirmation. ||| 확인 후 Captain Toad PC Recomp를 닫습니다.
 Diagnostics ||| 진단
 Copy crash report ||| 오류 보고서 복사
 Creates one text file with the saved settings, log, hardware/driver and fault details. Copies its path to paste into the attachment file picker. Includes local paths; nothing is uploaded. ||| 저장된 설정, 로그, 하드웨어/드라이버 및 오류 정보를 담은 텍스트 파일 하나를 만듭니다. 첨부 파일 선택 창에 붙여 넣을 수 있도록 경로를 복사합니다. 로컬 경로가 포함되며, 아무것도 업로드되지 않습니다.
@@ -339,7 +339,7 @@ The game starts its next frame as soon as this one is handed to the graphics car
 How long the game spends at start getting the pipelines it has seen ready, so effects don't stutter the first time they appear. Each one keeps some graphics driver memory. Auto (the default): up to 1 GB, the first scene's and the most recent - as smooth as more in our tests, with the least memory. Normal: up to 15 s and 3 GB. Long: up to 30 s and 12 GB (at most half of this PC's memory). Applies at the next start. ||| 게임이 시작할 때 이전에 본 파이프라인을 준비하는 시간으로, 효과가 처음 나타날 때 끊기지 않게 합니다. 파이프라인마다 그래픽 드라이버 메모리를 사용합니다. 자동(기본값): 최대 1 GB, 첫 장면과 최근 것 - 테스트에서 더 많이 준비할 때만큼 부드럽고 메모리는 가장 적게 씁니다. 보통: 최대 15초와 3 GB. 길게: 최대 30초와 12 GB(이 PC 메모리의 절반 이하). 다음 시작 시 적용됩니다.
 Discord ||| Discord
 Discord activity ||| Discord 활동
-Shows Super Odyssey PC Recomp, the kingdom you're in and the time played on your Discord profile, while the Discord app is open on this computer. Off: nothing is shown. Changes at once. ||| 이 컴퓨터에서 Discord 앱이 열려 있는 동안 Discord 프로필에 Super Odyssey PC Recomp, 현재 있는 나라와 플레이 시간을 표시합니다. 끄기: 아무것도 표시하지 않습니다. 즉시 바뀝니다.
+Shows Captain Toad PC Recomp, the kingdom you're in and the time played on your Discord profile, while the Discord app is open on this computer. Off: nothing is shown. Changes at once. ||| 이 컴퓨터에서 Discord 앱이 열려 있는 동안 Discord 프로필에 Captain Toad PC Recomp, 현재 있는 나라와 플레이 시간을 표시합니다. 끄기: 아무것도 표시하지 않습니다. 즉시 바뀝니다.
 Title screen ||| 타이틀 화면
 Cap Kingdom ||| 모자의 나라
 Cascade Kingdom ||| 폭포의 나라

@@ -21,7 +21,7 @@ Copy-Item -LiteralPath (Join-Path $repo 'docs/EXPERIMENTAL-UPSCALERS.md') -Desti
 Experimental FSR 4 / XeSS runtime overlay - Windows x64
 
 This is NOT a standalone installer. Make a separate copy of your current working
-Super Odyssey PC Recomp installation AND its game-data folder first. Extract
+Captain Toad PC Recomp installation AND its game-data folder first. Extract
 this overlay beside SuperOdysseyRecomp.exe in that copy, replacing that copied
 executable only. Keep the existing dependency DLLs (SDL3, shaderc, FFmpeg and
 compiler runtimes). This build imports avcodec-63, avformat-63, avutil-61 and

@@ -206,8 +206,26 @@ HLE_FUNC("_ZN2nn3nfp21AttachDeactivateEventEPNS_2os15SystemEventTypeERKNS0_12Dev
     attach(c, &ev_off, &off_w, &off_r);
 }
 
+// AttachAvailabilityChangeEvent(SystemEventType *): signalled when the NFC reader becomes (un)available - never here (it
+// is there, or not, for the whole run). Captain Toad 1.4 attaches it (al::NfpDirector::executeCommand); Odyssey didn't.
+static KEvent *ev_avail;
+HLE_FUNC("_ZN2nn3nfp29AttachAvailabilityChangeEventEPNS_2os15SystemEventTypeE", nfp_attach_availability) {
+    uint32_t w, r;
+    pthread_mutex_lock(&lock);
+    if (!ev_avail) ev_avail = kernel_create_event_pair(&w, &r);
+    else w = kernel_new_handle(ev_avail), r = kernel_new_handle(ev_avail);
+    pthread_mutex_unlock(&lock);
+    (void)w;
+    c->x[1] = r;
+    c->x[2] = 0;
+    c->x[3] = 1;
+    guest_call(c, guest_sym("_ZN2nn2os33AttachReadableHandleToSystemEventEPNS0_15SystemEventTypeEjbNS0_14EventClearModeE"));
+    c->x[0] = RES_OK;
+}
+
 // Reboot: the kernel's handle table is new; the events are made again when the game attaches them
 RT_ON_RESET(nfp_reset) {
+    ev_avail = NULL;
     ev_on = ev_off = NULL;
     on_w = on_r = off_w = off_r = 0;
     state = ST_INIT;

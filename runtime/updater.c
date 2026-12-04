@@ -537,7 +537,7 @@ static void *install_thread(void *arg) {
     GetSystemDirectoryW(sys, MAX_PATH);
     _snwprintf(cmd, MAX_PATH * 4, L"\"%ls\\tar.exe\" -xf \"%ls\" -C \"%ls\"", sys, zip, stage);
     if (!run_hidden(cmd)) { set_state(UPD_FAILED, "Couldn't unpack the download."); remove_tree_w(upd); g_busy = 0; return NULL; }
-    // its one top folder ("Super Odyssey PC Recomp") holds the program; it must have the exe
+    // its one top folder ("Captain Toad PC Recomp") holds the program; it must have the exe
     wchar_t top[MAX_PATH * 2] = L"", pat[MAX_PATH * 2];
     _snwprintf(pat, MAX_PATH * 2, L"%ls\\*", stage);
     WIN32_FIND_DATAW fd;

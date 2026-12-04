@@ -85,7 +85,7 @@ sed -i "s/VALUE \"FileVersion\", \".*\"/VALUE \"FileVersion\", \"$VERSION\"/;
         s/VALUE \"ProductVersion\", \".*\"/VALUE \"ProductVersion\", \"$VERSION\"/" runtime/platform/windows.rc runtime/platform/configure.rc
 # (recomplauncher.json has no version of its own: RecompLauncher ignores prepare.version - "every new release of your
 # game builds again by itself", its Developer tab - so nothing there is bumped)
-git diff --quiet || git commit -qam "Super Odyssey PC Recomp $VERSION"  # (a rerun: already bumped)
+git diff --quiet || git commit -qam "Captain Toad PC Recomp $VERSION"  # (a rerun: already bumped)
 SHA=$(git rev-parse HEAD)
 
 say "2/7  GitHub builds both packages ($BRANCH)"
@@ -109,7 +109,7 @@ probe_start "https://github.com/$PROBE/releases/download/staging/$(basename "$AP
 
 say "3/7  Windows: the zip's exe, playing in Cap Kingdom"
 mkdir -p "$WORK/win" && /c/Windows/System32/tar.exe -xf "$ZIP" -C "$WORK/win"
-( cd "$WORK/win/Super Odyssey PC Recomp" &&
+( cd "$WORK/win/Captain Toad PC Recomp" &&
   ODYSSEY_DATA_ROOT="$TESTDATA" ODYSSEY_SAVE_DIR="$TESTDATA/save-cap" ODYSSEY_PREPARE=0 ODYSSEY_NO_UPDATE_CHECK=1 \
   ODYSSEY_WINDOW=1280x720 ODYSSEY_INPUT='1500:A:8,1650:A:8,1800:A:8,1950:A:8,2100:A:8' ODYSSEY_WINDOW_SHOT=2700 \
   ODYSSEY_WINDOW_SHOT_PATH="$(cygpath -m "$WORK/windows-play.png")" ODYSSEY_EXIT_AFTER_SHOT=1 \
@@ -130,7 +130,7 @@ say "3b/7  Windows: the shipped pipeline seed against this build's shaders"
 SEEDROOT="$WORK/seedcheck"
 mkdir -p "$SEEDROOT/cache"
 cmd /c mklink /J "$(cygpath -w "$SEEDROOT/extracted")" "$(cygpath -w "$SEEDDATA/extracted")" > /dev/null
-( cd "$WORK/win/Super Odyssey PC Recomp" &&
+( cd "$WORK/win/Captain Toad PC Recomp" &&
   ./SuperOdysseyRecomp.exe --unpack-seed "$(cygpath -w "$SEEDROOT/cache/graphics-pipelines.bin")" > "$WORK/seed-unpack.log" 2>&1
   for pass in all recorded; do
       ODYSSEY_PRECOMPILE_MEM_MB=0 timeout 1800 ./SuperOdysseyRecomp.exe --prepare-shaders $pass --data-root "$(cygpath -w "$SEEDROOT")" \
@@ -154,7 +154,7 @@ say "3c/7  Windows: a new player's play translates no shaders"
 # quit counts the programs it had to translate itself; the release stops above 50 (2026-11-19: 10 on a 3-minute ride,
 # was 12,646 - each ~4.6 ms of a worker's time with its draws skipped meanwhile).
 cp -r "${RIDESAVE:-$TESTDATA/save-cap}" "$WORK/save-play"
-( cd "$WORK/win/Super Odyssey PC Recomp" &&
+( cd "$WORK/win/Captain Toad PC Recomp" &&
   if [ -n "${RIDE:-}" ]; then export ODYSSEY_INPUT_REPLAY="$(cygpath -w "$RIDE")"; fi &&
   ODYSSEY_DATA_ROOT="$(cygpath -w "$SEEDROOT")" ODYSSEY_SAVE_DIR="$(cygpath -w "$WORK/save-play")" ODYSSEY_PREPARE=0 \
   ODYSSEY_NO_CONFIG=1 ODYSSEY_NO_UPDATE_CHECK=1 ODYSSEY_DISCORD=0 ODYSSEY_WINDOW=1280x720 \
@@ -179,7 +179,7 @@ if [ "$FULL" != 1 ]; then
 elif [ -n "${GATE_141:-}" ]; then
     say "3d/7  regression checks against the last release (tools/regression.py)"
     REGRESSION=1
-    python tools/regression.py check --exe "$WORK/win/Super Odyssey PC Recomp/SuperOdysseyRecomp.exe" --out "$WORK/regression"         --log "$WORK/windows.log" --log "$WORK/seed-all.log" --log "$WORK/seed-recorded.log" --log "$WORK/play.log" ||
+    python tools/regression.py check --exe "$WORK/win/Captain Toad PC Recomp/SuperOdysseyRecomp.exe" --out "$WORK/regression"         --log "$WORK/windows.log" --log "$WORK/seed-all.log" --log "$WORK/seed-recorded.log" --log "$WORK/play.log" ||
         { echo "regression checks failed - not releasing ($WORK/regression: results.json, tour-*/report.html)"; exit 1; }
 else
     echo "WARNING: no GATE_141 in tools/release.local.sh - regression checks skipped"

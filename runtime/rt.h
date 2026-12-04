@@ -82,10 +82,12 @@ uint64_t loader_nso_size(const char *path);
 bool loader_main_is_v141(void);           // main is Super Mario Odyssey 1.4.1's (runtime/odyssey_v141.h)
 
 // Which game the loaded files are, from main's build id (loader_load): Odyssey's own hooks (hle/odyssey_*.c,
-// tools/odyssey_patches.py) only run for its version 1.0.0.
-typedef enum { GAME_OTHER, GAME_ODYSSEY = 2 } Game;
+// tools/odyssey_patches.py) only run for Odyssey. GAME_CAPTAIN_TOAD: Captain Toad: Treasure Tracker 1.4 (64-bit; its 1.0
+// is a 32-bit program, which this recompiler doesn't lift).
+typedef enum { GAME_OTHER, GAME_ODYSSEY = 2, GAME_CAPTAIN_TOAD = 3 } Game;
 extern Game g_game;
 static inline bool game_is_odyssey(void) { return g_game == GAME_ODYSSEY; }
+static inline bool game_is_captain_toad(void) { return g_game == GAME_CAPTAIN_TOAD; }
 void odyssey_boot(void);  // each boot after dispatch_init: Odyssey test tools (hle/odyssey_warp.c)
 void odyssey_coop_boot(void);
 void odyssey_native_120_boot(void);

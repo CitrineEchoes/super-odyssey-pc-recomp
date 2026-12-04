@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Super Odyssey PC Recomp
+Name=Captain Toad PC Recomp
 Comment=Super Mario Odyssey, recompiled for PC (bring your own game)
 Exec=SuperOdysseyRecomp
 Icon=superodysseyrecomp
@@ -9,5 +9,5 @@ Terminal=false
 Actions=Configure;
 
 [Desktop Action Configure]
-Name=Super Odyssey Configuration
+Name=Captain Toad Configuration
 Exec=SuperOdysseyRecomp --configure

@@ -1,4 +1,4 @@
-// Super Odyssey PC Recomp's look (runtime/ui): one palette for the start page, the menu, its option rows, the Controls
+// Captain Toad PC Recomp's look (runtime/ui): one palette for the start page, the menu, its option rows, the Controls
 // page, the on-screen keyboard. Since 0.4.1 (owner 2026-11-17: "same black and red, just more modern and easy to use"):
 // solid charcoal panels and surfaces, white text with a calm grey for the secondary, and red as the colour of action -
 // the primary button filled red, the selected row and sidebar entry tinted red with a red bar on their left.

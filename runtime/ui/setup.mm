@@ -96,7 +96,7 @@ static bool data_there(const std::string &root) {  // the RomFS image, or (a sou
 
 bool setup_ready(const char *root) {
     std::string r = root;
-    if (loader_peek_game((r + "/exefs/main").c_str()) != GAME_ODYSSEY || !data_there(r)) return false;
+    if (loader_peek_game((r + "/exefs/main").c_str()) == GAME_OTHER || !data_there(r)) return false;
     // (with the game files there: a code mod is checked as what it is for, runtime/codemod.h - and the scan's answers are
     // kept for the whole process, so one before the files are copied would take it for another game version's)
     codemod_scan();
@@ -322,9 +322,8 @@ static bool files_from_package(const std::string &root, const std::string &pkg, 
     }
     if (loader_peek_game((root + "/exefs/main").c_str()) != GAME_ODYSSEY) {
         nxpkg_close(p), nxpkg_close(u);
-        fail("Wrong version of the game", u ? "That update isn't version 1.4.1 of Super Mario Odyssey."
-                                            : "Super Odyssey PC Recomp runs version 1.0.0 of Super Mario Odyssey (the base game), "
-                                              "optionally with the 1.4.1 update.");
+        fail("Wrong version of the game", "Captain Toad PC Recomp can't install from an NSP or XCI yet: choose the extracted "
+                                          "exefs and romfs folders of Captain Toad: Treasure Tracker 1.4 instead.");
         return false;
     }
     set_step(u ? "Writing the game data with the update (checking every block)..." : "Writing the game data (checking every block)...");
@@ -355,9 +354,10 @@ static bool files_from_folder(const std::string &root, const std::string &src) {
         else fail("No game files found there", "Choose your NSP or XCI file, or the folder with the extracted game (exefs and romfs).");
         return false;
     }
-    if (loader_peek_game((exefs + "/main").c_str()) != GAME_ODYSSEY) {
-        fail("Wrong version of the game", "Super Odyssey PC Recomp runs version 1.0.0 of Super Mario Odyssey, or 1.4.1 "
-                                          "(the extracted folder with the update already applied).");
+    if (loader_peek_game((exefs + "/main").c_str()) == GAME_OTHER) {
+        fail("Wrong version of the game", "Captain Toad PC Recomp runs version 1.4 of Captain Toad: Treasure Tracker "
+                                          "(the extracted folder with the update already applied; 1.0 is a 32-bit program "
+                                          "it can't run).");
         return false;
     }
     if (!file_exists(exefs + "/sdk")) { fail("Game files incomplete", "exefs has no sdk. Extract the game files again."); return false; }
@@ -412,7 +412,7 @@ static void *work(void *) {
     g_t0 = plat_now_ns();
     g_cancel = 0;
     if (!gamebuild_available()) {
-        fail("The game code builder is missing", "Download Super Odyssey PC Recomp again and keep everything in its folder "
+        fail("The game code builder is missing", "Download Captain Toad PC Recomp again and keep everything in its folder "
                                                  "together (the zig and odysseygen folders).");
         return NULL;
     }
@@ -486,7 +486,7 @@ static void *cli_progress_thread(void *) {  // (while the work runs: a line when
 extern "C" int setup_prepare_cli(const char *game) {
     g_cli = true;
     g_root = "extracted";  // (in the data root: rt_paths_init made it the working directory)
-    bool files_here = loader_peek_game("extracted/exefs/main") == GAME_ODYSSEY && data_there("extracted");
+    bool files_here = loader_peek_game("extracted/exefs/main") != GAME_OTHER && data_there("extracted");
     LOG("[setup] RecompLauncher setup step: game %s, data %s, game files %s\n", game && *game ? game : "(none)",
         rt_data_root(), files_here ? "here" : "not here");
     if (!game || !*game) {
@@ -960,7 +960,7 @@ static void home_view(float scale, ImFont *big, ImVec2 c0, float cardw, float ca
     ImGui::EndGroup();
 }
 
-// The configuration program (--configure: Super Odyssey Configuration.exe): this page's Settings view alone, no game
+// The configuration program (--configure: Captain Toad Configuration.exe): this page's Settings view alone, no game
 static bool g_configure;
 // Restore defaults (#173): a confirmation, then settings.c settings_restore_switch (the old file kept as a backup)
 static int g_restore_dialog;     // 0 none, 1 asking
@@ -1024,7 +1024,7 @@ static void config_page(float scale, ImFont *font, ImFont *big) {
         theme_logo(ImGui::GetWindowDrawList(), ImVec2(lp.x, lp.y + lh * 0.5f - sz * 0.55f), sz, IM_COL32(59, 196, 90, 255), 0);
         ImGui::Dummy(ImVec2(sz, lh));
         ImGui::SameLine(0, lh * 0.4f);
-        ImGui::TextUnformatted(g_configure ? "Super Odyssey Configuration" : g_cfg_settings ? tr("Settings") : "Super Odyssey PC Recomp");
+        ImGui::TextUnformatted(g_configure ? "Captain Toad Configuration" : g_cfg_settings ? tr("Settings") : "Captain Toad PC Recomp");
     }
     ImGui::PopFont();
     ImGui::SameLine(0, 14 * scale);
@@ -1349,12 +1349,12 @@ void setup_draw(float scale, void *font_v, void *font_big_v) {
         theme_logo(ImGui::GetWindowDrawList(), ImVec2(lp.x, lp.y + lh * 0.5f - sz * 0.55f), sz, IM_COL32(59, 196, 90, 255), 0);  // (the icon's pipe green)
         ImGui::Dummy(ImVec2(sz, lh));
         ImGui::SameLine(0, lh * 0.35f);
-        ImGui::TextUnformatted(tr("Super Odyssey PC Recomp"));
+        ImGui::TextUnformatted(tr("Captain Toad PC Recomp"));
     }
     ImGui::PopFont();
     ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
     ImGui::SetWindowFontScale(0.86f);
-    ImGui::TextUnformatted(tr("Super Mario Odyssey, recompiled to run natively on PC - from your own copy of the game."));
+    ImGui::TextUnformatted(tr("Captain Toad: Treasure Tracker, recompiled to run natively on PC - from your own copy of the game."));
     ImGui::SetWindowFontScale(1);
     ImGui::PopStyleColor();
     ImGui::Dummy(ImVec2(0, 10 * scale));
@@ -1407,7 +1407,7 @@ void setup_draw(float scale, void *font_v, void *font_big_v) {
         }
         bool pkg = game_is_package(game);
         if (setup_docs_view()) {
-            row("1. Your game: Super Mario Odyssey", "", "The extracted exefs and romfs folders of your own copy of the game",
+            row("1. Your game: Captain Toad: Treasure Tracker", "", "The extracted exefs and romfs folders of your own copy of the game",
                 textw, scale, ROW_GAME, notice, notice_row);
             row("2. Install the game to", dest, "", textw, scale, ROW_DEST, notice, notice_row);
             ImGui::Dummy(ImVec2(0, 16 * scale));
@@ -1421,7 +1421,7 @@ void setup_draw(float scale, void *font_v, void *font_big_v) {
             ImGui::SetWindowFontScale(1);
             ImGui::PopStyleColor();
         } else {
-        row("1. Your game: Super Mario Odyssey", game, "An NSP or XCI dumped from your console, or the extracted folder",
+        row("1. Your game: Captain Toad: Treasure Tracker", game, "An NSP or XCI dumped from your console, or the extracted folder",
             textw, scale, ROW_GAME, notice, notice_row);
         if (update_supported())
             row("2. Update 1.4.1 (optional)", update, pkg ? "The 1.4.1 update dumped from your console, as an NSP"
@@ -1479,7 +1479,7 @@ bool setup_run(const char *root) {
     SDL_Window *w = ui_window();
     std::string r = root;
     LOG("[setup] data root %s, game files %s\n", rt_data_root(), root);
-    if (loader_peek_game((r + "/exefs/main").c_str()) == GAME_ODYSSEY && data_there(r)) {
+    if (loader_peek_game((r + "/exefs/main").c_str()) != GAME_OTHER && data_there(r)) {
         g_code_only = true;  // a new version of the app: the files are there, its game code isn't
         start_work();
     }
@@ -1604,7 +1604,7 @@ bool setup_run(const char *root) {
     return true;
 }
 
-// --configure (runtime/main.c): the configuration program - Super Odyssey Configuration.exe on Windows, the AppImage's
+// --configure (runtime/main.c): the configuration program - Captain Toad Configuration.exe on Windows, the AppImage's
 // and the Mac app's "Configure" action. The start page's Settings view alone in a 1280 x 800 window of its own: the
 // same settings and settings.ini, no game (no live picture behind it), saved when closed. Tests:
 // ODYSSEY_CONFIGURE_SHOT=<frame> build/configure.png, then closed; ODYSSEY_CONFIGURE_RESET_TEST=<frame> the Restore
@@ -1618,7 +1618,7 @@ extern "C" void configure_run(void) {
     LOG("[configure] the configuration program (%s)\n", settings_current_file());
     ui_window_init();
     SDL_Window *w = ui_window();
-    SDL_SetWindowTitle(w, "Super Odyssey Configuration");
+    SDL_SetWindowTitle(w, "Captain Toad Configuration");
     g_config_result = 0;
     g_config = true;
     g_cfg_settings = true, g_cfg_focus = 0;

@@ -4,7 +4,7 @@
 # Data on the Deck: the 1.4.1 test copy /run/media/deck/SN01T/sopr-fonttest, ~/sopr/bench/savecomplete.tar (sopr-wintest save-complete).
 # Deck bench: Cap Kingdom walk from the test copy, the game thread sampled (Linux sampler, SIGPROF) for 600 frames.
 F=${DATA:-/run/media/deck/SN01T/sopr-fonttest}  # DATA=<folder>: another data folder (its own caches)
-APP=${APP:-/home/deck/sopr/build/dist/Super Odyssey PC Recomp-0.2.10-linux-x86_64.AppImage}
+APP=${APP:-/home/deck/sopr/build/dist/Captain Toad PC Recomp-0.2.10-linux-x86_64.AppImage}
 OUT=${OUT:-$HOME/sopr/bench/run}
 mkdir -p "$OUT"
 export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 DISPLAY=:0

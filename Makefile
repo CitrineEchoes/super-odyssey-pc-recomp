@@ -1,4 +1,4 @@
-# Super Odyssey PC Recomp build
+# Captain Toad PC Recomp build
 # Windows: MSYS2 UCRT64 (see docs/BUILD-windows.md), clang + Vulkan renderer: `make gen`, then `make -j16`.
 # Linux: clang + Vulkan renderer; macOS: Homebrew clang/SDL3/FFmpeg, Metal renderer (both untested with Odyssey).
 UNAME := $(shell uname -s)
@@ -652,7 +652,7 @@ $(B)/rt/platform/windows_rc.o: runtime/platform/windows.rc runtime/platform/app.
 	@mkdir -p $(dir $@)
 	$(WINDRES) -I docs/icon -O coff $< -o $@
 
-# Windows: Super Odyssey Configuration.exe - the settings without the game (runtime/platform/configure_launcher.c starts
+# Windows: Captain Toad Configuration.exe - the settings without the game (runtime/platform/configure_launcher.c starts
 # the exe with --configure). Built as SuperOdysseyConfiguration.exe (make and spaces), shipped under its real name.
 $(B)/rt/platform/configure_rc.o: runtime/platform/configure.rc runtime/platform/app.manifest docs/icon/icon.ico
 	@mkdir -p $(dir $@)
@@ -667,7 +667,7 @@ dlls: $(EXE)
 	ldd $(EXE) | awk '/ucrt64/ && !/vulkan-1/ {print $$3}' | sort -u | xargs -I{} cp -u {} $(dir $(EXE))
 
 # ---------------------------------------------------------------- release (Windows)
-# build/dist/Super Odyssey PC Recomp-<version>-windows.zip, top folder "Super Odyssey PC Recomp/": the exe and the DLLs it loads (runs
+# build/dist/Captain Toad PC Recomp-<version>-windows.zip, top folder "Captain Toad PC Recomp/": the exe and the DLLs it loads (runs
 # without MSYS2), what the setup page builds the game code with on the player's machine (runtime/gamebuild.c) - the
 # generator (make gen-helper), zig (tools/fetch_zig.sh, slimmed by tools/zig_slim.sh: its runtime built ahead of time),
 # gamelib-src/ and the exe's import library - the shader list, the menu font, README and LICENSE. No game code and no
@@ -678,7 +678,7 @@ dlls: $(EXE)
 # (all from a clean checkout: .github/workflows/build.yml does exactly this).
 VERSION  := $(shell grep 'APP_VERSION' runtime/version.h | cut -d'"' -f2)
 RC_VERSION := $(shell grep 'ProductVersion' runtime/platform/windows.rc | cut -d'"' -f4)
-DIST     := build/dist/Super Odyssey PC Recomp
+DIST     := build/dist/Captain Toad PC Recomp
 WIN_B    := build/win-release
 ifeq ($(PLATFORM),windows)
 PY312    ?= py -3.12
@@ -712,7 +712,7 @@ build/gen-venv/.ok:
 
 # ---------------------------------------------------------------- release (macOS, Linux)
 # macOS: make deps (SDL3, LGPL FFmpeg, a relocatable Python - for macOS APP_MIN+), make gen-helper, tools/fetch_zig.sh,
-# make dmg -> build/dist/Super Odyssey PC Recomp-<version>-macOS.dmg (Apple Silicon, ad-hoc signed).
+# make dmg -> build/dist/Captain Toad PC Recomp-<version>-macOS.dmg (Apple Silicon, ad-hoc signed).
 # Linux: make appimage (podman, Ubuntu 22.04 containers: tools/linux/appimage.sh) -> build/dist/...-linux-x86_64.AppImage.
 APP_MIN  := 15.0
 APP_B    := build/mac15
@@ -739,7 +739,7 @@ dist:
 	rm -rf build/dist && mkdir -p "$(DIST)/gamelib-src"
 	$(MAKE) B=$(WIN_B) $(WIN_B)/SuperOdysseyConfiguration.exe
 	cp $(WIN_B)/SuperOdysseyRecomp.exe $(WIN_B)/SuperOdysseyRecomp.dll.a "$(DIST)/"
-	cp $(WIN_B)/SuperOdysseyConfiguration.exe "$(DIST)/Super Odyssey Configuration.exe"
+	cp $(WIN_B)/SuperOdysseyConfiguration.exe "$(DIST)/Captain Toad Configuration.exe"
 	strip --strip-debug "$(DIST)/SuperOdysseyRecomp.exe"  # (its debug info names the build folder; exports stay)
 	tools/zig_slim.sh $(strip $(filter-out -Iruntime,$(GENFLAGS)))  # (zig with its runtime built ahead of time)
 	cp -R build/helper/odysseygen "$(DIST)/"
@@ -757,8 +757,8 @@ dist:
 	    sort -u | xargs -I{} cp -u {} "$(DIST)/"
 	! ls "$(DIST)" | grep -iE 'x264|x265|xvid|postproc'  # (no GPL codec libraries in the release)
 	tools/dist_check_paths.sh "$(DIST)"  # (no path of this machine inside: debug info, caches, logs)
-	cd build/dist && /c/Windows/System32/tar.exe -a -cf "Super Odyssey PC Recomp-$(VERSION)-windows.zip" "Super Odyssey PC Recomp"
-	@echo "build/dist/Super Odyssey PC Recomp-$(VERSION)-windows.zip"
+	cd build/dist && /c/Windows/System32/tar.exe -a -cf "Captain Toad PC Recomp-$(VERSION)-windows.zip" "Captain Toad PC Recomp"
+	@echo "build/dist/Captain Toad PC Recomp-$(VERSION)-windows.zip"
 
 .PHONY: all gen gen-codemod codemod codemod-libs gen-objs runtime-objs dlls configure-exe deps-windows gen-helper dist deps app dmg appimage print-cc
 

@@ -1,10 +1,12 @@
 #!/bin/bash
-# make appimage ARCH=<x86_64|aarch64>: build/dist/Super Odyssey PC Recomp-<version>-linux-<arch>.AppImage, built in Ubuntu 22.04
+# make appimage ARCH=<x86_64|aarch64>: build/dist/Captain Toad PC Recomp-<version>-linux-<arch>.AppImage, built in Ubuntu 22.04
 # containers (podman; tools/linux/Containerfile) so it runs on glibc 2.35+ distributions. Everything is built inside
 # the amd64 container - aarch64 cross-compiled against the arm64 image's root filesystem (build/linux/aarch64/sysroot)
 # - except the generator helpers, which PyInstaller freezes in a container of their own arch (arm64: QEMU, binfmt).
 # No game code inside: the setup page builds it on the player's machine. See docs/linux.md.
 set -euo pipefail
+# PODMAN_RUN_OPTS: extra `podman run` options, e.g. --security-opt label=disable where SELinux (Fedora and its atomic
+# variants) keeps the container from reading a checkout in the home folder.
 cd "$(dirname "$0")/../.."
 ARCH=${1:?usage: tools/linux/appimage.sh x86_64|aarch64}
 case $ARCH in x86_64) PODARCH=amd64 ;; aarch64) PODARCH=arm64 ;;
@@ -32,7 +34,7 @@ image() {  # arch -> tag (built once per Containerfile, then cached by podman)
 run() {  # image, command...: the checkout mounted at /src
     local img=$1 arch; shift
     arch=${img##*:}; arch=${arch%%-*}  # (the hashed tag is <arch>-<sha>; the old tag is just <arch>)
-    podman run --rm --arch "$arch" -v "$PWD:/src" -w /src -e SYSROOT=/src/build/linux/aarch64/sysroot "$img" "$@"
+    podman run --rm ${PODMAN_RUN_OPTS:-} --arch "$arch" -v "$PWD:/src" -w /src -e SYSROOT=/src/build/linux/aarch64/sysroot "$img" "$@"
 }
 
 AMD=$(image amd64) || exit 1

@@ -2579,7 +2579,7 @@ void ui_window_init(void) {
         vk_shader_cache_migrate();  // (cache/spirv into cache/shaders.pack, in the background)
         // A shader preparation due: the start page prepares, then the game starts again in a new process (setup.mm
         // restart_after_prep) - a warm-up here was for nothing, and on Windows this process waits for the new one with
-        // all it built: #206, a second "Super Odyssey PC Recomp" holding 3.2 GB beside the game (1,042 pipelines and
+        // all it built: #206, a second "Captain Toad PC Recomp" holding 3.2 GB beside the game (1,042 pipelines and
         // 757 libraries, 51 s of compiles before the page showed). It waits for vk_prepare_before_start: run there
         // if the game goes on in this process (Later, or no restart). ODYSSEY_PREWARM_BEFORE_PREP=1: at once, as before.
         if (prep_due_at_start && !getenv("ODYSSEY_PREWARM_BEFORE_PREP")) {

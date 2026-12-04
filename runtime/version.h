@@ -4,6 +4,6 @@
 #define APP_VERSION "1.2.2"
 
 // Where updates come from: the GitHub repository ("owner/name") whose releases carry the Windows zip
-// (make dist: "Super Odyssey PC Recomp-<version>-windows.zip"). Empty: no update checks (the menu says so); a fork sets its own.
+// (make dist: "Captain Toad PC Recomp-<version>-windows.zip"). Empty: no update checks (the menu says so); a fork sets its own.
 // ODYSSEY_UPDATE_REPO=<owner/name> overrides it (tests).
-#define APP_UPDATE_REPO "Simon3Sarkis/super-odyssey-pc-recomp"
+#define APP_UPDATE_REPO ""  // (Captain Toad PC Recomp: no releases to check - no network request at start)

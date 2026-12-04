@@ -41,17 +41,17 @@ cp third_party/fsr3_sdk/LICENSE-SDK.md "$D/AMD-FSR-SDK-LICENSE.md"
 cp third_party/xess/LICENSE-RUNTIME.txt "$D/Intel-XeSS-LICENSE.txt"
 cp third_party/xess/third-party-programs.txt "$D/Intel-XeSS-THIRD-PARTY.txt"
 cat > "$D/README.txt" <<'EOF'
-Super Odyssey PC Recomp - third-party components in this release and their licences
+Captain Toad PC Recomp - third-party components in this release and their licences
 ==============================================================================
 
-Super Odyssey PC Recomp itself: MIT License (LICENSE next to the program). It contains no Nintendo code, game files,
+Captain Toad PC Recomp itself: MIT License (LICENSE next to the program). It contains no Nintendo code, game files,
 assets or fonts; the game code is built on your PC from your own copy of the game.
 
 Program (SuperOdysseyRecomp.exe and the DLLs next to it)
 - SDL 3 (zlib licence) - SDL3-zlib.txt - https://libsdl.org
 - FFmpeg 9.0.2, an LGPL-only build (avcodec, avformat, avutil, swscale; linked dynamically) - FFmpeg-LGPL-2.1.txt.
   Source: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz, built unmodified with the configuration in
-  tools/build_deps_windows.sh of the Super Odyssey PC Recomp source repository. You may replace these DLLs with your own
+  tools/build_deps_windows.sh of the Captain Toad PC Recomp source repository. You may replace these DLLs with your own
   build of the same FFmpeg version.
 - shaderc (Apache 2.0) - Apache-2.0.txt - https://github.com/google/shaderc
 - GNU libiconv 1.19 (LGPL 2.1, used by SDL 3; linked dynamically) - libiconv-LGPL-2.1.txt -

@@ -79,7 +79,7 @@ void diagnostics_init(void) {
 #endif
         char date[32];
         strftime(date, sizeof date, "%Y-%m-%d %H:%M:%S UTC", &utc);
-        fprintf(stderr, "[session] Super Odyssey PC Recomp %s (%s), %s, started by %s\n", APP_VERSION, SDL_GetPlatform(), date, parent);
+        fprintf(stderr, "[session] Captain Toad PC Recomp %s (%s), %s, started by %s\n", APP_VERSION, SDL_GetPlatform(), date, parent);
     }
     // A small streaming fingerprint identifies private builds sharing a version
     // number. Cache it at startup; do not open the binary from a crash handler.
@@ -307,7 +307,7 @@ void diagnostics_reason(char *head, size_t hn, char *advice, size_t an, char *de
 void diagnostics_fatal_text(char *text, size_t capacity) {
     char head[256], advice[512], detail[480];
     classify(true, head, sizeof head, advice, sizeof advice, detail, sizeof detail);
-    snprintf(text, capacity, "Super Odyssey PC Recomp stopped.\n\nReason: %s\n\n%s\n\nError: %s", head, advice, detail);
+    snprintf(text, capacity, "Captain Toad PC Recomp stopped.\n\nReason: %s\n\n%s\n\nError: %s", head, advice, detail);
 }
 
 // Preserve startup hardware information and the most recent fault/call chain,
@@ -419,7 +419,7 @@ static bool write_report(char *path, size_t capacity, bool crash) {
     char signature[256];  // (the same crash from two players gives the same line: what, where, stage)
     snprintf(signature, sizeof signature, "%s | %s+%llx | %s | game %s", faulted ? fault_short : head,
              located ? where_sym : "?", (unsigned long long)(located ? where_off : 0), odyssey_stage_name(), game);
-    fprintf(out, "Super Odyssey PC Recomp %s %s (format 3)\n\n"
+    fprintf(out, "Captain Toad PC Recomp %s %s (format 3)\n\n"
                  "=== Summary ===\n"
                  "What happened: %s\n"
                  "Where: %s (%s+%#llx)\n"
@@ -683,7 +683,7 @@ void diagnostics_fatal_dialog(const char *message) {
         {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Close"},
         {0, 1, "Copy report text"},
         {0, 2, "Show report file"}};
-    SDL_MessageBoxData box = {.flags = SDL_MESSAGEBOX_ERROR, .title = "Super Odyssey PC Recomp",
+    SDL_MessageBoxData box = {.flags = SDL_MESSAGEBOX_ERROR, .title = "Captain Toad PC Recomp",
         .message = text, .numbuttons = saved ? 3 : 1, .buttons = buttons};
     // (ODYSSEY_TEST_CRASH_DIALOG=copy / show / close: tests press that button without showing the box)
     const char *test = getenv("ODYSSEY_TEST_CRASH_DIALOG");

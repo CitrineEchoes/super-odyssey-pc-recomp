@@ -15,9 +15,9 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "Super Odyssey PC Recomp contributors"
-            VALUE "FileDescription", "Super Odyssey PC Recomp"
-            VALUE "ProductName", "Super Odyssey PC Recomp"
+            VALUE "CompanyName", "Captain Toad PC Recomp contributors"
+            VALUE "FileDescription", "Captain Toad PC Recomp"
+            VALUE "ProductName", "Captain Toad PC Recomp"
             VALUE "InternalName", "SuperOdysseyRecomp"
             VALUE "FileVersion", "1.2.2"
             VALUE "ProductVersion", "1.2.2"

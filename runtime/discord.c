@@ -1,4 +1,4 @@
-// Discord Rich Presence: "Playing Super Odyssey PC Recomp", the kingdom Mario is in and the time played, on the
+// Discord Rich Presence: "Playing Captain Toad PC Recomp", the kingdom Mario is in and the time played, on the
 // player's Discord profile (issue #76). No SDK: the Discord client listens on a local pipe / socket (discord-ipc-0..9)
 // for frames of two little-endian 32-bit words (opcode, length) and a JSON body: opcode 0 the handshake
 // ({"v":1,"client_id":...}), opcode 1 commands (SET_ACTIVITY), opcode 2 a close (e.g. an unknown client id).
@@ -30,7 +30,7 @@
 #include "settings.h"
 #include "ui/i18n.h"
 
-#define DISCORD_CLIENT_ID "1572040778073505872"  // the "Super Odyssey PC Recomp" application on discord.com/developers
+#define DISCORD_CLIENT_ID "1572040778073505872"  // the "Captain Toad PC Recomp" application on discord.com/developers
 
 // ---- the stage -> kingdom table (the game's internal stage names: <Kingdom>World<Part>Stage)
 static const struct { const char *prefix, *name; } k_kingdoms[] = {
@@ -246,7 +246,7 @@ static bool send_activity(const char *details, uint64_t start_unix, unsigned non
     json_text(d, sizeof d, details);
     snprintf(json, sizeof json,
              "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"%u\",\"args\":{\"pid\":%lu,\"activity\":{\"details\":\"%s\","
-             "\"timestamps\":{\"start\":%llu},\"assets\":{\"large_image\":\"logo\",\"large_text\":\"Super Odyssey PC Recomp\"}}}}",
+             "\"timestamps\":{\"start\":%llu},\"assets\":{\"large_image\":\"logo\",\"large_text\":\"Captain Toad PC Recomp\"}}}}",
              nonce, my_pid(), d, (unsigned long long)start_unix);
     if (!send_frame(1, json)) return false;
     char reply[512];

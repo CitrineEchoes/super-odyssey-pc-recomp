@@ -16,7 +16,7 @@ import tempfile
 import uuid
 import zlib
 
-NAME = 'Super Odyssey PC Recomp'
+NAME = 'Captain Toad PC Recomp'
 MARKER = 'SuperOdysseyDataRoot'
 LIMIT = 16 * 1024 * 1024
 
@@ -282,7 +282,7 @@ def add(root, appimage, data_root, receipt, selected=None):
         raise ValueError('Steam or its shortcuts changed while preparing the shortcut; retry with Steam closed.')
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
     atomic_write(path, after, mode)
-    return 'Added to Steam. Start Steam to see Super Odyssey PC Recomp.'
+    return 'Added to Steam. Start Steam to see Captain Toad PC Recomp.'
 
 
 def undo(receipt):

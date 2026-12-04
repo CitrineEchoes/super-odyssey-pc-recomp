@@ -1,4 +1,4 @@
-// Super Odyssey PC Recomp entry: load modules, set up the kernel, run nn::init::Start on the main thread.
+// Captain Toad PC Recomp entry: load modules, set up the kernel, run nn::init::Start on the main thread.
 #include <SDL3/SDL.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -301,7 +301,7 @@ static int test_crash(void *arg) {
 }
 
 int main(int argc, char **argv) {
-    // --configure: the configuration program (Super Odyssey Configuration.exe starts the game's program so) - the
+    // --configure: the configuration program (Captain Toad Configuration.exe starts the game's program so) - the
     // settings page alone, no game; set before plat_init, which names the log after it (platform.h plat_log_name)
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--configure")) {

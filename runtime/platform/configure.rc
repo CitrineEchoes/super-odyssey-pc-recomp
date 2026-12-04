@@ -1,4 +1,4 @@
-// Super Odyssey Configuration.exe's resources (as windows.rc's: keep the versions equal). ID 1: Explorer and the taskbar use the first icon resource.
+// Captain Toad Configuration.exe's resources (as windows.rc's: keep the versions equal). ID 1: Explorer and the taskbar use the first icon resource.
 1 ICON "icon.ico"
 
 // The application manifest (runs as the user, Windows 10 / 11): RT_MANIFEST, ID 1
@@ -15,13 +15,13 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "Super Odyssey PC Recomp contributors"
-            VALUE "FileDescription", "Super Odyssey Configuration"
-            VALUE "ProductName", "Super Odyssey PC Recomp"
+            VALUE "CompanyName", "Captain Toad PC Recomp contributors"
+            VALUE "FileDescription", "Captain Toad Configuration"
+            VALUE "ProductName", "Captain Toad PC Recomp"
             VALUE "InternalName", "SuperOdysseyConfiguration"
             VALUE "FileVersion", "1.2.2"
             VALUE "ProductVersion", "1.2.2"
-            VALUE "OriginalFilename", "Super Odyssey Configuration.exe"
+            VALUE "OriginalFilename", "Captain Toad Configuration.exe"
             VALUE "LegalCopyright", "MIT License. Not affiliated with Nintendo."
         END
     END

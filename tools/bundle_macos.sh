@@ -1,5 +1,5 @@
 #!/bin/bash
-# make app: build/Super Odyssey PC Recomp.app from <exe> (default build/mac15/SuperOdysseyRecomp). Contents/MacOS: the executable;
+# make app: build/Captain Toad PC Recomp.app from <exe> (default build/mac15/SuperOdysseyRecomp). Contents/MacOS: the executable;
 # Contents/Frameworks: every non-system dylib it loads (SDL3, FFmpeg; from build/deps, else Homebrew), load
 # paths rewritten to @rpath; Contents/Resources: the icon, and what the setup page builds the game code with on the player's
 # machine (runtime/gamebuild.c): the generator helper (build/helper/odysseygen), the compiler (build/zig, tools/fetch_zig.sh)
@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 EXE=${1:-build/mac15/SuperOdysseyRecomp}
-APP="build/Super Odyssey PC Recomp.app"
+APP="build/Captain Toad PC Recomp.app"
 DEPS=$PWD/build/deps
 BUNDLE_ID=$(sed -n 's/^#define RT_BUNDLE_ID "\(.*\)"/\1/p' runtime/paths.h)
 VERSION=$(sed -n 's/.*"ProductVersion", "\(.*\)"/\1/p' runtime/platform/windows.rc)
@@ -135,8 +135,8 @@ cat > "$C/Info.plist" <<EOF
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleExecutable</key><string>SuperOdysseyRecomp</string>
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
-    <key>CFBundleName</key><string>Super Odyssey PC Recomp</string>
-    <key>CFBundleDisplayName</key><string>Super Odyssey PC Recomp</string>
+    <key>CFBundleName</key><string>Captain Toad PC Recomp</string>
+    <key>CFBundleDisplayName</key><string>Captain Toad PC Recomp</string>
     <key>CFBundleIconFile</key><string>icon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>

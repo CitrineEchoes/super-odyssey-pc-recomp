@@ -20,6 +20,7 @@ Game g_game;
 static const struct { Game game; const char *name; uint8_t id[8]; bool dev; } KNOWN_GAMES[] = {
     {GAME_ODYSSEY, "Super Mario Odyssey v1.0.0", {0x3c, 0xa1, 0x2d, 0xfa, 0xaf, 0x9c, 0x82, 0xda}, false},
     {GAME_ODYSSEY, "Super Mario Odyssey v1.4.1", {0xb4, 0x24, 0xbe, 0x15, 0x0a, 0x8e, 0x7d, 0x78}, false},
+    {GAME_CAPTAIN_TOAD, "Captain Toad: Treasure Tracker v1.4", {0x8f, 0x75, 0xc9, 0xb8, 0xb7, 0xff, 0x69, 0xd9}, false},
 };
 static bool known(unsigned i) { return !KNOWN_GAMES[i].dev || getenv("ODYSSEY_DEV_VERSIONS"); }
 
