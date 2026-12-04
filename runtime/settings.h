@@ -280,6 +280,7 @@ void settings_save(void);
 // every setting back to the first-start one, as the Switch (controls, languages, card, volume kept); the old file kept
 // as settings.backup-<date>.ini, its name in backup. False: the backup failed and nothing changed
 bool settings_restore_switch(char *backup, size_t backup_size);
+void settings_restore_controls(void);  // (Controls page: controller, motion, sticks, mouse; not bindings)
 // The console mode in effect this run (read once: a change applies at the next start; ODYSSEY_HANDHELD=1 / =0 overrides)
 bool settings_handheld(void);
 bool settings_online(void);  // the setting `online` (Online multiplayer (SMOO-Plus): the network and the code mods), or

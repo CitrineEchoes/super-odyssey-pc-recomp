@@ -818,6 +818,24 @@ int settings_game_hz(void) { return settings_fps_hz(g_settings.frame_rate); }
 static Settings g_first_start;
 __attribute__((constructor)) static void keep_first_start(void) { g_first_start = g_settings; }
 
+// "Restore control defaults" (Controls page): the controller, motion, stick and mouse settings back to the first-start
+// ones - what Restore defaults keeps as the player's own. Not the button bindings (their table has its own resets), the
+// languages or anything else.
+void settings_restore_controls(void) {
+    const Settings *d = &g_first_start;
+#define DEF(f) g_settings.f = d->f
+    DEF(motion); DEF(motion_invert_x); DEF(motion_invert_y); DEF(motion_gyro_sens); DEF(motion_shake_threshold);
+    DEF(controller_style); DEF(dsu); DEF(rumble); DEF(rumble_strength); DEF(switch2);
+    DEF(stick_deadzone_l); DEF(stick_deadzone_r); DEF(stick_range_l); DEF(stick_range_r);
+    DEF(walk_mode); DEF(walk_speed); DEF(stick_camera_x); DEF(stick_camera_y);
+    DEF(stick_camera_invert_x); DEF(stick_camera_invert_y); DEF(shake_homing); DEF(amiibo); DEF(first_person_mario);
+    DEF(mouse_camera); DEF(mouse_menus); DEF(mouse_sensitivity); DEF(mouse_sensitivity_y); DEF(mouse_smoothing);
+    DEF(mouse_invert_x); DEF(mouse_invert_y); DEF(mouse_no_recenter); DEF(prompts); DEF(skip_intro);
+#undef DEF
+    settings_save();
+    LOG("[settings] restored the control defaults\n");
+}
+
 bool settings_restore_switch(char *backup, size_t backup_size) {
     if (backup && backup_size) backup[0] = 0;
     const char *file = SETTINGS_FILE;

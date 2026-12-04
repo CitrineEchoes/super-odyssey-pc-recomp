@@ -59,6 +59,7 @@ void controls_bindings_draw(float scale);  // controls_ui.mm
 // ------------------------------------------------------------------ state shared with the main thread
 static std::atomic<bool> g_open{false};
 static std::atomic<bool> g_quit_prompt{false};
+extern "C" void ct_settings(void);  // (runtime/hle/captain_toad.c: its fixed settings, again after a restore)
 static bool g_restore_prompt, g_restore_ok;  // (Quit tab: Restore defaults - restore_dialog_ingame)
 static char g_restore_note[640];
 static std::atomic<bool> g_setup{false};  // the first-start setup page (setup.mm) instead of the menu
@@ -2336,6 +2337,7 @@ static void restore_dialog_ingame(float scale) {
     if (ImGui::Button(tr("Restore defaults")) || getenv("ODYSSEY_TEST_RESTORE_AUTO")) {
         char backup[600];
         g_restore_ok = settings_restore_switch(backup, sizeof backup);
+        if (g_restore_ok && game_is_captain_toad()) { ct_settings(); settings_save(); }
         const char *base = backup + strlen(backup);
         while (base > backup && base[-1] != '/' && base[-1] != 92) base--;  // (92: a backslash)
         if (!g_restore_ok) snprintf(g_restore_note, sizeof g_restore_note, "%s", tr("The backup couldn't be written: nothing was changed."));
@@ -2791,6 +2793,25 @@ static void tab_about(void) {
     }
     opt_section("Controls");
     controls_bindings_draw(ImGui::GetFontSize() / 34);
+    opt_section("Defaults");
+    {   // (two presses: the first asks, so a stray press doesn't undo the player's setup)
+        static double asked_at = -10, done_at = -10;
+        double now = ImGui::GetTime();
+        static bool test_once;  // (ODYSSEY_TEST_RESTORE_CONTROLS=1, tests: both presses once the page shows)
+        if (!test_once && getenv("ODYSSEY_TEST_RESTORE_CONTROLS")) test_once = true, asked_at = now;
+        bool asking = now - asked_at < 4, done = now - done_at < 4;
+        if (opt_action("Restore control defaults", asking ? "Press again to confirm" : done ? "Done" : "",
+                       "Vibration, motion (gyro), sticks and deadzones, the mouse and the controller type go back to "
+                       "their defaults - as on the Switch where the Switch has the setting. Your button bindings stay "
+                       "(the buttons above the table reset those). Press twice: the first press asks.") ||
+            (asking && getenv("ODYSSEY_TEST_RESTORE_CONTROLS"))) {
+            if (asking) {
+                settings_restore_controls();
+                if (game_is_captain_toad()) { ct_settings(); settings_save(); }
+                asked_at = -10, done_at = now;
+            } else asked_at = now;
+        }
+    }
     opt_section("Menu");
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", tr("Open / close this menu:  F1, Esc, the controller's Home / Xbox / PlayStation button, or Back + Start"));

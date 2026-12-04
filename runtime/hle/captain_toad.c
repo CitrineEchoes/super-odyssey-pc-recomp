@@ -105,7 +105,7 @@ static void season_appear(Cpu *c) {
 
 // The settings Captain Toad's menu doesn't show (runtime/ui/menu.mm: Odyssey's own code, or effects found by how
 // Odyssey draws them) kept at the Switch's, whatever a settings file says: none of them is tested on this game.
-static void ct_settings(void) {
+void ct_settings(void) {  // (also after the menu's Restore defaults)
     g_settings.temporal_off = 1;           // (DLSS, FSR 2-4, XeSS: they need the camera Odyssey's code hands over)
     g_settings.frame_gen = FG_OFF;
     g_settings.ambient_occlusion = 0;      // (the same camera)
