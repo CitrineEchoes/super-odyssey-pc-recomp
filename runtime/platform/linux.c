@@ -325,7 +325,16 @@ void plat_exec(char *const argv[]) {
 // function, so backtrace lines also give the offset in the executable (addr2line -fe SuperOdysseyRecomp <offset>).
 const char *plat_symbol(uint64_t pc, uint64_t *offset) {
     Dl_info di = {0};
-    if (!dladdr((void *)(uintptr_t)pc, &di) || !di.dli_sname) return NULL;
+    if (!dladdr((void *)(uintptr_t)pc, &di)) return NULL;
+    if (!di.dli_sname) {
+        // A library without symbol names (a graphics driver's .so is stripped): its file name and the offset in it, as
+        // Windows reports "igvk64.dll+0x5cfab2" - before 1.2.2 these were "?+0", the crash report's "the PC port's own
+        // code" (#217, #238, both inside the driver)
+        if (!di.dli_fname || !di.dli_fbase) return NULL;
+        const char *slash = strrchr(di.dli_fname, '/');
+        if (offset) *offset = pc - (uint64_t)(uintptr_t)di.dli_fbase;
+        return slash ? slash + 1 : di.dli_fname;
+    }
     if (offset) *offset = pc - (uint64_t)(uintptr_t)di.dli_saddr;
     return di.dli_sname;
 }

@@ -229,6 +229,7 @@ write_response:;
         if (dom) {
             int id = 1;
             while (id < 256 && sess->domain->objs[id]) id++;
+            if (id == 256) FATAL("[ipc] a domain's 255 objects are all in use\n");  // (wrote past the table before)
             sess->domain->objs[id] = resp.objects[i];
             resp.objects[i]->refs++;
             domain_out[ndomain_out++] = id;

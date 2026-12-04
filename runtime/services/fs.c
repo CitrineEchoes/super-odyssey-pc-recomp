@@ -320,6 +320,13 @@ static uint8_t *mod_archive_fill(int fd, const RomFile *rf, const ModFile *m, si
     if (on < 0) { const char *e = getenv("ODYSSEY_MOD_ARCHIVE_FILL"); on = !e || atoi(e) != 0; }
     size_t pl = strlen(rf->path);
     if (!on || pl < 4 || strcasecmp(rf->path + pl - 4, ".szs") || m->size > (64u << 20) || rf->size > (64u << 20)) return NULL;
+    // (the game's text and layout archives only, where a translation made for another game version lacks files the game
+    // needs. A model's or a stage's archive stays as the mod made it: a mod may leave a file out on purpose - #124's
+    // InitDitherAnim taken out of a model came back from the game's copy. ODYSSEY_MOD_ARCHIVE_FILL=all: every archive)
+    static int all = -1;
+    if (all < 0) { const char *e = getenv("ODYSSEY_MOD_ARCHIVE_FILL"); all = e && !strcmp(e, "all"); }
+    const char *p = rf->path[0] == '/' ? rf->path + 1 : rf->path;
+    if (!all && strncasecmp(p, "LocalizedData/", 14) && strncasecmp(p, "LayoutData/", 11)) return NULL;
     uint8_t *mraw = malloc(m->size ? m->size : 1), *oraw = malloc(rf->size ? rf->size : 1), *res = NULL;
     int hf = open(m->host, O_RDONLY);
     bool ok = hf >= 0 && pread(hf, mraw, m->size, 0) == (ssize_t)m->size && pread(fd, oraw, rf->size, (off_t)rf->off) == (ssize_t)rf->size;

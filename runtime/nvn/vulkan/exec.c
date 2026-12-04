@@ -1176,7 +1176,9 @@ static VkDescriptorSet dq_alloc(Sub *s, VkDescriptorSetLayout layout) {  // (eit
                                             {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1024}, {VK_DESCRIPTOR_TYPE_SAMPLER, 1024},
                                             {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1024}};
             VkDescriptorPoolCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 8192,
-                                             .poolSizeCount = 5, .pPoolSizes = sizes};
+                                             .poolSizeCount = (uint32_t)(sizeof sizes / sizeof sizes[0]), .pPoolSizes = sizes};
+            // (all six: it said 5 until 1.2.2, so the storage images - compute, GTAO, ASTC decode - came from a pool that
+            // had none, a validation layer error that strict drivers can refuse)
             VK_CHECK(vkCreateDescriptorPool(g_vk.dev, &ci, NULL, &s->pools[s->npools++]));
         }
         VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
@@ -4828,7 +4830,10 @@ static void build_pipeline(void *arg) {
     VkPipelineViewportStateCreateInfo vs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
     VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
                                                  .polygonMode = k->poly_fill & 1 ? VK_POLYGON_MODE_FILL : VK_POLYGON_MODE_LINE,
-                                                 .depthClampEnable = (k->poly_fill & 2) != 0, .lineWidth = 1};
+                                                 // (only where the GPU has it on: a recipe recorded elsewhere - the
+                                                 // shipped seed, the preparation lists - may ask for it on Intel's
+                                                 // Windows driver, where it is off: device.c)
+                                                 .depthClampEnable = (k->poly_fill & 2) && g_vk.features_depth_clamp, .lineWidth = 1};
     VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
                                                .rasterizationSamples = (VkSampleCountFlagBits)k->samples, .alphaToCoverageEnable = k->a2c};
     VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
@@ -5300,7 +5305,7 @@ static VkPipeline shader_lib_make(Prog *p, bool frag, int fill, bool cached_only
     VkPipelineViewportStateCreateInfo vs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
     VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
                                                  .polygonMode = fill & 1 ? VK_POLYGON_MODE_FILL : VK_POLYGON_MODE_LINE,
-                                                 .depthClampEnable = (fill & 2) != 0, .lineWidth = 1};
+                                                 .depthClampEnable = (fill & 2) && g_vk.features_depth_clamp, .lineWidth = 1};  // (see build_pipeline)
     VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     VkPipelineDynamicStateCreateInfo dpr = DYN_INFO(DYN_PR), dfs = DYN_INFO(DYN_FS);
     VkGraphicsPipelineCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri, .stageCount = 1,
@@ -11064,7 +11069,16 @@ bool renderer_fog_texel_cached(uint64_t addr, uint32_t x, uint32_t y, uint32_t c
 
 // Experimental CPU feedback: read only the resource and texel explicitly requested
 // by the game. Stage on the render thread; never DMA into the live guest heap.
+// Under the render lock (recursive: also called from inside a list, rq_ask_mid_serve): the render queue's RQ_CPU_TEXEL
+// and the game thread without the queue called it without, while a loading thread can free the texture's backend
+// under the lock (textures.c backend_texture_destroyed) - a read of freed memory, as #217's crash looks.
+static void cpu_texel_locked(RqCpuTexel *q);
 void renderer_cpu_texel(RqCpuTexel *q) {
+    vk_render_lock();
+    cpu_texel_locked(q);
+    vk_render_unlock();
+}
+static void cpu_texel_locked(RqCpuTexel *q) {
     NvnTexture *t = tex_trace_find(q->addr);
     TexBackend *b = t ? t->backend : NULL;
     const FormatInfo *fi = t ? t->layout.fmt : NULL;
@@ -11465,6 +11479,18 @@ static void copy_texture_to_buffer(const TexRefRec *src, uint64_t dst) {
     vk_full_barrier(cb);
     VkImage srcimg = b->image;
     VmaAllocation small_mem = NULL;
+    if (b->guest_format && level == 0) {  // (converted back by a blit into the game's format: the driver must allow it)
+        VkFormatProperties fp;
+        vkGetPhysicalDeviceFormatProperties(g_vk.phys, b->guest_format, &fp);
+        if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) {
+            // (an SNORM target drawn as floats on a driver that can't blit into SNORM - textures.c: the float image
+            // copied as it is would write twice the bytes asked for; zeros instead, said once)
+            static int n;
+            if (n++ < 1) LOG("[vk] texture %p (format %d) can't be converted back for the CPU here: zeros\n", (void *)t, b->guest_format);
+            memset((void *)(uintptr_t)dst, 0, (size_t)img * (size_t)(rg[5] > 0 ? rg[5] : 1));
+            return;
+        }
+    }
     if (((tsx != 1 || tsy != 1) && level == 0 && !renderer_format_is_depth(t->format)) || (b->guest_format && level == 0)) {
         // the CPU expects guest-sized texels in the game's format: filter the scaled allocation down / convert first
         VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,

@@ -359,8 +359,9 @@ static void create_image(NvnTexture *t, TexBackend *b) {
     VkFormat vf = mf.vf;
     VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
     b->astc_bw = b->astc_bh = 0;
-    if (!format_supports(vf, need)) {
-        bool astc = vf >= VK_FORMAT_ASTC_4x4_UNORM_BLOCK && vf <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK;
+    bool astc_fmt = vf >= VK_FORMAT_ASTC_4x4_UNORM_BLOCK && vf <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK;
+    if (!format_supports(vf, need) || (astc_fmt && !g_vk.feat_astc)) {  // (ASTC only with the feature on: device.c)
+        bool astc = astc_fmt;
         const FormatInfo *fi = t->layout.fmt;
         if (astc && fi && fi->bpb == 16) {  // desktop GPUs: decoded on the CPU into an RGBA8 image of the same colour space
             b->astc_bw = fi->bw;
@@ -420,10 +421,14 @@ static void create_image(NvnTexture *t, TexBackend *b) {
         case VK_FORMAT_R16G16B16A16_SNORM: sub = VK_FORMAT_R32G32B32A32_SFLOAT; break;
         default: break;
         }
+        // (the SNORM format only as a blit source - the game's bytes uploaded into it, then blitted into the float
+        // image. 1.0.11 asked for blit destination too, which a format the driver can't draw into doesn't have either:
+        // the substitution never happened on the drivers it was for, and #163 / #199 / #234 still crashed. A CPU
+        // readback converts back only where the driver allows blitting into SNORM: exec.c copy_texture_to_buffer.)
         const VkFormatFeatureFlags blit = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
         if (sub && !b->guest_format && samples == 1 &&
             ((int)vf == test_fmt || !format_supports(vf, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) &&
-            format_supports(vf, blit) && format_supports(sub, need | blit | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) {
+            format_supports(vf, VK_FORMAT_FEATURE_BLIT_SRC_BIT) && format_supports(sub, need | blit | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) {
             static int nlog;
             if (nlog++ < 10) LOG("[vk] format %d (nvn %#x) can't be drawn into here: %d instead (%ux%u)\n", vf, t->format, sub, tw, th);
             b->guest_format = vf;

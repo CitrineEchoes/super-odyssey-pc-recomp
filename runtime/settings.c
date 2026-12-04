@@ -795,7 +795,7 @@ volatile int g_display_hz;
 // alternates 2 and 3 refreshes (p99 19 ms); 72: 2 refreshes each (p99 16 ms, 0-2 held per 10 s); 144: busy stretches
 // at ~113 FPS (235 held per 10 s).
 int settings_fps_hz(int frame_rate) {
-    static const int hz[FPS_AUTO] = {60, 90, 120, 72, 100, 144, 165, 180, 240};
+    static const int hz[FPS_AUTO] = {60, 90, 120, 72, 100, 144, 165, 180, 240, 80};
     if (frame_rate == FPS_AUTO) {
         int d = g_display_hz, best = 0;
         for (int i = 0; i < FPS_AUTO; i++)

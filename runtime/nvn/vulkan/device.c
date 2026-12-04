@@ -380,7 +380,7 @@ void vk_device_fault_report(void) {
     if (c.vendorInfoCount > 16) c.vendorInfoCount = 16;
     c.vendorBinarySize = 0;
     VkDeviceFaultInfoEXT info = {.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT, .pAddressInfos = addr, .pVendorInfos = vend};
-    if (get(g_vk.dev, &c, &info) != VK_SUCCESS && 0) return;
+    if (get(g_vk.dev, &c, &info) < 0) return;  // (VK_INCOMPLETE - no vendor binary asked for - still fills the rest)
     LOG("[vk] device fault: %s\n", info.description);
     static const char *const kind[] = {"none", "read invalid", "write invalid", "execute invalid", "ip unknown", "ip invalid", "ip valid"};
     for (uint32_t i = 0; i < c.addressInfoCount; i++)
@@ -555,6 +555,11 @@ static void create_device(void) {
     b->samplerAnisotropy = h->samplerAnisotropy;
     g_vk.feat_aniso = h->samplerAnisotropy;
     b->textureCompressionBC = h->textureCompressionBC;
+    // (ASTC: Intel's integrated GPUs, Adreno and Apple's decode it themselves, and textures.c made ASTC images there
+    // without the feature on - outside Vulkan's rules, on the driver #163 / #199 / #234 crash in. Off: decoded on the
+    // CPU, as on desktop GPUs)
+    b->textureCompressionASTC_LDR = h->textureCompressionASTC_LDR;
+    g_vk.feat_astc = h->textureCompressionASTC_LDR;
     b->shaderInt64 = h->shaderInt64;
     b->shaderInt16 = h->shaderInt16;
     b->depthBiasClamp = h->depthBiasClamp;
@@ -2123,11 +2128,11 @@ _Atomic uint64_t g_native_work_ns;
 static _Atomic int rate_limit_hz;
 int vk_rate_limit(void) { return atomic_load_explicit(&rate_limit_hz, memory_order_relaxed); }
 static int rate_step(int from, int set, bool up) {
-    static const int all[] = {240, 180, 165, 144, 120, 100, 90, 72, 60};
+    static const int all[] = {240, 180, 165, 144, 120, 100, 90, 80, 72, 60};
     static int any = -1;
     if (any < 0) { const char *e = getenv("ODYSSEY_RATE_TIERS"); any = e && !strcmp(e, "all"); }
     int disp = g_display_hz, best = from;
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < (int)(sizeof all / sizeof all[0]); i++) {
         int r = all[i];
         if (r > set || !(r == 60 || r == set || any || !disp || disp % r == 0)) continue;
         if (up ? r > from && (best == from || r < best) : r < from && (best == from || r > best)) best = r;

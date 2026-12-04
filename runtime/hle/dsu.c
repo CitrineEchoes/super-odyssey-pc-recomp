@@ -94,7 +94,12 @@ bool dsu_parse(const uint8_t *p, size_t n, int slot, DsuSample *s) {
 // makes to the Switch's axes, which input.c's SDL -> Switch step then gives back.
 void dsu_to_sdl(const DsuSample *s, float accel[3], float gyro[3]) {
     const float G = SDL_STANDARD_GRAVITY, RAD = 3.14159265f / 180.0f;
-    for (int i = 0; i < 3; i++) accel[i] = s->accel_g[i] * G;
+    // ODYSSEY_DSU_ACCEL_FLIP=1 (test, #156): the accelerometer the other way round. A tester needed a 2.0 G shake
+    // threshold with a DSU server, which gravity read upside down would explain; to be confirmed with real servers
+    // before it is the default.
+    static int flip = -1;
+    if (flip < 0) flip = getenv("ODYSSEY_DSU_ACCEL_FLIP") && atoi(getenv("ODYSSEY_DSU_ACCEL_FLIP"));
+    for (int i = 0; i < 3; i++) accel[i] = (flip ? -s->accel_g[i] : s->accel_g[i]) * G;
     gyro[0] = s->gyro_dps[0] * RAD, gyro[1] = -s->gyro_dps[1] * RAD, gyro[2] = -s->gyro_dps[2] * RAD;
 }
 
@@ -174,8 +179,11 @@ static void *dsu_thread(void *arg) {
         int n = (int)recv(s, (char *)buf, sizeof buf, 0);
         DsuSample smp;
         if (n > 0 && dsu_parse(buf, (size_t)n, slot, &smp)) {
-            if (smp.timestamp_us == last_ts) continue;  // (a repeat: some servers send each sample twice)
+            // (a repeat: some servers send each sample twice. A server that sends no timestamp - always 0 - had every
+            // sample dropped as a repeat: its samples get the host's clock instead)
+            if (smp.timestamp_us && smp.timestamp_us == last_ts) continue;
             last_ts = smp.timestamp_us;
+            if (!smp.timestamp_us) smp.timestamp_us = SDL_GetTicksNS() / 1000;
             last_ns = SDL_GetTicksNS();
             if (!receiving) {
                 receiving = true;

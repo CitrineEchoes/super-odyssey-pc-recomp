@@ -1805,10 +1805,10 @@ static void tab_performance(void) {
     opt_section("Frame rate");
     {
         // (listed in order; the setting keeps its numbers: FPS_* in settings.h)
-        static const int order[FPS_COUNT] = {FPS_60, FPS_72, FPS_90, FPS_100, FPS_120, FPS_144, FPS_165, FPS_180, FPS_240, FPS_AUTO};
+        static const int order[FPS_COUNT] = {FPS_60, FPS_72, FPS_80, FPS_90, FPS_100, FPS_120, FPS_144, FPS_165, FPS_180, FPS_240, FPS_AUTO};
         static char autolab[48];
         snprintf(autolab, sizeof autolab, "Match display (%d FPS)", settings_fps_hz(FPS_AUTO));
-        static const char *fps[FPS_COUNT] = {"60 FPS", "72 FPS", "90 FPS", "100 FPS", "120 FPS", "144 FPS", "165 FPS",
+        static const char *fps[FPS_COUNT] = {"60 FPS", "72 FPS", "80 FPS", "90 FPS", "100 FPS", "120 FPS", "144 FPS", "165 FPS",
                                              "180 FPS", "240 FPS", autolab};
         int pos = 0;
         for (int i = 0; i < FPS_COUNT; i++) if (order[i] == g_settings.frame_rate) pos = i;

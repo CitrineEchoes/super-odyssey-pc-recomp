@@ -1222,6 +1222,7 @@ void input_handle_event(const SDL_Event *e) {
         if (pad && SDL_GetGamepadID(pad) == e->gdevice.which) {
             SDL_CloseGamepad(pad);
             pad = NULL;
+            atomic_store(&shake_pad_down, false);  // (its Shake button held as it went: no release comes - shook on)
             atomic_store(&primary_id, 0);
             int n = 0;  // (another one still connected takes over)
             SDL_JoystickID *ids = SDL_GetGamepads(&n);
@@ -1985,7 +1986,10 @@ void input_vibration(uint32_t handle, const float value[4]) {
     last_l[player] = L, last_h[player] = H, last_ns[player] = now;
     if (log) LOG("[input] rumble player %u %.2f %.2f\n", player + 1, L / 65535.0, H / 65535.0);
     if (player == 1) { input_cappy_rumble(L / 65535.0f, H / 65535.0f); return; }
-    SDL_Gamepad *p = pad;
+    // (by its id, looked up now: the game's thread here, while the event thread may close `pad` when the controller is
+    // unplugged - a closed gamepad's pointer was used)
+    SDL_JoystickID id = (SDL_JoystickID)input_primary_id();
+    SDL_Gamepad *p = id ? SDL_GetGamepadFromID(id) : NULL;
     if (p) SDL_RumbleGamepad(p, L, H, (L | H) ? 250 : 0);
 }
 

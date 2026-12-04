@@ -9,6 +9,7 @@
 //     starts (Manjaro, Bazzite: #16)
 // .bfttf is the console's obfuscated TTF: 8-byte header (magic, size) then every u32 XORed with a fixed key.
 // .ttc collections get face 0 copied out as a standalone font (the game's font engine wants one sfnt).
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -192,13 +193,20 @@ static void load_cjk(int type) {
 }
 
 // SharedFontType: 0 Standard, 1 ChineseSimple, 2 ChineseSimpleExt, 3 ChineseTraditional, 4 Korean, 5 NintendoExt
+// (one lock: these are called on the game's own threads, and load_fonts / load_cjk mark a font loaded before they read
+// it - a second thread asking at that moment got address 0 and size 0, and the game drew no text that run, as #235 and
+// #193 look)
+static pthread_mutex_t font_lock = PTHREAD_MUTEX_INITIALIZER;
 static const Font *font_for(uint64_t type) {
+    pthread_mutex_lock(&font_lock);
     load_fonts();
+    const Font *f = type == 5 && fonts[1].addr ? &fonts[1] : &fonts[0];
     if (type >= 1 && type <= 4) {
         load_cjk((int)type);
-        if (cjk[type].addr) return &cjk[type];
+        if (cjk[type].addr) f = &cjk[type];
     }
-    return type == 5 && fonts[1].addr ? &fonts[1] : &fonts[0];
+    pthread_mutex_unlock(&font_lock);
+    return f;
 }
 
 HLE_FUNC("_ZN2nn2pl22GetSharedFontLoadStateENS0_14SharedFontTypeE", pl_get_load_state) { c->x[0] = 1; }
