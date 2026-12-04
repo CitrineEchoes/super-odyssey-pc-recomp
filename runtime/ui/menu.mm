@@ -67,6 +67,21 @@ static std::atomic<bool> g_setup{false};  // the first-start setup page (setup.m
 // last one's (the menu is painted before the page says where it is)
 static float g_hole[4], g_hole_prev[4];
 static bool g_hole_set, g_hole_prev_set;
+float g_book_gutter;  // (theme.h)
+// A filled rectangle less last frame's live picture where they overlap (the game shows through there)
+static void fill_around_hole(ImDrawList *dl, ImVec2 a, ImVec2 z, ImU32 col, float rr) {
+    const float *H = g_hole_prev;
+    float hx0 = fmaxf(H[0], a.x), hy0 = fmaxf(H[1], a.y), hx1 = fminf(H[2], z.x), hy1 = fminf(H[3], z.y);
+    if (!g_hole_prev_set || hx0 >= hx1 || hy0 >= hy1) { dl->AddRectFilled(a, z, col, rr); return; }
+    dl->AddRectFilled(a, ImVec2(z.x, hy0), col, rr, ImDrawFlags_RoundCornersTop);
+    dl->AddRectFilled(ImVec2(a.x, hy1), z, col, rr, ImDrawFlags_RoundCornersBottom);
+    dl->AddRectFilled(ImVec2(a.x, hy0), ImVec2(hx0, hy1), col);
+    dl->AddRectFilled(ImVec2(hx1, hy0), ImVec2(z.x, hy1), col);
+    for (float y : {hy0, hy1}) {  // (the rounded pieces' soft edges beside the picture: a seam across the panel)
+        dl->AddRectFilled(ImVec2(a.x, y - 1), ImVec2(hx0, y + 1), col);
+        dl->AddRectFilled(ImVec2(hx1, y - 1), ImVec2(z.x, y + 1), col);
+    }
+}
 static std::atomic<bool> g_text_busy{false};  // a text field / the on-screen keyboard has the keys (render thread: ui_text_busy)
 static std::atomic<bool> g_want_window_apply{false};
 static std::atomic<bool> g_draw_mouse_cursor{false};
@@ -275,7 +290,37 @@ extern "C" void menu_test_open(void) {
 }
 
 void menu_tabs_focus(bool first_tab);
+// The zoom (owner 2026-12-04): with the book, opening the menu shrinks the game's picture from its place in the window
+// into the book's live picture while the book comes up out of black around it; closing grows it back, and the menu
+// closes when the picture fills its place again (menu_render). Not with HDR output (vk_menu_can_zoom).
+extern "C" bool vk_menu_can_zoom(void);
+extern "C" void vk_picture_place(float r[4]);
+extern "C" bool vk_menu_picture(float x, float y, float w, float h);
+static std::atomic<int> g_zoom_dir{0};  // +1 opening, -1 closing, 0 still
+static std::atomic<double> g_zoom_t0{0};
+static const double kZoomSec = 0.38;
+static double zoom_now(void) { return (double)SDL_GetTicksNS() / 1e9; }
+static double zoom_progress(void) { return fmin(1.0, fmax(0.0, (zoom_now() - g_zoom_t0.load()) / kZoomSec)); }
+static bool book_mode(void);
+static void set_open_now(bool open);
 static void set_open(bool open) {
+    if (book_mode() && vk_menu_can_zoom()) {
+        if (open && g_open.load() && g_zoom_dir.load() == -1) {  // closing: back the way it came
+            g_zoom_t0 = zoom_now() - (1 - zoom_progress()) * kZoomSec, g_zoom_dir = 1;
+            return;
+        }
+        if (open && !g_open.load()) g_zoom_t0 = zoom_now(), g_zoom_dir = 1;
+        if (!open && g_open.load()) {
+            if (g_zoom_dir.load() == -1) return;  // (already closing)
+            double p = g_zoom_dir.load() == 1 ? zoom_progress() : 1;
+            g_zoom_t0 = zoom_now() - (1 - p) * kZoomSec, g_zoom_dir = -1;
+            return;
+        }
+    }
+    set_open_now(open);
+}
+static void set_open_now(bool open) {
+    if (!open) g_zoom_dir = 0;
     if (open == g_open.load()) return;
     g_open.store(open);
     menu_rec("menu %s", open ? "OPENED" : "CLOSED");
@@ -723,6 +768,19 @@ static void theme_captain_toad(void) {
     t.CoverText = THEME_RGB(255, 236, 196, 1);
     t.light = true;
 }
+
+// The book (owner 2026-12-04, a prototype: the menu as the game's course book): Captain Toad's menu in game is an open
+// book on the game's yellow - the rows on the left page, the picture and the description on the right one - with the
+// categories as coloured dividers along its top edge; changing category turns a page (tabs_body)
+static bool book_mode(void) { return g_theme.light && game_is_captain_toad() && !g_setup.load(); }
+static const ImVec4 kDeskV = THEME_RGB(251, 184, 22, 1);  // (the yellow behind the game's own book)
+// The turning page's snapshots (device.c vk_menu_snapshot, taken in menu_render between the menu and its foreground
+// layer, where the turning page is drawn): the two slots' ImGui textures, the slot this frame's goes into, the slot
+// holding the page before the turn (-1: none), the ImGui frame each was last taken at
+static uint64_t g_snap_tex[2];
+static int g_snap_w, g_snap_old = -1, g_snap_frames[2] = {-10, -10};
+static bool g_snap_take;  // (this frame: the book is drawn - take one)
+extern "C" bool vk_menu_snapshot(int which, uint64_t tex[2]);
 
 static void style_init(void) {
     if (game_is_captain_toad()) theme_captain_toad();
@@ -2993,6 +3051,11 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     // L/R (or Q/E) switch tabs, skipping greyed-out ones (not while typing: Q / E are letters then, and the on-screen
     // keyboard has the controller)
     if (g_tab_request_ext >= 0) { g_tab_request = g_tab_request_ext; g_tab_request_ext = -1; }
+    {   // ODYSSEY_MENU_TAB2=<id> (tests): that tab 30 frames after the menu opened - a page turn to look at
+        static const char *tab2 = getenv("ODYSSEY_MENU_TAB2");
+        static int frames;
+        if (tab2 && ++frames == 30) g_tab_request = g_focus_tab = atoi(tab2), g_focus_frames = 0;  // (the cursor along, as L / R)
+    }
     bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), typing = ui_text_busy();
     static int focused_tab = -99;  // the tab the controller's cursor is on (from the frame before; -99: none)
     bool lr_in_page = false;  // L / R with the cursor on a row of the page: it goes to the new page's first row
@@ -3025,7 +3088,8 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     float fs0 = ImGui::GetFontSize(), item_h = fs0 * 1.85f, bar_pad = 7 * scale;
     int show = g_tab_request >= 0 || g_tab_request == -1 ? g_tab_request : tabs[cur].id;  // (the page drawn this frame)
     bool enter_page = down_from_tab;
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, g_theme.Cover);
+    bool book = book_mode();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, book ? ImVec4(0, 0, 0, 0) : g_theme.Cover);  // (the book: dividers on the desk)
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, (g_theme.light ? 18 : 10) * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(bar_pad, bar_pad));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
@@ -3108,7 +3172,23 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
         float r = 7 * scale, fs = ImGui::GetFontSize() * fsc;
         ImVec2 q(p.x + w, p.y + item_h);
         // (the shown tab: a lighter surface with a red line under its name; red as an accent, not a fill)
-        if (g_theme.light) {  // (the book: the shown tab a gold pill on the red cover, the others cream lettering)
+        float ty = p.y + (item_h - fs) * 0.5f;  // (the name's place)
+        if (book) {  // the dividers: each its colour, standing on the book's top edge; the shown one taller
+            static const ImVec4 cols[] = {THEME_RGB(52, 118, 196, 1), THEME_RGB(76, 152, 66, 1), THEME_RGB(222, 116, 34, 1),
+                                          THEME_RGB(132, 84, 172, 1), THEME_RGB(30, 146, 150, 1), THEME_RGB(204, 72, 120, 1),
+                                          THEME_RGB(150, 104, 58, 1), THEME_RGB(196, 56, 48, 1), THEME_RGB(96, 110, 130, 1)};
+            ImVec4 c = cols[k % (int)(sizeof cols / sizeof cols[0])];
+            float m = sel ? 1.0f : hov || foc ? 0.94f : 0.8f;
+            c = ImVec4(c.x * m, c.y * m, c.z * m, t.on ? 1.0f : 0.5f);
+            float lift = sel ? 0 : 7 * scale, rr = 10 * scale;
+            ImVec2 a(p.x, p.y + lift), z(q.x, q.y + bar_pad);  // (down to the cover)
+            bdl->AddRectFilled(a, z, theme_u32(c), rr, ImDrawFlags_RoundCornersTop);
+            bdl->AddRectFilled(ImVec2(a.x + rr * 0.5f, a.y + 2 * scale), ImVec2(z.x - rr * 0.5f, a.y + 4 * scale), IM_COL32(255, 255, 255, 60), 2 * scale);
+            if (!sel)  // (in the book's shade: darker where it goes in)
+                bdl->AddRectFilledMultiColor(ImVec2(a.x, z.y - 8 * scale), z, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 70), IM_COL32(0, 0, 0, 70));
+            if (foc) bdl->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(z.x - 1, z.y - 1), kGold, rr, ImDrawFlags_RoundCornersTop, fmaxf(2, 3 * scale));
+            ty = (a.y + z.y - fs) * 0.5f;
+        } else if (g_theme.light) {  // (the book: the shown tab a gold pill on the red cover, the others cream lettering)
             r = item_h * 0.5f;
             if (sel) bdl->AddRectFilled(p, q, theme_u32(kAccentV), r);
             else if (hov || foc) bdl->AddRectFilled(p, q, IM_COL32(255, 255, 255, 40), r);
@@ -3118,10 +3198,10 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
             float ly = q.y - fmaxf(3, 5 * scale);
             bdl->AddRectFilled(ImVec2(p.x + (w - lw2) * 0.5f, ly), ImVec2(p.x + (w + lw2) * 0.5f, ly + fmaxf(2, 3 * scale)), kText, 2 * scale);
         }
-        if (foc) bdl->AddRect(ImVec2(p.x + 1, p.y + 1), ImVec2(q.x - 1, q.y - 1), kGold, r, 0, fmaxf(2, 2.5f * scale));
+        if (foc && !book) bdl->AddRect(ImVec2(p.x + 1, p.y + 1), ImVec2(q.x - 1, q.y - 1), kGold, r, 0, fmaxf(2, 2.5f * scale));
         ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0, tr(t.name));
-        bdl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + (w - ts.x) * 0.5f, p.y + (item_h - fs) * 0.5f),
-                     !t.on ? kTextOff : g_theme.light ? (sel ? kText : theme_u32(g_theme.CoverText, foc || hov ? 1.0f : 0.85f))
+        bdl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + (w - ts.x) * 0.5f, ty),
+                     book ? IM_COL32(255, 247, 228, t.on ? 255 : 140) : !t.on ? kTextOff : g_theme.light ? (sel ? kText : theme_u32(g_theme.CoverText, foc || hov ? 1.0f : 0.85f))
                                   : sel || foc || hov ? kText : kTextDim, tr(t.name));
         ImGui::EndDisabled();
         ImGui::PopID();
@@ -3130,13 +3210,51 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
     g_sidebar_focused = focused_tab != -99;
-    ImGui::Dummy(ImVec2(0, 6 * scale));
+    // ---- the book: the cover, the pages' edges, two pages and the spine between them (the body's own draw list, under
+    // the dividers; the right page less the live picture)
+    float px0 = 0, px1 = 0, py0 = 0, py1 = 0, mid = 0;
+    ImVec2 page_size(0, 0);
+    g_book_gutter = 0;
+    if (book) {
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        float bx0 = ImGui::GetItemRectMin().x, bx1 = ImGui::GetItemRectMax().x, by0 = ImGui::GetItemRectMax().y;
+        float by1 = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y - 6 * scale;
+        float cv = 11 * scale, st = 3.5f * scale, rr = 14 * scale;
+        int nl = 3, nr = 9;  // (pages turned / still to turn, as edges at each side)
+        fill_around_hole(dl, ImVec2(bx0 + 4 * scale, by0 + 6 * scale), ImVec2(bx1 - 2 * scale, by1 + 5 * scale), IM_COL32(120, 60, 0, 70), rr);
+        fill_around_hole(dl, ImVec2(bx0, by0), ImVec2(bx1, by1), theme_u32(g_theme.Cover), rr);
+        dl->AddRect(ImVec2(bx0, by0), ImVec2(bx1, by1), IM_COL32(110, 14, 22, 255), rr, 0, fmaxf(1.5f, 2 * scale));
+        float ix0 = bx0 + cv, ix1 = bx1 - cv;
+        py0 = by0 + cv, py1 = by1 - cv;
+        px0 = ix0 + nl * st, px1 = ix1 - nr * st;
+        for (int i = 0; i < nl + nr; i++) {  // the edges: each a strip of paper, a little darker further out
+            float x = i < nl ? ix0 + i * st : px1 + (i - nl) * st;
+            int d = i < nl ? nl - i : i - nl + 1;
+            float k = 1.0f - 0.02f * d;
+            dl->AddRectFilled(ImVec2(x, py0), ImVec2(x + st, py1),
+                              theme_u32(ImVec4(g_theme.Panel.x * k * 0.96f, g_theme.Panel.y * k * 0.95f, g_theme.Panel.z * k * 0.93f, 1)));
+            dl->AddLine(ImVec2(x + (i < nl ? st : 0), py0), ImVec2(x + (i < nl ? st : 0), py1), theme_u32(kTextV, 0.18f), fmaxf(1, 0.8f * scale));
+        }
+        fill_around_hole(dl, ImVec2(px0, py0), ImVec2(px1, py1), theme_u32(kPanelV), 2 * scale);
+        mid = (px0 + px1) * 0.5f;
+        float sh = 22 * scale;  // (the fold's shade, both sides of the spine)
+        ImU32 clear = IM_COL32(74, 47, 29, 0), dark = IM_COL32(74, 47, 29, 46);
+        dl->AddRectFilledMultiColor(ImVec2(mid - sh, py0), ImVec2(mid, py1), clear, dark, dark, clear);
+        dl->AddRectFilledMultiColor(ImVec2(mid, py0), ImVec2(mid + sh, py1), dark, clear, clear, dark);
+        dl->AddLine(ImVec2(mid, py0), ImVec2(mid, py1), IM_COL32(74, 47, 29, 90), fmaxf(1, 1.5f * scale));
+        float pad = 22 * scale;
+        g_book_gutter = 2 * pad + 8 * scale;
+        ImGui::SetCursorScreenPos(ImVec2(px0 + pad, py0 + 16 * scale));
+        page_size = ImVec2(px1 - px0 - 2 * pad, py1 - py0 - 30 * scale);
+    } else {
+        ImGui::Dummy(ImVec2(0, 6 * scale));
+    }
 
     // ---- the page
     for (int k = 0; k < ntabs; k++) if (tabs[k].id == show) cur = k;
     g_tab = tabs[cur].id;
     opt_focus_first(enter_page);
-    ImGui::BeginChild("##page", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NavFlattened);
+    ImGui::BeginChild("##page", page_size, ImGuiChildFlags_None, ImGuiWindowFlags_NavFlattened);
     // pages that aren't option rows (Controls, Prelaunch): their first control
     if (enter_page && (g_tab == -1 || g_tab == 8)) {
         opt_focus_first(false);
@@ -3159,6 +3277,73 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     static const char *scroll_test = getenv("ODYSSEY_MENU_SCROLL");  // test hook: page scroll, 0..1
     if (scroll_test) ImGui::SetScrollY(ImGui::GetScrollMaxY() * (float)atof(scroll_test));
     ImGui::EndChild();
+    g_book_gutter = 0;
+    if (book) {  // a new category: a page turns over the spine - forward from the right page, back from the left
+        g_snap_take = true;
+        static int last_k = -1, dir;
+        static double t0 = -10;
+        if (last_k >= 0 && cur != last_k) {
+            dir = cur > last_k ? 1 : -1, t0 = ImGui::GetTime();
+            // the page before: last frame's snapshot (taken before the turning page was drawn), kept while the page
+            // turns; the other slot takes this frame's new page, each frame
+            bool clean = g_snap_frames[g_snap_w] == ImGui::GetFrameCount() - 1;
+            g_snap_old = clean ? g_snap_w : -1;
+            if (clean) g_snap_w = 1 - g_snap_w;
+        }
+        last_k = cur;
+        static const char *hold = getenv("ODYSSEY_MENU_FLIP_AT");  // (test: hold the turn at this point, 0..1)
+        float t = hold && t0 > 0 ? (float)atof(hold) : (float)((ImGui::GetTime() - t0) / 0.45);
+        if (t >= 0 && t < 1) {
+            float e = t * t * (3 - 2 * t), a = e * 3.14159265f, c = cosf(a), sn = sinf(a);
+            float wr = px1 - mid, wl = mid - px0, s1 = dir > 0 ? 1.0f : -1.0f;  // (s1: the side the page lifts from)
+            bool first = c >= 0;  // (the first half: the page rising; the second: coming down on the other side)
+            float side = first ? s1 : -s1, width = side > 0 ? wr : wl;
+            float ex = mid + side * fabsf(c) * width;  // (its outer edge)
+            float lift = sn * 0.03f * (py1 - py0);
+            bool pics = g_snap_old >= 0 && g_snap_tex[0] && g_snap_tex[1];
+            ImVec2 ds = ImGui::GetIO().DisplaySize;
+            auto uv = [&](float x, float y) { return ImVec2(x / ds.x, y / ds.y); };
+            ImDrawList *fg = ImGui::GetForegroundDrawList();
+            fg->PushClipRect(ImVec2(px0 - 40 * scale, py0 - 40 * scale), ImVec2(px1 + 40 * scale, py1 + 40 * scale));
+            if (pics) {  // the other page stays the old one until the turning page comes down on it
+                ImTextureID old = (ImTextureID)g_snap_tex[g_snap_old];
+                float xa = s1 > 0 ? px0 : (first ? mid : ex), xb = s1 > 0 ? (first ? mid : ex) : px1;
+                if (xb > xa) fg->AddImage(old, ImVec2(xa, py0), ImVec2(xb, py1), uv(xa, py0), uv(xb, py1));
+            }
+            float fade = pics ? 1 : t > 0.88f ? (1 - t) / 0.12f : 1;
+            {   // its shadow on the page it uncovers, beside its edge
+                float sw = 40 * scale * sn;
+                ImU32 d = IM_COL32(60, 30, 10, (int)(80 * fade)), z = IM_COL32(60, 30, 10, 0);
+                if (ex > mid) fg->AddRectFilledMultiColor(ImVec2(ex, py0), ImVec2(fminf(ex + sw, px1), py1), d, z, z, d);
+                else fg->AddRectFilledMultiColor(ImVec2(fmaxf(ex - sw, px0), py0), ImVec2(ex, py1), z, d, d, z);
+            }
+            // the page in strips from the spine out, foreshortened, darker as it stands up and at the fold: its front
+            // the old page it lifts from, its back the new page it comes down as
+            ImTextureID face = pics ? (ImTextureID)g_snap_tex[first ? g_snap_old : g_snap_w] : 0;
+            ImDrawListFlags keep_flags = fg->Flags;
+            fg->Flags &= ~ImDrawListFlags_AntiAliasedFill;  // (no seams between the strips)
+            const int n = 24;
+            for (int i = 0; i < n; i++) {
+                float u0 = (float)i / n, u1 = (float)(i + 1) / n, um = (u0 + u1) * 0.5f;
+                float xa = mid + (ex - mid) * u0, xb = mid + (ex - mid) * u1;
+                float ya0 = py0 - lift * u0, ya1 = py1 + lift * u0, yb0 = py0 - lift * u1, yb1 = py1 + lift * u1;
+                float k = 1.0f - 0.30f * (1 - fabsf(c)) * (0.4f + 0.6f * um) - 0.12f * (1 - um) * sn;
+                if (face) {
+                    float sa = mid + side * u0 * width, sb = mid + side * u1 * width;  // (where on the page)
+                    ImU32 col = IM_COL32((int)(255 * k), (int)(255 * k), (int)(255 * k), 255);
+                    fg->AddImageQuad(face, ImVec2(xa, ya0), ImVec2(xb, yb0), ImVec2(xb, yb1), ImVec2(xa, ya1),
+                                     uv(sa, py0), uv(sb, py0), uv(sb, py1), uv(sa, py1), col);
+                } else {  // (no snapshots - HDR output: a blank page)
+                    ImU32 col = theme_u32(ImVec4(g_theme.Panel.x * k, g_theme.Panel.y * k, g_theme.Panel.z * k, fade));
+                    if (xa <= xb) fg->AddQuadFilled(ImVec2(xa, ya0), ImVec2(xb, yb0), ImVec2(xb, yb1), ImVec2(xa, ya1), col);
+                    else fg->AddQuadFilled(ImVec2(xb, yb0), ImVec2(xa, ya0), ImVec2(xa, ya1), ImVec2(xb, yb1), col);
+                }
+            }
+            fg->Flags = keep_flags;
+            fg->AddLine(ImVec2(ex, py0 - lift), ImVec2(ex, py1 + lift), IM_COL32(74, 47, 29, (int)(90 * fade)), fmaxf(1, 1.2f * scale));
+            fg->PopClipRect();
+        }
+    }
     g_tab_request = -2;
     opt_focus_first(false);  // (a page without option rows: nothing took it)
 }
@@ -3487,6 +3672,23 @@ void menu_render(id<MTLDevice> dev, id<MTLCommandBuffer> cb, id<MTLTexture> targ
 void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     const double tw = target_w, th = target_h;
 #endif
+    // the zoom: closing done - the picture fills its place again - the menu closes now; opening done - still
+    float zoom = -1;  // (0 the picture in its place in the window .. 1 in the book; -1 no zoom this frame)
+    // (closing done: this frame is still drawn as the zoom's end - the picture over its whole place - and the menu closes
+    // after it. Closed here, before drawing, the frame the game had already drawn for the open menu - its picture only
+    // in the book's place - showed alone for a frame; owner 2026-12-04)
+    bool close_after = false;
+    if (int zd = g_zoom_dir.load()) {
+        double p = zoom_progress();
+        static const char *hold = getenv("ODYSSEY_MENU_ZOOM_AT");  // (test: hold the opening at this point, 0..1)
+        if (hold && zd == 1) p = atof(hold);
+        if (p >= 1 && zd == -1) close_after = true, zoom = 0;
+        else if (p >= 1) g_zoom_dir = 0;
+        else {
+            float e = (float)(p * p * (3 - 2 * p));
+            zoom = zd == 1 ? e : 1 - e;
+        }
+    }
     bool open = g_open.load(), setup = g_setup.load();
     bool kbd = g_kbd.load() == 1, note = g_note.load() == 1;
     if (!open && !kbd && !note && !setup && !menu_stats_visible()) {
@@ -3625,7 +3827,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         {
             ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
             // (square: the window fills the screen - rounded, the game showed in its corners; owner 2026-11-23)
-            around(ImGui::GetWindowDrawList(), wp, ImVec2(wp.x + ws.x, wp.y + ws.y), theme_u32(kPanelV), 0);
+            around(ImGui::GetWindowDrawList(), wp, ImVec2(wp.x + ws.x, wp.y + ws.y), theme_u32(book_mode() ? kDeskV : kPanelV), 0);
         }
         ImFont *keep_big = g_font_big;  // (the window in the menu's font; header() uses g_font_big)
         g_font_big = g_menu_font_big;
@@ -3696,7 +3898,59 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(), cb, enc);
     [enc endEncoding];
 #else
-    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), (VkCommandBuffer)cmd);  // inside the window image's rendering
+    {   // inside the window image's rendering. The book: the menu, a snapshot of it (device.c), then the foreground layer
+        // (the turning page, drawn from the snapshots)
+        ImDrawData *dd = ImGui::GetDrawData();
+        ImDrawList *fgl = ImGui::GetForegroundDrawList();
+        if (!g_snap_take && zoom < 0) {
+            ImGui_ImplVulkan_RenderDrawData(dd, (VkCommandBuffer)cmd);
+        } else {
+            g_snap_take = false;
+            int fi = -1;
+            for (int i = 0; i < dd->CmdLists.Size; i++) if (dd->CmdLists[i] == fgl) fi = i;
+            ImDrawData back = *dd;
+            if (fi >= 0) {
+                back.CmdLists.erase(back.CmdLists.Data + fi);
+                back.CmdListsCount = back.CmdLists.Size;
+                back.TotalVtxCount -= fgl->VtxBuffer.Size, back.TotalIdxCount -= fgl->IdxBuffer.Size;
+            }
+            ImGui_ImplVulkan_RenderDrawData(&back, (VkCommandBuffer)cmd);
+            uint64_t tex[2];
+            if (vk_menu_snapshot(g_snap_w, tex)) g_snap_tex[0] = tex[0], g_snap_tex[1] = tex[1], g_snap_frames[g_snap_w] = ImGui::GetFrameCount();
+            else g_snap_tex[0] = g_snap_tex[1] = 0;
+            float full[4];
+            vk_picture_place(full);
+            if (zoom >= 0 && open && g_hole_set && full[2] > 0 && full[3] > 0) {
+                // the zoom: black over the menu, less as the picture comes into the book, then the picture between its
+                // place in the window and its place in the book
+                static ImDrawList *veil;
+                if (!veil) veil = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
+                veil->_ResetForNewFrame();
+                veil->PushTextureID(io.Fonts->TexID);
+                veil->PushClipRect(ImVec2(0, 0), io.DisplaySize);
+                veil->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, (int)(255 * (1 - zoom))));
+                veil->PopClipRect();
+                ImDrawData vd = *dd;
+                vd.CmdLists.resize(0);
+                vd.CmdLists.push_back(veil);
+                vd.CmdListsCount = 1, vd.TotalVtxCount = veil->VtxBuffer.Size, vd.TotalIdxCount = veil->IdxBuffer.Size;
+                ImGui_ImplVulkan_RenderDrawData(&vd, (VkCommandBuffer)cmd);
+                ImVec2 fb = io.DisplayFramebufferScale;
+                float sx = fb.x > 0 ? fb.x : 1, sy = fb.y > 0 ? fb.y : 1;
+                float hx = g_hole[0] * sx, hy = g_hole[1] * sy, hw = (g_hole[2] - g_hole[0]) * sx, hh = (g_hole[3] - g_hole[1]) * sy;
+                vk_menu_picture(full[0] + (hx - full[0]) * zoom, full[1] + (hy - full[1]) * zoom,
+                                full[2] + (hw - full[2]) * zoom, full[3] + (hh - full[3]) * zoom);
+            }
+            if (fi >= 0) {
+                ImDrawData front = *dd;
+                front.CmdLists.resize(0);
+                front.CmdLists.push_back(fgl);
+                front.CmdListsCount = 1, front.TotalVtxCount = fgl->VtxBuffer.Size, front.TotalIdxCount = fgl->IdxBuffer.Size;
+                ImGui_ImplVulkan_RenderDrawData(&front, (VkCommandBuffer)cmd);
+            }
+        }
+    }
 #endif
     g_drawn = true;
+    if (close_after) set_open_now(false);
 }

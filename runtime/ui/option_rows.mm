@@ -78,7 +78,9 @@ void opt_begin(const char *id, float scale) {
     ImVec2 avail = ImGui::GetContentRegionAvail();
     ImGui::PushID(id);
     // (on an ultrawide screen the rows stop growing - about as wide as the page is tall - and the picture takes the rest)
-    ImGui::BeginChild("##rows", ImVec2(fminf(avail.x * 0.52f, avail.y * 1.05f), avail.y), ImGuiChildFlags_None, ImGuiWindowFlags_NavFlattened);
+    float rows_w = g_book_gutter > 0 ? (avail.x - g_book_gutter) * 0.5f  // (the book: the left page)
+                                     : fminf(avail.x * 0.52f, avail.y * 1.05f);
+    ImGui::BeginChild("##rows", ImVec2(rows_w, avail.y), ImGuiChildFlags_None, ImGuiWindowFlags_NavFlattened);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 6 * scale));  // (rows close)
     g_desc_first.clear(), g_title_first.clear();
 }
@@ -585,7 +587,7 @@ void opt_end(void) {
     else if (g_desc_shown.empty()) g_desc_shown = g_desc_first, g_title_shown = g_title_first;
     ImGui::SameLine(0, 0);
     ImVec2 p = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
-    float gap = 22 * g_scale, r = 8 * g_scale;
+    float gap = g_book_gutter > 0 ? g_book_gutter : 22 * g_scale, r = 8 * g_scale;  // (the book: across the spine)
     ImDrawList *dl = ImGui::GetWindowDrawList();
     float x0 = p.x + gap, x1 = p.x + avail.x, y = p.y;
     // In game: the game itself, live, through a window in the menu (menu.mm leaves that rectangle undimmed and

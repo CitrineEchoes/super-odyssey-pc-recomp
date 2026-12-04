@@ -1472,6 +1472,72 @@ static bool compose(TexBackend *w, TexBackend *src, const float v[4], const floa
     return true;
 }
 
+// The menu's page snapshots (menu.mm, the book's turning page): the window image as the menu has drawn it so far this
+// frame, copied into one of two images ImGui can draw from. Called inside the window's rendering (vk_frame_begin's,
+// SDR only: with HDR output the menu is drawn into an image of its own, without the game's picture): ends it, copies,
+// opens it again. Fills both images' ImGui textures (0: none yet); false: no snapshot here.
+extern uint64_t vk_imgui_add_texture(VkImageView view);
+extern void vk_imgui_remove_texture(uint64_t tex);
+static struct { TexBackend t; uint64_t tex; } g_snap[2];
+bool vk_menu_snapshot(int which, uint64_t tex[2]) {
+    if (g_vk.sc_hdr || !cur_frame.ok || comp.on || which < 0 || which > 1) return false;
+    VkCommandBuffer cb = vk_cmd();
+    VkExtent2D e = g_vk.sc_extent;
+    vkCmdEndRendering(cb);
+    for (int i = 0; i < 2; i++) {
+        TexBackend *t = &g_snap[i].t;
+        if (t->image && t->width == e.width && t->height == e.height && t->format == g_vk.sc_format) continue;
+        if (t->image) {  // (the window changed size: the old ones go once nothing draws from them)
+            vkDeviceWaitIdle(g_vk.dev);
+            vk_imgui_remove_texture(g_snap[i].tex);
+            vk_views_forget(t);
+            vk_defer_image(t->image, t->mem);
+        }
+        VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = g_vk.sc_format,
+                                .extent = {e.width, e.height, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+                                .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT};
+        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+        *t = (TexBackend){.format = g_vk.sc_format, .base_type = VK_IMAGE_VIEW_TYPE_2D, .width = e.width, .height = e.height,
+                          .depth = 1, .layers = 1, .levels = 1, .samples = 1, .aspect = VK_IMAGE_ASPECT_COLOR_BIT, .sx = 1, .sy = 1,
+                          .gpu_owned = true, .uploaded = true};
+        if (vmaCreateImage(g_vk.vma, &ci, &ai, &t->image, &t->mem, NULL) != VK_SUCCESS) {
+            *t = (TexBackend){0}, g_snap[i].tex = 0;
+            vk_frame_resume();
+            return false;
+        }
+        vk_image_init_layout(cb, t->image, VK_IMAGE_ASPECT_COLOR_BIT);
+        VkImageView view = vk_image_view(t, VK_IMAGE_VIEW_TYPE_2D, t->format, 0, 1, 0, 1, (VkComponentMapping){0}, VK_IMAGE_ASPECT_COLOR_BIT);
+        g_snap[i].tex = vk_imgui_add_texture(view);
+    }
+    VkImage sc = g_vk.sc_images[cur_frame.image];
+    vk_full_barrier(cb);  // (the snapshot: done being drawn from)
+    image_barrier(cb, sc, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VkImageCopy c = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                     .extent = {e.width, e.height, 1}};
+    vkCmdCopyImage(cb, sc, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_snap[which].t.image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+    image_barrier(cb, sc, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    vk_full_barrier(cb);
+    vk_frame_resume();
+    tex[0] = g_snap[0].tex, tex[1] = g_snap[1].tex;
+    return tex[0] && tex[1];
+}
+
+// The menu's zoom (menu.mm: the book opens out of the game's picture and closes back into it): where the picture is
+// in the window (pixels: x, y, w, h; w 0 before the first), and the picture drawn again at another place, over what
+// the menu has drawn so far (SDR only, as the snapshots)
+static float g_picture_place[4];
+void vk_picture_place(float r[4]) { memcpy(r, g_picture_place, sizeof g_picture_place); }
+bool vk_menu_can_zoom(void) { return !g_vk.sc_hdr; }
+bool vk_menu_picture(float x, float y, float w, float h) {
+    if (g_vk.sc_hdr || !cur_frame.ok || comp.on || w < 1 || h < 1) return false;
+    extern void vk_present_draw_again(VkCommandBuffer cb, float vx, float vy, float vw, float vh);
+    VkCommandBuffer cb = vk_cmd();
+    VkRect2D sc = {{0, 0}, g_vk.sc_extent};  // (ImGui left its last clip rectangle)
+    vkCmdSetScissor(cb, 0, 1, &sc);
+    vk_present_draw_again(cb, x, y, w, h);
+    return true;
+}
+
 // The menu and overlays over the window, inside its rendering (vk_frame_begin's). With HDR output they are drawn into
 // an SDR image of their own first (ImGui's colours are sRGB) and put over the HDR10 window at UI brightness
 // (exec.c vk_ui_hdr_draw); the window's rendering is open again afterwards, as the caller expects.
@@ -2296,6 +2362,7 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
             g_present_hidden = false;
         }
         g_picture_aspect = v[3] > 0 ? v[2] / v[3] : 0;
+        memcpy(g_picture_place, v, sizeof g_picture_place);
         {   // the settings menu's live picture (branch menu-odyssey-look): the game's picture - as placed in the window,
             // without the window's bars - smaller, filling the rectangle the menu leaves open in its shape (16:9, or
             // 21:9 with Aspect ratio Fill on an ultrawide screen)

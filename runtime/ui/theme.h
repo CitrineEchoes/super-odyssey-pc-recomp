@@ -13,6 +13,9 @@
 // see-through whites become (hover, the scrollbar, alternate rows); light: dark text on light surfaces. Cover / CoverText: the tab bar and its tabs' names.
 struct Theme { ImVec4 Panel, Sidebar, Surface, SurfaceHover, Accent, AccentRest, Box, BoxHot, AccentHot, AccentTint, AccentDeep, AccentSoft, Gold, Text, TextDim, TextOff, Line, Warn, Tint, Cover, CoverText; bool light; };
 extern Theme g_theme;
+// The book (Captain Toad's menu, menu.mm): the room between its two pages, where the spine is; 0 = no book. The page
+// (option_rows.mm) puts the rows on the left page and the picture and the description on the right one.
+extern float g_book_gutter;
 #define THEME_DEFAULTS {THEME_RGB(0, 0, 0, 1), THEME_RGB(20, 20, 23, 1), THEME_RGB(31, 31, 35, 1), THEME_RGB(46, 46, 52, 1), THEME_RGB(104, 104, 112, 0.95f), THEME_RGB(80, 80, 88, 0.8f), THEME_RGB(44, 44, 50, 1), THEME_RGB(58, 58, 66, 1), THEME_RGB(128, 128, 136, 0.95f), THEME_RGB(255, 255, 255, 0.10f), THEME_RGB(60, 60, 66, 1), THEME_RGB(255, 255, 255, 1), THEME_RGB(228, 0, 25, 1), THEME_RGB(255, 255, 255, 1), THEME_RGB(172, 172, 180, 1), THEME_RGB(96, 96, 104, 1), THEME_RGB(255, 255, 255, 0.10f), THEME_RGB(224, 154, 43, 1), THEME_RGB(255, 255, 255, 1), THEME_RGB(20, 20, 23, 1), THEME_RGB(172, 172, 180, 1), false}
 static inline ImVec4 theme_tint(float a) { ImVec4 t = g_theme.Tint; t.w = a; return t; }
 // (experiment, branch menu-odyssey-look: the game's own HUD colours - a deep navy for panels, Mario's red for the
