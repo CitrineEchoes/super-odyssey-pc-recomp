@@ -1257,6 +1257,9 @@ static void tab_display(void) {
 #endif
 #ifndef __APPLE__  // (Vulkan: runtime/hle/odyssey_wide.c)
     opt_section("Screen shape");
+    // (Captain Toad: only Console mode - the picture's shape, field of view, wide HUD and dynamic resolution are
+    // Odyssey's own code, odyssey_wide.c / odyssey_draw.c / odyssey_120.c; settings.c keeps them at the Switch's)
+    if (!game_is_captain_toad()) {
     {
         static const char *asp[] = {"16:9", "Fill window", "16:10", "21:9", "32:9", "4:3"};
         opt_choice("Aspect ratio", &g_settings.aspect, asp, ASPECT_COUNT, ASPECT_16_9,
@@ -1284,6 +1287,7 @@ static void tab_display(void) {
                    "the life gauge, the button guides and the mini map go to the picture's corners, as on a 16:9 screen. "
                    "Centered: the whole HUD in a 16:9 box in the middle. Menus and messages stay in the middle either way.");
     }
+    }
     {
         static const char *modes[] = {"Docked (TV)", "Handheld"};
         opt_choice("Console mode", &g_settings.console_mode, modes, 2, CONSOLE_DOCKED,  /* (the Deck too since 2026-11-16) */
@@ -1291,14 +1295,16 @@ static void tab_display(void) {
                    "Handheld: its own handheld rendering (1280 x 720, lighter effects), as on a Switch Lite - much less "
                    "work for the GPU, for handhelds and low-power PCs. Applies at the next start.");
     }
-    opt_toggle("Dynamic resolution", &g_settings.game_dynres, false,
+    if (!game_is_captain_toad()) opt_toggle("Dynamic resolution", &g_settings.game_dynres, false,
                "On: as on the Switch - the game lowers its resolution when frames take long. Off: always its full "
                "resolution (sharper; needs a fast enough GPU or a higher power limit). Applies at the next start.");
 #endif
 #ifndef __APPLE__
     // HDR (nvn/vulkan/device.c: an HDR10 window; maxwell/translate.c comp_main: the game's highlights kept above its
     // white, native - not an expansion of the finished picture) and the scene's colour grading (the same pass: the 3D
-    // picture only, the HUD after it; SDR too). Settings as RenoDX names them.
+    // picture only, the HUD after it; SDR too). Settings as RenoDX names them. (Captain Toad: neither - that pass is
+    // found by how Odyssey composes its picture, exec.c glow_comp; captain_toad.c ct_settings keeps them off)
+    if (!game_is_captain_toad()) {
     opt_section("HDR");
     {
         int st = vk_hdr_state();  // (0: no HDR10 from this display, 1: offered, 2: the window is HDR10)
@@ -1356,6 +1362,7 @@ static void tab_display(void) {
         g_settings.grade_saturation = g_settings.grade_highlight_sat = g_settings.grade_bloom = 50;
         g_settings.grade_blowout = g_settings.grade_flare = 0;
         settings_save();
+    }
     }
 #endif
     opt_end();
@@ -1497,6 +1504,27 @@ static void tab_graphics(void) {
                "high-contrast edge - the lightest on the GPU, a little softer. Most useful at a lower internal resolution. "
                "(MSAA isn't offered: the game lights its scene in several full-screen passes after the geometry, where "
                "MSAA has nothing to work on - a higher internal resolution, 2x and up, is the supersampling that works.)");
+#ifndef __APPLE__  // (macOS: MetalFX, above)
+    if (game_is_captain_toad()) {  // (Off / AMD FSR 1: DLSS, FSR 2-4, XeSS and frame generation need the camera that Odyssey's
+        // code hands over, odyssey_debug.c - settings.c keeps them off for Captain Toad)
+        opt_section("Upscaling");
+        static const char *methods[] = {"Off", "AMD FSR 1"};
+        int m = g_settings.upscaler == UPSCALE_FSR1 ? 1 : 0;
+        opt_next_dropdown();
+        if (opt_choice("Upscale method", &m, methods, 2, 0,
+                       "How the picture is upscaled to the window. Off: the game renders plainly at the internal "
+                       "resolution and is scaled with plain bilinear filtering. AMD FSR 1: edge-aware upscaling and "
+                       "sharpening of each frame - set Internal resolution below your screen's (75% for example); at your "
+                       "screen's resolution there is nothing to scale. Changes during play.", false))
+            g_settings.upscaler = m == 1 ? UPSCALE_FSR1 : UPSCALE_BILINEAR;
+        if (g_settings.upscaler == UPSCALE_FSR1) {
+            float amount = (float)g_settings.fsr1_sharpness;
+            if (opt_slider("Sharpness", &amount, 0, 100, 10, 90, "%g%%", "FSR 1 RCAS sharpening. 0% bypasses the pass."))
+                g_settings.fsr1_sharpness = (int)amount;
+        }
+    } else
+#endif
+    {
 #ifdef _WIN32
     opt_section("Upscaling");
     {   // Off first, off by default (settings: temporal_off). AMD FSR 1 (spatial: settings upscaler) sits in this list
@@ -1629,6 +1657,7 @@ static void tab_graphics(void) {
             g_settings.fsr1_sharpness = (int)amount;
     }
 #endif
+    }
 #ifndef __APPLE__  // (Vulkan: nvn/vulkan/textures.c vk_sampler, "Banding")
     opt_section("Image");
     {
@@ -1661,7 +1690,7 @@ static void tab_graphics(void) {
                    "stair steps. Costs some GPU time and video memory (Ultra: about 300 MB more). Switch: as on the "
                    "Switch. Applies from the next area loaded.", false);
     }
-    {
+    if (!game_is_captain_toad()) {  // (Captain Toad: not these - Odyssey's own code or effects found by how Odyssey draws them)
         static const char *sd[] = {"Switch", "High (2x)", "Very high (4x)"};
         opt_choice("Shadow distance", &g_settings.shadow_distance, sd, 3, 0,
                    "How far from the camera the sun's shadows are drawn: farther objects keep their shadows. The same "
@@ -1706,10 +1735,10 @@ static void tab_graphics(void) {
                    "at once.",
                    false);
     }
-    opt_toggle("Motion blur", &g_settings.motion_blur, true,
+    if (!game_is_captain_toad()) opt_toggle("Motion blur", &g_settings.motion_blur, true,
                "The game blurs the picture a little while the camera turns. Off: the picture stays sharp while it turns. "
                "On: as on the Switch. Changes at once.");
-    opt_toggle("Snapshot Mode at full frame rate", &g_settings.snapshot_full_rate, false,
+    if (!game_is_captain_toad()) opt_toggle("Snapshot Mode at full frame rate", &g_settings.snapshot_full_rate, false,
                "The game holds Snapshot Mode (D-pad Down) to 30 FPS. On: it runs at 60 FPS like the rest of the game. "
                "Off: as on the Switch. Changes at once.");
     opt_toggle("Smooth color gradients", &g_settings.deband, true,
@@ -1717,7 +1746,7 @@ static void tab_graphics(void) {
                "(bands or rings) instead of a smooth fade - on the Switch too. On: the game's picture is kept in more "
                "precise colors until it reaches the screen, with a fine, invisible grain there that hides the steps. "
                "Costs almost nothing. Off: the picture exactly as on the Switch.");
-    {
+    if (!game_is_captain_toad()) {
         static const char *hq[] = {"Switch", "High"};
         opt_choice("HUD and menu quality", &g_settings.hud_quality, hq, 2, 0,
                    "The game's HUD, text and menus are drawn from pictures made for the Switch's 720 lines; "
@@ -1802,6 +1831,7 @@ static void tab_performance(void) {
     }
 #endif
 #ifndef __APPLE__  // (Vulkan: runtime/hle/odyssey_120.c, nvn/interp.c)
+    if (!game_is_captain_toad()) {  // (Captain Toad: 60 FPS - above it is Odyssey's own code, odyssey_120.c)
     opt_section("Frame rate");
     {
         // (listed in order; the setting keeps its numbers: FPS_* in settings.h)
@@ -1826,6 +1856,7 @@ static void tab_performance(void) {
                    "60 FPS matches the Switch and uses the least power. Changes at once.");
         opt_choice("Frame rate", &pos, fps, FPS_COUNT, 0, fps_desc.c_str(), false);
         g_settings.frame_rate = order[pos];
+    }
     }
 #endif
     opt_section("Discord");
@@ -1909,7 +1940,7 @@ static void tab_performance(void) {
         opt_choice_resolved("Multithreaded rendering", &g_settings.record_thread, -1, rv, rt, 2, 0, d);  // (Auto: Off - exec.c dq_enabled)
     }
 #endif
-    opt_toggle("Faster kingdom arrival", &g_settings.fast_arrival, false,
+    if (!game_is_captain_toad()) opt_toggle("Faster kingdom arrival", &g_settings.fast_arrival, false,
                "On: the lighting the game sets up on the first frame of a kingdom is built with less GPU work, for a "
                "shorter hitch as it appears. Turn it off if the lighting looks wrong right after arriving somewhere. "
                "settings.ini has a line for each of its four parts (arrival_mip_views, arrival_barriers, "
@@ -2566,7 +2597,7 @@ static void tab_about(void) {
     opt_int_slider("Gyro sensitivity", &g_settings.motion_gyro_sens, 25, 400, 5, 100, "%d%%",
                    "How far turning the controller turns what the game aims with motion (first-person views, aiming "
                    "Cappy). 100% is the controller's own movement.");
-    {
+    if (!game_is_captain_toad()) {  // (Captain Toad: no shake moves)
         float g = g_settings.motion_shake_threshold / 10.0f;
         if (opt_slider("Shake threshold", &g, 0.0f, 2.0f, 0.1f, 0.0f, "%.1f G",
                        "Jolts smaller than this are not passed on to the game, so the controller's own rumble (hidden "
@@ -2608,7 +2639,7 @@ static void tab_about(void) {
                    "Companion - instead of the controller: for controllers whose motion the game can't read itself, such "
                    "as with Steam Input on. When the server stops sending, the controller's own sensors are used again.");
     }
-    {   // the virtual amiibo (runtime/hle/nfp.c, #48)
+    if (!game_is_captain_toad()) {   // the virtual amiibo (runtime/hle/nfp.c, #48: Odyssey's figures)
         static const char *names[32];
         int n = nfp_figure_count() < 32 ? nfp_figure_count() : 32;
         for (int i = 0; i < n; i++) names[i] = nfp_figure_name(i);
@@ -2622,7 +2653,7 @@ static void tab_about(void) {
                        "A change applies at the next start of the game.", false))
             g_settings.amiibo = i;
     }
-    {
+    if (!game_is_captain_toad()) {
         static const char *const names[] = {"Shake", "Homing throw"};
         int i = g_settings.shake_homing ? 1 : 0;
         if (opt_choice("Shake button and key", &i, names, 2, 0,
@@ -2693,6 +2724,7 @@ static void tab_about(void) {
                    "is all or nothing, so this lets a keyboard walk in small steps; on a controller it limits the stick. "
                    "Set the key (Left Shift by default) or button in the Controls table, row Walk modifier.");
 
+    if (!game_is_captain_toad()) {  // (Captain Toad: the stick camera's speed and inversion are Odyssey's camera input, input.c)
     opt_section("Stick camera");
     opt_int_slider("Stick horizontal speed", &g_settings.stick_camera_x, 25, 400, 5, 100, "%d%%",
                    "How fast the right stick turns the main gameplay camera left and right. Mario's movement and menu "
@@ -2706,6 +2738,7 @@ static void tab_about(void) {
     opt_toggle("First-person view faces Mario's way", &g_settings.first_person_mario, false,
                "The first-person view (press the right stick) starts looking the way Mario faces. Off: the way the "
                "camera was looking, as on the Switch.");
+    }
 
     opt_section("Mouse");
     opt_toggle("Mouse camera", &g_settings.mouse_camera, true,
@@ -2716,7 +2749,7 @@ static void tab_about(void) {
                    "moves, at once - no easing as with a stick.");
     opt_int_slider("Mouse vertical speed", &g_settings.mouse_sensitivity_y, 25, 400, 5, 100, "%d%%",
                    "How far the camera turns up and down for a mouse movement.");
-    opt_toggle("Mouse camera stays where you put it", &g_settings.mouse_no_recenter, false,
+    if (!game_is_captain_toad()) opt_toggle("Mouse camera stays where you put it", &g_settings.mouse_no_recenter, false,
                "The camera normally swings behind Mario as he walks and levels itself. On: while the mouse has the "
                "camera, it only turns when you move the mouse. Off: as on the Switch.");
     opt_int_slider("Mouse smoothing", &g_settings.mouse_smoothing, 0, 90, 10, 0, "%d%%",
@@ -2730,7 +2763,7 @@ static void tab_about(void) {
                "In the game's own menus (title, file select, pause menu, shops, dialogue): left click confirms (A), "
                "right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you "
                "bound to something else keep that binding. Not while you play.");
-    {   // (Auto shows as the icons in use now: the keyboard's after keyboard / mouse use, else the controller's kind)
+    if (!game_is_captain_toad()) {   // (Captain Toad: not offered - the icon sheets are Odyssey's) (Auto shows as the icons in use now: the keyboard's after keyboard / mouse use, else the controller's kind)
         static const int vals[] = {PROMPTS_CONTROLLER, PROMPTS_KEYBOARD, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION};
         static const char *const names[] = {"Connected controller", "Keyboard and mouse", "Switch", "Xbox", "PlayStation"};
         int fam = input_pad_family();
@@ -2743,17 +2776,19 @@ static void tab_about(void) {
                             "controller. Connected controller always shows the connected controller's; Switch, Xbox "
                             "and PlayStation always those.");
     }
-    opt_toggle("Skip the start-up controller screen", &g_settings.skip_intro, true,
+    if (!game_is_captain_toad()) opt_toggle("Skip the start-up controller screen", &g_settings.skip_intro, true,
                "Leaves out the wait on the Joy-Con instructions screen before the title screen. Applies at the next "
                "start. The game's own tips while playing (\"You can also shake the controller\", the Joy-Con videos) "
                "stay, as on the Switch.");
 
+    if (!game_is_captain_toad()) {  // (Captain Toad: no shake or spin throw)
     opt_section("Buttons for shake, spin throw and screenshot");
     controls_actions_draw();  // shake, spin throw, screenshot: any button and any key (controls_ui.mm, hle/bindings.c)
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", tr("Select a cell, then press any button, key or mouse button (Delete clears it). It then no "
                                  "longer presses the game button it was bound to."));
     ImGui::PopTextWrapPos();
+    }
     opt_section("Controls");
     controls_bindings_draw(ImGui::GetFontSize() / 34);
     opt_section("Menu");

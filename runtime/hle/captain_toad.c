@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "../rt.h"
+#include "../settings.h"
 
 // The mouse camera. The game's camera is CameraPoserKinopioBrigade: calcBaseAngle (called from its update, which is
 // virtual) reads the right stick (kp::tryGetKinopioCameraInputStickDir) and turns ONE axis a frame - the larger one -
@@ -102,7 +103,33 @@ static void season_appear(Cpu *c) {
     }
 }
 
+// The settings Captain Toad's menu doesn't show (runtime/ui/menu.mm: Odyssey's own code, or effects found by how
+// Odyssey draws them) kept at the Switch's, whatever a settings file says: none of them is tested on this game.
+static void ct_settings(void) {
+    g_settings.temporal_off = 1;           // (DLSS, FSR 2-4, XeSS: they need the camera Odyssey's code hands over)
+    g_settings.frame_gen = FG_OFF;
+    g_settings.ambient_occlusion = 0;      // (the same camera)
+#ifndef __APPLE__
+    if (g_settings.upscaler != UPSCALE_FSR1) g_settings.upscaler = UPSCALE_BILINEAR;
+#endif
+    g_settings.aspect = ASPECT_16_9;
+    g_settings.bloom_quality = 0;
+    g_settings.motion_blur = true;
+    g_settings.shadow_soft = 0;
+    g_settings.hud_quality = 0;
+    g_settings.fast_arrival = false;
+    g_settings.frame_rate = FPS_60;
+    g_settings.prompts = PROMPTS_SWITCH;   // (the game's own button icons: the other sheets are Odyssey's)
+    g_settings.amiibo = 0;
+    g_settings.hdr = false;                // (HDR and colour grading: Odyssey's composite pass, exec.c glow_comp)
+    g_settings.grade_exposure = 100;
+    g_settings.grade_highlights = g_settings.grade_shadows = g_settings.grade_contrast = 50;
+    g_settings.grade_saturation = g_settings.grade_highlight_sat = g_settings.grade_bloom = 50;
+    g_settings.grade_blowout = g_settings.grade_flare = 0;
+}
+
 void ct_boot(void) {
+    ct_settings();
     {   // (the names and the "VR" string checked: another build leaves the menu as it is)
         Module *mm = loader_module("main");
         uint64_t app = loader_find_symbol("_ZN12SeasonSelect6appearEv");
