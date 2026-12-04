@@ -355,6 +355,8 @@ static uint64_t menu_mouse_bits(void) {
     uint64_t b = 0, now = plat_now_ns();
     for (int i = 0; i < 3; i++) {
         uint8_t *l = &menu_mouse_latch[i];
+        // (Captain Toad: its menus take touches - the left button is a finger there too, input_ct_touch - not A)
+        if (k_menu_mouse[i].code == BIND_MOUSE_LEFT && ct_touch_mode()) { *l = 0; continue; }
         if (!held_key(k_menu_mouse[i].code)) *l = 0;
         else if (!*l) {
             bool focus_click = now - atomic_load(&window_focus_ns) < 300000000ull;
@@ -1880,8 +1882,9 @@ HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_16NpadFullKeyStateERKj", hid_state_fullk
 
 // The touch screen (Captain Toad: tapping enemies to stop them, moving platforms). With the mouse camera on, the left
 // button held is one finger at the pointer, in the touch screen's 1280 x 720 pixels (origin top left) - the picture's
-// place in the window as the game's menus see it (pointer_motion). A touch starts only with a press made while
-// playing (in the game's menus the left button stays A), inside the picture, not the click that focused the window,
+// place in the window as the game's menus see it (pointer_motion). In play and in the game's menus alike (they take
+// touches: the button touched, not the one the cursor is on - the left button isn't A there). A touch starts inside
+// the picture, not the click that focused the window,
 // with no overlay menu up and the button bound to nothing; it lasts until the button is released.
 // nn::hid::TouchScreenState<1>: {int64 sampling, int32 count, pad, TouchState {int64 delta time, u32 attributes
 // (1 start, 2 end), int32 finger id, x, y, diameter x, diameter y, rotation angle, pad}}. ODYSSEY_LOG_TOUCH=1 logs it.
@@ -1901,7 +1904,7 @@ HLE_FUNC("_ZN2nn3hid19GetTouchScreenStateILm1EEEvPNS0_16TouchScreenStateIXT_EEE"
         LOG("[input] left press: mode %d menu %d overlay %d bound %d outside %d seen %d\n", ct_touch_mode(), in_game_menu(),
             menu_input_captured(), mouse_code_bound(BIND_MOUSE_LEFT), atomic_load(&pointer_outside), atomic_load(&pointer_in_picture_ns) != 0);
     if (!held) touch_on = false;
-    else if (press && ct_touch_mode() && !in_game_menu() && !menu_input_captured() && !mouse_code_bound(BIND_MOUSE_LEFT) &&
+    else if (press && ct_touch_mode() && !menu_input_captured() && !mouse_code_bound(BIND_MOUSE_LEFT) &&
              (host_test || plat_now_ns() - atomic_load(&window_focus_ns) > 300000000ull) && !atomic_load(&pointer_outside) &&
              atomic_load(&pointer_in_picture_ns)) {
         touch_on = true;
