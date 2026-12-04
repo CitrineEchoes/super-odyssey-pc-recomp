@@ -8,27 +8,34 @@
 
 #define THEME_RGB(r, g, b, a) ImVec4((r) / 255.0f, (g) / 255.0f, (b) / 255.0f, (a))
 // the palette
+// The palette lives in one place (g_theme, menu.mm), so a game can have its own (theme_captain_toad: the course book's
+// cream pages, red cover and gold) - every page reads it through the names below. tint: what the dark theme's
+// see-through whites become (hover, the scrollbar, alternate rows); light: dark text on light surfaces. Cover / CoverText: the tab bar and its tabs' names.
+struct Theme { ImVec4 Panel, Sidebar, Surface, SurfaceHover, Accent, AccentRest, Box, BoxHot, AccentHot, AccentTint, AccentDeep, AccentSoft, Gold, Text, TextDim, TextOff, Line, Warn, Tint, Cover, CoverText; bool light; };
+extern Theme g_theme;
+#define THEME_DEFAULTS {THEME_RGB(0, 0, 0, 1), THEME_RGB(20, 20, 23, 1), THEME_RGB(31, 31, 35, 1), THEME_RGB(46, 46, 52, 1), THEME_RGB(104, 104, 112, 0.95f), THEME_RGB(80, 80, 88, 0.8f), THEME_RGB(44, 44, 50, 1), THEME_RGB(58, 58, 66, 1), THEME_RGB(128, 128, 136, 0.95f), THEME_RGB(255, 255, 255, 0.10f), THEME_RGB(60, 60, 66, 1), THEME_RGB(255, 255, 255, 1), THEME_RGB(228, 0, 25, 1), THEME_RGB(255, 255, 255, 1), THEME_RGB(172, 172, 180, 1), THEME_RGB(96, 96, 104, 1), THEME_RGB(255, 255, 255, 0.10f), THEME_RGB(224, 154, 43, 1), THEME_RGB(255, 255, 255, 1), THEME_RGB(20, 20, 23, 1), THEME_RGB(172, 172, 180, 1), false}
+static inline ImVec4 theme_tint(float a) { ImVec4 t = g_theme.Tint; t.w = a; return t; }
 // (experiment, branch menu-odyssey-look: the game's own HUD colours - a deep navy for panels, Mario's red for the
 // values and the primary button, the coins' gold for the cursor - in the layout of the settings menus the owner likes:
 // tabs along the top, rows with a filled value box, the picture and the description on the right)
-static const ImVec4 kPanelV = THEME_RGB(0, 0, 0, 1);              // pitch black (owner 2026-11-20)          // the menu window, the start page's card
-static const ImVec4 kSidebarV = THEME_RGB(20, 20, 23, 1);           // the tab bar, the description card, info boxes
-static const ImVec4 kSurfaceV = THEME_RGB(31, 31, 35, 1);           // fields, buttons, rows
-static const ImVec4 kSurfaceHoverV = THEME_RGB(46, 46, 52, 1);     // ... under the mouse / the cursor
-static const ImVec4 kAccentV = THEME_RGB(104, 104, 112, 0.95f);   // (owner 2026-11-23: black / grey / white - was Mario red)           // Mario red: value boxes, the primary button
-static const ImVec4 kAccentRestV = THEME_RGB(80, 80, 88, 0.8f);       // value boxes of the rows the cursor isn't on
-static const ImVec4 kBoxV = THEME_RGB(44, 44, 50, 1);              // value boxes: a lighter charcoal than the rows
-static const ImVec4 kBoxHotV = THEME_RGB(58, 58, 66, 1);           // ... on the row the cursor is on
-static const ImVec4 kAccentHotV = THEME_RGB(128, 128, 136, 0.95f);       // ... the selected row's / under the mouse
-static const ImVec4 kAccentTintV = THEME_RGB(255, 255, 255, 0.10f);    // the selected tab
-static const ImVec4 kAccentDeepV = THEME_RGB(60, 60, 66, 1);        // pressed; a value box's inactive half
-static const ImVec4 kAccentSoftV = THEME_RGB(255, 255, 255, 1);     // a value that isn't the default (white)
-static const ImVec4 kGoldV = THEME_RGB(228, 0, 25, 1);            // the cursor's outline: Mario red (owner 2026-11-23; was coin gold)            // coin gold: the cursor's outline, the selected tab
-static const ImVec4 kTextV = THEME_RGB(255, 255, 255, 1);
-static const ImVec4 kTextDimV = THEME_RGB(172, 172, 180, 1);        // secondary text, tabs not shown
-static const ImVec4 kTextOffV = THEME_RGB(96, 96, 104, 1);         // greyed out
-static const ImVec4 kLineV = THEME_RGB(255, 255, 255, 0.10f);       // separators
-static const ImVec4 kWarnV = THEME_RGB(224, 154, 43, 1);            // a conflict (one key bound twice)
+#define kPanelV (g_theme.Panel)              // pitch black (owner 2026-11-20)          // the menu window, the start page's card
+#define kSidebarV (g_theme.Sidebar)           // the tab bar, the description card, info boxes
+#define kSurfaceV (g_theme.Surface)           // fields, buttons, rows
+#define kSurfaceHoverV (g_theme.SurfaceHover)     // ... under the mouse / the cursor
+#define kAccentV (g_theme.Accent)   // (owner 2026-11-23: black / grey / white - was Mario red)           // Mario red: value boxes, the primary button
+#define kAccentRestV (g_theme.AccentRest)       // value boxes of the rows the cursor isn't on
+#define kBoxV (g_theme.Box)              // value boxes: a lighter charcoal than the rows
+#define kBoxHotV (g_theme.BoxHot)           // ... on the row the cursor is on
+#define kAccentHotV (g_theme.AccentHot)       // ... the selected row's / under the mouse
+#define kAccentTintV (g_theme.AccentTint)    // the selected tab
+#define kAccentDeepV (g_theme.AccentDeep)        // pressed; a value box's inactive half
+#define kAccentSoftV (g_theme.AccentSoft)     // a value that isn't the default (white)
+#define kGoldV (g_theme.Gold)            // the cursor's outline: Mario red (owner 2026-11-23; was coin gold)            // coin gold: the cursor's outline, the selected tab
+#define kTextV (g_theme.Text)
+#define kTextDimV (g_theme.TextDim)        // secondary text, tabs not shown
+#define kTextOffV (g_theme.TextOff)         // greyed out
+#define kLineV (g_theme.Line)       // separators
+#define kWarnV (g_theme.Warn)            // a conflict (one key bound twice)
 
 static inline ImU32 theme_u32(ImVec4 c, float alpha = -1) {
     if (alpha >= 0) c.w = alpha;

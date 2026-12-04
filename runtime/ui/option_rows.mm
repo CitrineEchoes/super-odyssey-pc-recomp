@@ -95,7 +95,7 @@ void opt_section(const char *title) {
     ImDrawList *dl = ImGui::GetWindowDrawList();
     dl->AddLine(ImVec2(p.x, cy), ImVec2(mid - tw * 0.5f - g, cy), theme_u32(kLineV), fmaxf(1, g_scale));
     dl->AddLine(ImVec2(mid + tw * 0.5f + g, cy), ImVec2(p.x + w, cy), theme_u32(kLineV), fmaxf(1, g_scale));
-    dl->AddText(ImVec2(mid - tw * 0.5f, p.y), kTextDim, n.c_str());
+    dl->AddText(ImVec2(mid - tw * 0.5f, p.y), g_theme.light ? theme_u32(g_theme.Cover) : kTextDim, n.c_str());  // (the book: the cover's red)
     ImGui::Dummy(ImVec2(w, fs * 1.15f));
 }
 
@@ -189,7 +189,7 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
     g_row_slider = -1;
     g_slider_drag = -1;
     bool has_box = tog >= 0 || !value.empty();
-    float r = 5 * g_scale, pad = 18 * g_scale, fs = ImGui::GetFontSize(), gapx = 6 * g_scale;
+    float r = (g_theme.light ? 14 : 5) * g_scale, pad = 18 * g_scale, fs = ImGui::GetFontSize(), gapx = 6 * g_scale;  // (the book: rounder, as the game's buttons)
     float split = has_box ? floorf(w * 0.54f) : w;  // (the band's width; the box takes the rest)
     bool lit = hov || foc;
     ImVec2 b0(p.x + split + (has_box ? gapx : 0), p.y), b1(p.x + w, p.y + h);  // the value box

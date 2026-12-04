@@ -695,7 +695,37 @@ int g_tab_request_ext = -1;
 
 // The look (theme.h): deep sky blue, white text, pipe green as the accent, gold for changed values; rounded corners as
 // the installer's card; tabs are plain words with a green line under the selected one (tabs_body draws it).
+Theme g_theme = THEME_DEFAULTS;
+// Captain Toad (owner 2026-12-04: the menu like the game's own): the course book - cream pages, brown ink, the cover's
+// red, the gold of its title, and the game's blue for the cursor (its selection brackets)
+static void theme_captain_toad(void) {
+    Theme &t = g_theme;
+    t.Panel = THEME_RGB(246, 236, 214, 1);        // the page
+    t.Sidebar = THEME_RGB(236, 222, 194, 1);      // the tab bar, the description card
+    t.Surface = THEME_RGB(255, 249, 236, 1);      // rows, fields, buttons: a lighter paper
+    t.SurfaceHover = THEME_RGB(255, 241, 204, 1);
+    t.Accent = THEME_RGB(245, 184, 28, 1);        // the title's gold: value boxes, the primary button
+    t.AccentRest = THEME_RGB(228, 210, 172, 1);
+    t.Box = THEME_RGB(240, 227, 201, 1);
+    t.BoxHot = THEME_RGB(250, 214, 112, 1);
+    t.AccentHot = THEME_RGB(248, 198, 64, 1);
+    t.AccentTint = THEME_RGB(170, 30, 36, 0.14f);  // the selected tab: the cover's red, faint
+    t.AccentDeep = THEME_RGB(218, 196, 156, 1);
+    t.AccentSoft = THEME_RGB(176, 32, 38, 1);     // a value that isn't the default: the cover's red
+    t.Gold = THEME_RGB(28, 155, 239, 1);          // the cursor: the game's blue brackets
+    t.Text = THEME_RGB(74, 47, 29, 1);            // brown ink
+    t.TextDim = THEME_RGB(138, 106, 78, 1);
+    t.TextOff = THEME_RGB(188, 165, 136, 1);
+    t.Line = THEME_RGB(74, 47, 29, 0.16f);
+    t.Warn = THEME_RGB(217, 120, 30, 1);
+    t.Tint = THEME_RGB(74, 47, 29, 1);
+    t.Cover = THEME_RGB(166, 28, 36, 1);          // the book's red cover: the tab bar
+    t.CoverText = THEME_RGB(255, 236, 196, 1);
+    t.light = true;
+}
+
 static void style_init(void) {
+    if (game_is_captain_toad()) theme_captain_toad();
     ImGuiStyle &s = ImGui::GetStyle();
     ImGui::StyleColorsDark();
     s.WindowRounding = 16; s.FrameRounding = 8; s.GrabRounding = 8; s.TabRounding = 0; s.ChildRounding = 10;
@@ -717,16 +747,16 @@ static void style_init(void) {
     c[ImGuiCol_PlotHistogram] = kAccentV;  // (progress bars)
     c[ImGuiCol_Tab] = c[ImGuiCol_TabSelected] = c[ImGuiCol_TabSelectedOverline] = none;
     c[ImGuiCol_TabDimmed] = c[ImGuiCol_TabDimmedSelected] = c[ImGuiCol_TabDimmedSelectedOverline] = none;
-    c[ImGuiCol_TabHovered] = ImVec4(1, 1, 1, 0.06f);
+    c[ImGuiCol_TabHovered] = theme_tint(0.06f);
     c[ImGuiCol_CheckMark] = c[ImGuiCol_SliderGrabActive] = c[ImGuiCol_ScrollbarGrabActive] = kTextV;
     c[ImGuiCol_NavCursor] = kGoldV;  // (the controller / keyboard cursor: a coin-gold outline)
-    c[ImGuiCol_SliderGrab] = ImVec4(1, 1, 1, 0.75f);
+    c[ImGuiCol_SliderGrab] = theme_tint(0.75f);
     c[ImGuiCol_Separator] = kLineV;
     c[ImGuiCol_TableRowBg] = none;
-    c[ImGuiCol_TableRowBgAlt] = ImVec4(1, 1, 1, 0.03f);
+    c[ImGuiCol_TableRowBgAlt] = theme_tint(0.03f);
     c[ImGuiCol_ScrollbarBg] = none;
-    c[ImGuiCol_ScrollbarGrab] = ImVec4(1, 1, 1, 0.14f);
-    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1, 1, 1, 0.22f);
+    c[ImGuiCol_ScrollbarGrab] = theme_tint(0.14f);
+    c[ImGuiCol_ScrollbarGrabHovered] = theme_tint(0.22f);
     c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = c[ImGuiCol_WindowBg];
     c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.45f);
 }
@@ -1009,7 +1039,7 @@ static void memory_bars(float scale) {
         if (bars[i].total <= 0) continue;
         ImVec2 p = ImGui::GetCursorScreenPos();
         float f = fminf(bars[i].used / bars[i].total, 1);
-        ImU32 col = f < 0.9f ? IM_COL32(76, 175, 90, 255) : theme_u32(kGoldV);  // (green; red near the limit)
+        ImU32 col = f < 0.9f ? IM_COL32(76, 175, 90, 255) : theme_u32(g_theme.light ? kAccentSoftV : kGoldV);  // (green; red near the limit)
         warn |= f >= 0.9f;
         char txt[96];
         snprintf(txt, sizeof txt, "%.1f / %.1f GB", bars[i].used / 1024, bars[i].total / 1024);
@@ -1024,13 +1054,16 @@ static void memory_bars(float scale) {
             dl->AddRectFilled(b0, ImVec2(b0.x + (b1.x - b0.x) * fminf(bars[i].part / bars[i].total, f), b1.y),
                               IM_COL32(0, 0, 0, 70), 4 * scale);
         ImVec2 ts = ImGui::CalcTextSize(txt), tp((b0.x + b1.x - ts.x) * 0.5f, p.y + (h - fs) * 0.5f);
-        dl->AddText(ImVec2(tp.x + 1.5f * scale, tp.y + 1.5f * scale), IM_COL32(0, 0, 0, 220), txt);  // (readable on any fill)
-        dl->AddText(tp, IM_COL32(255, 255, 255, 255), txt);
+        if (g_theme.light) dl->AddText(tp, theme_u32(kTextV), txt);  // (brown ink: on the tan track and the green alike)
+        else {
+            dl->AddText(ImVec2(tp.x + 1.5f * scale, tp.y + 1.5f * scale), IM_COL32(0, 0, 0, 220), txt);  // (readable on any fill)
+            dl->AddText(tp, IM_COL32(255, 255, 255, 255), txt);
+        }
         ImGui::Dummy(ImVec2(w, h));
         ImGui::Dummy(ImVec2(w, 4 * scale));  // (the rows' gap)
     }
     if (warn) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+        ImGui::PushStyleColor(ImGuiCol_Text, g_theme.light ? kTextV : ImVec4(1, 1, 1, 1));
         ImGui::TextWrapped("%s", tr("Near the limit: the game may stutter or stop. Lower Internal resolution, Shadow quality, "
                                     "the upscaler or frame generation, or set Memory use to Low."));
         ImGui::PopStyleColor();
@@ -2992,8 +3025,8 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     float fs0 = ImGui::GetFontSize(), item_h = fs0 * 1.85f, bar_pad = 7 * scale;
     int show = g_tab_request >= 0 || g_tab_request == -1 ? g_tab_request : tabs[cur].id;  // (the page drawn this frame)
     bool enter_page = down_from_tab;
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, kSidebarV);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10 * scale);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, g_theme.Cover);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, (g_theme.light ? 18 : 10) * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(bar_pad, bar_pad));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     ImGui::BeginChild("##nav", ImVec2(0, item_h + 2 * bar_pad), ImGuiChildFlags_AlwaysUseWindowPadding,
@@ -3075,8 +3108,12 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
         float r = 7 * scale, fs = ImGui::GetFontSize() * fsc;
         ImVec2 q(p.x + w, p.y + item_h);
         // (the shown tab: a lighter surface with a red line under its name; red as an accent, not a fill)
-        if (sel || hov || foc) bdl->AddRectFilled(p, q, theme_u32(sel ? kBoxV : kSurfaceHoverV), r);
-        if (sel) {
+        if (g_theme.light) {  // (the book: the shown tab a gold pill on the red cover, the others cream lettering)
+            r = item_h * 0.5f;
+            if (sel) bdl->AddRectFilled(p, q, theme_u32(kAccentV), r);
+            else if (hov || foc) bdl->AddRectFilled(p, q, IM_COL32(255, 255, 255, 40), r);
+        } else if (sel || hov || foc) bdl->AddRectFilled(p, q, theme_u32(sel ? kBoxV : kSurfaceHoverV), r);
+        if (sel && !g_theme.light) {
             float lw2 = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize() * fsc, FLT_MAX, 0, tr(t.name)).x;
             float ly = q.y - fmaxf(3, 5 * scale);
             bdl->AddRectFilled(ImVec2(p.x + (w - lw2) * 0.5f, ly), ImVec2(p.x + (w + lw2) * 0.5f, ly + fmaxf(2, 3 * scale)), kText, 2 * scale);
@@ -3084,7 +3121,8 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
         if (foc) bdl->AddRect(ImVec2(p.x + 1, p.y + 1), ImVec2(q.x - 1, q.y - 1), kGold, r, 0, fmaxf(2, 2.5f * scale));
         ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0, tr(t.name));
         bdl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + (w - ts.x) * 0.5f, p.y + (item_h - fs) * 0.5f),
-                     !t.on ? kTextOff : sel || foc || hov ? kText : kTextDim, tr(t.name));
+                     !t.on ? kTextOff : g_theme.light ? (sel ? kText : theme_u32(g_theme.CoverText, foc || hov ? 1.0f : 0.85f))
+                                  : sel || foc || hov ? kText : kTextDim, tr(t.name));
         ImGui::EndDisabled();
         ImGui::PopID();
     }
