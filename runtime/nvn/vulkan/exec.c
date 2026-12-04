@@ -6072,6 +6072,13 @@ static bool pc_scan_bahs(const uint8_t *ba, size_t size) {
     return true;
 }
 
+// Why a scan stopped, and in which of the game's files (each level of an archive that holds it logs too: the deepest is
+// the first line). romfs_visit_name is the RomFS file's name; an exefs module's scan has the last one visited.
+static bool pc_scan_fail(const char *why, unsigned depth) {
+    LOG("[precompile] stopped: %s at depth %u (in %s)\n", why, depth, romfs_visit_name ? romfs_visit_name : "?");
+    return false;
+}
+
 static bool pc_scan_asset(const uint8_t *data, size_t size, void *arg) {
     unsigned depth = *(const unsigned *)arg;
     if (size < 4) return true;
@@ -6080,23 +6087,26 @@ static bool pc_scan_asset(const uint8_t *data, size_t size, void *arg) {
     if (!depth && pc_nfiles < 4096) pc_files[pc_nfiles++] = strdup(romfs_visit_name);
     if (!depth) pc_cur_file = prep_file_id(romfs_visit_name, size);  // (romfs_visit_files gives the whole file at depth 0)
     if (!memcmp(data, "Yaz0", 4)) {
-        if (depth == 8 || size < 16 || data[4] >= PC_ASSET_LIMIT >> 24) return false;
+        if (depth == 8 || size < 16 || data[4] >= PC_ASSET_LIMIT >> 24) return pc_scan_fail("Yaz0 too deep or too big", depth);
         size_t n;
         uint8_t *decoded = yaz0_decode(data, size, &n);
-        if (!decoded) return false;
+        if (!decoded) return pc_scan_fail("Yaz0 not decodable", depth);
         bool ok = pc_scan_asset(decoded, n, &next);
         free(decoded);
         return ok;
     }
-    if (!memcmp(data, "SARC", 4)) return depth < 8 && sarc_visit_files(data, size, pc_scan_asset, &next);
-    if (!memcmp(data, "BAHS", 4)) return pc_scan_bahs(data, size);
+    if (!memcmp(data, "SARC", 4)) {
+        if (depth >= 8) return pc_scan_fail("SARC too deep", depth);
+        return sarc_visit_files(data, size, pc_scan_asset, &next) || pc_scan_fail("SARC not readable", depth);
+    }
+    if (!memcmp(data, "BAHS", 4)) return pc_scan_bahs(data, size) || pc_scan_fail("BAHS not readable", depth);
     const uint8_t *end = data + size - 3;
     while (data < end) {
         data = memchr(data, 'B', (size_t)(end - data));
         if (!data) break;
         size_t remaining = (size_t)(end - data) + 3;
-        if (!memcmp(data, "BNSH", 4) && !pc_scan_bnsh(data, remaining)) return false;
-        if (!memcmp(data, "BAHS", 4) && !pc_scan_bahs(data, remaining)) return false;
+        if (!memcmp(data, "BNSH", 4) && !pc_scan_bnsh(data, remaining)) return pc_scan_fail("BNSH not readable", depth);
+        if (!memcmp(data, "BAHS", 4) && !pc_scan_bahs(data, remaining)) return pc_scan_fail("BAHS not readable", depth);
         data++;
     }
     return true;

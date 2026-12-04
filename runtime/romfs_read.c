@@ -177,14 +177,22 @@ const uint8_t *sarc_find(const uint8_t *d, size_t n, const char *name, size_t *s
     return NULL;
 }
 
+// Either byte order: Odyssey's archives are little-endian (BOM FF FE); Captain Toad 1.4 still has a big-endian one from
+// its Wii U origin (BOM FE FF: SystemData/LayoutShader.szs), which the game's sead reads too.
+static uint32_t sarc32(const uint8_t *p, bool be) {
+    return be ? (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3] : le32(p);
+}
+
 bool sarc_visit_files(const uint8_t *d, size_t n, RomfsFileVisitor visit, void *arg) {
-    if (n < 0x20 || memcmp(d, "SARC", 4) || d[6] != 0xff || d[7] != 0xfe || memcmp(d + 0x14, "SFAT", 4)) return false;
-    uint32_t count = (uint32_t)d[0x1a] | (uint32_t)d[0x1b] << 8;
-    size_t data = le32(d + 0xc);
+    if (n < 0x20 || memcmp(d, "SARC", 4) || memcmp(d + 0x14, "SFAT", 4)) return false;
+    bool be = d[6] == 0xfe && d[7] == 0xff;
+    if (!be && (d[6] != 0xff || d[7] != 0xfe)) return false;
+    uint32_t count = be ? (uint32_t)d[0x1a] << 8 | d[0x1b] : (uint32_t)d[0x1a] | (uint32_t)d[0x1b] << 8;
+    size_t data = sarc32(d + 0xc, be);
     if (data < 0x20 + (size_t)count * 16 || data > n) return false;
     for (uint32_t i = 0; i < count; i++) {
         const uint8_t *entry = d + 0x20 + 16 * i;
-        size_t start = le32(entry + 8), end = le32(entry + 12);
+        size_t start = sarc32(entry + 8, be), end = sarc32(entry + 12, be);
         if (start > end || end > n - data) return false;
         if (!visit(d + data + start, end - start, arg)) return false;
     }
