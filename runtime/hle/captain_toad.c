@@ -99,6 +99,57 @@ static void subjective_update(Cpu *c) {
     original_subjective_update(c);
 }
 
+// The minecart's sight in the third-person view: Truck::control (virtual) starts SightMark's layout action each frame,
+// "Truck1" in first person, "Truck2" (SightMark::changeTruckTps) while the minecart's camera is in its third-person
+// mode (kp::isCurrentDrcCameraSubjectiveTpsMode) - and Truck2 has no aiming circle: on a Switch in the hands the
+// player touches where to throw. Here the turnips go where the view looks, as in first person (the mouse's cursor in
+// the middle, the gyro turning the view), so after each control in that mode Truck1 is started again: the circle
+// shows where Toad aims (owner's report: without it, hard to tell). The sight: Truck +0x180. CTOAD_CT_TPS_SIGHT=0: as the game.
+// In third person the circle is smaller (owner: first person's size is too big there): its pane "Truck" (the one
+// SightMark::tryHideAiming hides; the layout: SightMark +8) scaled with al::setPaneLocalScale, eased to
+// CTOAD_CT_TPS_SIGHT_SCALE percent (70: the ring is a texture, its line thins with it - 50 was too thin) going in and back to 100% going out, over about 10 frames.
+static GuestFn original_truck_control;
+static uint64_t fn_tps_mode, fn_sight_subjective, fn_pane_scale, truck_pane_name;
+static void sight_scale(Cpu *c, uint64_t sight, bool tps) {
+    static float k = -1, cur = 1;
+    if (k < 0) {
+        const char *e = getenv("CTOAD_CT_TPS_SIGHT_SCALE");
+        k = e && atoi(e) > 0 ? atoi(e) / 100.0f : 0.7f;
+    }
+    float want = tps ? k : 1.0f;
+    if (cur == want && !tps) return;  // (first person at full size: the pane as the game has it)
+    cur += (want - cur) * 0.25f;
+    if (fabsf(want - cur) < 0.005f) cur = want;
+    uint64_t sp = c->sp;
+    c->sp -= 16;
+    float *v = (float *)(uintptr_t)c->sp;
+    v[0] = v[1] = cur;
+    c->x[0] = sight + 8, c->x[1] = truck_pane_name, c->x[2] = c->sp;
+    guest_call(c, fn_pane_scale);
+    c->sp = sp;
+}
+static void truck_control(Cpu *c) {
+    uint64_t self = c->x[0];
+    original_truck_control(c);
+    uint64_t sight = guest_ptr(self, 0x188) ? *(uint64_t *)(uintptr_t)(self + 0x180) : 0;
+    if (!guest_ptr(sight, 0x140)) return;
+    c->x[0] = self + 0x30;
+    guest_call(c, fn_tps_mode);
+    bool tps = c->x[0] & 1;
+    static int was = -1;
+    if (tps != was) {
+        was = tps;
+        static int lg = -1;
+        if (lg < 0) lg = getenv("CTOAD_LOG_CAMERA") != NULL;
+        if (lg) LOG("[ct] minecart: %s\n", tps ? "third person (the first-person sight kept)" : "first person");
+    }
+    if (tps) {
+        c->x[0] = sight;
+        guest_call(c, fn_sight_subjective);
+    }
+    if (fn_pane_scale && truck_pane_name) sight_scale(c, sight, tps);
+}
+
 // The minecart aims with the gyro. The game turns its gyro cameras on in the handheld mode only (StageScene::control
 // sets the camera flags each frame - al::CameraFlagCtrl +2 "gyro", the level's camera, and +3 "subjective gyro", the
 // first-person views: the minecart's - both off unless al::isPadTypeHandheld). Here the game is always docked (the TV
@@ -344,4 +395,19 @@ void ct_boot(void) {
         hle_override(sub, subjective_update, "Captain Toad first-person camera: the mouse turns it directly");
     else
         LOG("[ct] first-person mouse camera hook off\n");
+    {
+        const char *t = getenv("CTOAD_CT_TPS_SIGHT");
+        uint64_t ctl = loader_find_symbol("_ZN5Truck7controlEv");
+        fn_tps_mode = loader_find_symbol("_ZN2kp35isCurrentDrcCameraSubjectiveTpsModeEPKN2al10IUseCameraE");
+        fn_sight_subjective = loader_find_symbol("_ZN9SightMark21changeTruckSubjectiveEv");
+        fn_pane_scale = loader_find_symbol("_ZN2al17setPaneLocalScaleEPNS_10IUseLayoutEPKcRKN4sead7Vector2IfEE");
+        // (the pane's name: main's own "Truck", as SightMark::tryHideAiming passes it)
+        Module *mm = loader_module("main");
+        uint64_t nm = mm ? mm->base + 0xce7950 : 0;
+        if (nm && !memcmp((const void *)(uintptr_t)nm, "Truck", 6)) truck_pane_name = nm;
+        if (!(t && !atoi(t)) && ctl && fn_tps_mode && fn_sight_subjective && (original_truck_control = dispatch_lookup(ctl)))
+            hle_override(ctl, truck_control, "Captain Toad minecart: the sight in third person too");
+        else
+            LOG("[ct] minecart third-person sight hook off\n");
+    }
 }
