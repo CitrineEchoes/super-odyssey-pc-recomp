@@ -112,6 +112,7 @@ static bool motion_only_id(SDL_JoystickID id) {
     SDL_free(ids);
     return virt;
 }
+bool input_motion_only(uint32_t id) { return motion_only_id(id); }  // (input_players.c)
 // (device.c / setup.mm event loops, before the menus) its buttons, sticks and touchpads: not a second controller
 bool input_motion_only_event(const SDL_Event *e) {
     if (!steam_motion_unhidden) return false;
@@ -1045,6 +1046,95 @@ static void motion_event(const SDL_GamepadSensorEvent *e) {
     pthread_mutex_unlock(&motion_lock);
 }
 
+// Player 2's motion (Captain Toad: the second player's gyro cursor): the assigned player 2 controller's gyro and
+// accelerometer (input_players.c hands its sensor events here), in the Switch's axes and units as player 1's
+// (motion_event): the offset at rest learned as it goes (motion_bias_sample), Controls' inversion and sensitivity, the
+// orientation integrated with the same gravity correction. Simpler than player 1's: no 200 Hz history (one fresh
+// state a read), no menu gate, no shake button, no DSU. Without a gyro (or Motion controls off) it reads as a controller
+// lying still, as before.
+static struct {
+    pthread_mutex_t lock;
+    bool on, has_gyro;
+    float accel[3], gyro[3], angle[3], dir[9];
+    uint64_t gyro_ns;
+    int64_t sampling;
+    MotionBias bias;
+} mot2 = {.lock = PTHREAD_MUTEX_INITIALIZER, .dir = {1, 0, 0, 0, 1, 0, 0, 0, 1}};
+void input_p2_motion_reset(bool accel, bool gyro) {
+    pthread_mutex_lock(&mot2.lock);
+    mot2.on = accel || gyro, mot2.has_gyro = gyro;
+    memset(mot2.accel, 0, sizeof mot2.accel), mot2.accel[2] = -1;
+    memset(mot2.gyro, 0, sizeof mot2.gyro), memset(mot2.angle, 0, sizeof mot2.angle);
+    static const float id[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    memcpy(mot2.dir, id, sizeof id);
+    mot2.gyro_ns = 0;
+    memset(&mot2.bias, 0, sizeof mot2.bias);
+    pthread_mutex_unlock(&mot2.lock);
+    if (accel || gyro) LOG("[p2] motion: %s%s%s\n", accel ? "accelerometer" : "", accel && gyro ? " and " : "", gyro ? "gyro" : "");
+}
+bool input_p2_gyro(void) {
+    pthread_mutex_lock(&mot2.lock);
+    bool g = mot2.on && mot2.has_gyro;
+    pthread_mutex_unlock(&mot2.lock);
+    return g && g_settings.motion;
+}
+void input_p2_motion_event(const SDL_GamepadSensorEvent *e) {
+    const float G = SDL_STANDARD_GRAVITY, TURN = 6.28318531f;
+    pthread_mutex_lock(&mot2.lock);
+    if (e->sensor == SDL_SENSOR_ACCEL) {
+        mot2.accel[0] = -e->data[0] / G, mot2.accel[1] = e->data[2] / G, mot2.accel[2] = -e->data[1] / G;
+        for (int i = 0; i < 3; i++) mot2.accel[i] = fmaxf(-7.0f, fminf(7.0f, mot2.accel[i]));
+    } else if (e->sensor == SDL_SENSOR_GYRO) {
+        float g[3] = {e->data[0], -e->data[2], e->data[1]};
+        for (int i = 0; i < 3; i++) mot2.gyro[i] = fmaxf(-5.0f, fminf(5.0f, g[i] / TURN));
+        uint64_t now = plat_now_ns();
+        motion_bias_sample(&mot2.bias, mot2.accel, mot2.gyro, false, now);
+        if (g_settings.motion_invert_x) mot2.gyro[0] = -mot2.gyro[0];
+        if (g_settings.motion_invert_y) mot2.gyro[2] = -mot2.gyro[2];
+        if (mot2.gyro[0] * mot2.gyro[0] + mot2.gyro[1] * mot2.gyro[1] + mot2.gyro[2] * mot2.gyro[2] < 0.007f * 0.007f)
+            memset(mot2.gyro, 0, sizeof mot2.gyro);
+        if (g_settings.motion_gyro_sens != 100)
+            for (int i = 0; i < 3; i++) mot2.gyro[i] = fmaxf(-5.0f, fminf(5.0f, mot2.gyro[i] * g_settings.motion_gyro_sens / 100.0f));
+        uint64_t t = e->sensor_timestamp;
+        if (g_settings.motion && mot2.gyro_ns && t > mot2.gyro_ns && t - mot2.gyro_ns < 100000000ull) {
+            float dt = (float)(t - mot2.gyro_ns) / 1e9f;
+            float w[3] = {mot2.gyro[0] * TURN, mot2.gyro[1] * TURN, mot2.gyro[2] * TURN};
+            for (int i = 0; i < 3; i++) mot2.angle[i] += mot2.gyro[i] * dt;
+            // (the gravity correction of motion_event, while about still)
+            float an = sqrtf(mot2.accel[0] * mot2.accel[0] + mot2.accel[1] * mot2.accel[1] + mot2.accel[2] * mot2.accel[2]);
+            float wn = mot2.gyro[0] * mot2.gyro[0] + mot2.gyro[1] * mot2.gyro[1] + mot2.gyro[2] * mot2.gyro[2];
+            if (an > 0.9f && an < 1.1f && wn < 0.03f * 0.03f) {
+                float a[3] = {mot2.accel[0] / an, mot2.accel[1] / an, mot2.accel[2] / an};
+                float v[3] = {-mot2.dir[6], -mot2.dir[7], -mot2.dir[8]};
+                float err[3] = {a[1] * v[2] - a[2] * v[1], a[2] * v[0] - a[0] * v[2], a[0] * v[1] - a[1] * v[0]};
+                for (int i = 0; i < 3; i++) w[i] += 0.1f * err[i];
+            }
+            for (int i = 0; i < 3; i++) w[i] *= dt;
+            rotate_dir(mot2.dir, w);
+        }
+        mot2.gyro_ns = t;
+    }
+    pthread_mutex_unlock(&mot2.lock);
+}
+// One state of player 2's motion (0x60 bytes, as hid_sixaxis_states fills player 1's)
+static void p2_motion_state(uint8_t *s) {
+    float *f = (float *)(s + 0x10);
+    pthread_mutex_lock(&mot2.lock);
+    *(int64_t *)s = (int64_t)MOTION_TICK_NS;
+    *(int64_t *)(s + 8) = ++mot2.sampling;
+    if (mot2.on && g_settings.motion) {
+        memcpy(f, mot2.accel, 12), memcpy(f + 3, mot2.gyro, 12), memcpy(f + 6, mot2.angle, 12);
+        for (int i = 0; i < 3; i++)
+            for (int k = 0; k < 3; k++) f[9 + i * 3 + k] = mot2.dir[k * 3 + i];  // (rows: as motion_push)
+        if (f[9] == 1 && f[13] == 1 && f[17] == 1 && !f[10] && !f[11] && !f[12] && !f[14] && !f[15] && !f[16])
+            f[10] = 1e-6f, f[12] = -1e-6f;
+    } else {
+        f[2] = -1;
+        f[9] = f[13] = f[17] = 1;
+    }
+    pthread_mutex_unlock(&mot2.lock);
+}
+
 // GetSixAxisSensorHandles(SixAxisSensorHandle *out, int count, const NpadIdType &id, NpadStyleSet) -> how many:
 // one (a Pro Controller's), two for a pair of Joy-Cons. The handle: style index, player, device index.
 HLE_FUNC("_ZN2nn3hid23GetSixAxisSensorHandlesEPNS0_19SixAxisSensorHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE",
@@ -1074,12 +1164,8 @@ HLE_FUNC("_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19
     memset(s, 0, 0x60);
     uint32_t player = (*(uint32_t *)(uintptr_t)c->x[2] >> 8) & 0xff;
     if (player != 0) {
-        // Secondary motion is not implemented; never route player 1's sensor to player 2.
-        static _Atomic int64_t secondary_sample;
-        *(int64_t *)s = 5000000;
-        *(int64_t *)(s + 8) = ++secondary_sample;
-        float *f = (float *)(s + 0x10);
-        f[2] = -1; f[9] = f[13] = f[17] = 1;
+        // Player 2: its own controller's motion (p2_motion_state); never player 1's sensor
+        p2_motion_state(s);
         *(uint32_t *)(s + 0x58) = player == 1 && input_p2_id();
         c->x[0] = 1;
         return;
@@ -1181,6 +1267,14 @@ HLE_FUNC("_ZN2nn3hid21IsSixAxisSensorAtRestERKNS0_19SixAxisSensorHandleE", hid_s
             rest = g < 0.01f * 0.01f && fabsf(a - 1.0f) < 0.1f;
         }
         pthread_mutex_unlock(&motion_lock);
+    } else if (player == 1) {  // (player 2's own controller)
+        pthread_mutex_lock(&mot2.lock);
+        if (mot2.on && mot2.has_gyro && g_settings.motion) {
+            float g = mot2.gyro[0] * mot2.gyro[0] + mot2.gyro[1] * mot2.gyro[1] + mot2.gyro[2] * mot2.gyro[2];
+            float a = sqrtf(mot2.accel[0] * mot2.accel[0] + mot2.accel[1] * mot2.accel[1] + mot2.accel[2] * mot2.accel[2]);
+            rest = g < 0.01f * 0.01f && fabsf(a - 1.0f) < 0.1f;
+        }
+        pthread_mutex_unlock(&mot2.lock);
     }
     c->x[0] = rest;
 }
@@ -1613,6 +1707,19 @@ static void motion_test_frame(uint64_t frame) {
 }
 
 void input_frame(uint64_t frame) {
+    if (game_is_captain_toad()) {  // (the assist mode on or off: the styles the game is told change - hid_style_set)
+        extern bool ct_shared_play(void);
+        static int was = -1;
+        int sp = ct_shared_play();
+        if (sp != was) {
+            if (was >= 0) {
+                LOG("[input] assist mode %s: player 1 %s, player 2 %s\n", sp ? "on" : "off", sp ? "Joy-Con (L)" : "as before",
+                    sp ? "Joy-Con (R)" : "as before");
+                input_p2_style_changed();
+            }
+            was = sp;
+        }
+    }
     motion_test_frame(frame);
     menu_mouse_frame();
     for (int i = 0; i < 2; i++) {  // a wheel turn's press ends
@@ -1714,7 +1821,52 @@ void input_screenshot(void) {
 
 // NpadFullKeyState / NpadHandheldState / NpadJoy*State share this layout (0x28 bytes):
 // {int64 sampling, u64 buttons, AnalogStick L {x,y}, AnalogStick R {x,y}, u32 attributes}
+// nn::hid::SetNpadJoyHoldType: how single Joy-Cons are held (0 upright, 1 sideways) - the game sets it when its
+// assist mode starts (SharedPlayDirector::setEnableSharedPlay) and reads single Joy-Cons by it
+static atomic_int hold_type;
+HLE_FUNC("_ZN2nn3hid18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", hid_set_hold_type) {
+    int t = (int)c->x[0];
+    if (atomic_exchange(&hold_type, t) != t) LOG("[input] Joy-Con hold type: %s\n", t == 1 ? "sideways" : "upright");
+}
+static void fill_state_raw(Cpu *c);
+// Captain Toad's assist mode: each player has "a Joy-Con" (hid_style_set) and the game reads it as one - for a sideways
+// Joy-Con it turns the buttons and the stick around (al::NpadController::applyInput). The state is given as such a
+// Joy-Con's own: player 1's left one sideways (its stick turned), player 2's right one upright (its buttons as they are).
+static void joycon_sideways(uint8_t *s, bool right) {
+    uint64_t b = *(uint64_t *)(s + 8), o = 0;
+    #define M(from, to) if (b & (1ull << (from))) o |= 1ull << (to)
+    int32_t x = *(int32_t *)(s + 16), y = *(int32_t *)(s + 20);
+    if (!right) {
+        // Player 1 (a left Joy-Con sideways: its stick moves Toad, its ▶ pulls up / throws a turnip, ◀ + stick looks
+        // around): the left stick moves Toad, the right stick or the d-pad looks around (◀ held, the stick from them),
+        // any of A / B / X / Y / L / R / ZL / ZR is ▶, + or - its -.
+        int32_t rx = *(int32_t *)(s + 24), ry = *(int32_t *)(s + 28);
+        if (b & (1ull << BTN_RIGHT)) rx = 32767;
+        if (b & (1ull << BTN_LEFT)) rx = -32767;
+        if (b & (1ull << BTN_UP)) ry = 32767;
+        if (b & (1ull << BTN_DOWN)) ry = -32767;
+        if ((int64_t)rx * rx + (int64_t)ry * ry > 6500ll * 6500) x = rx, y = ry, o |= 1ull << 13;  // (◀: Up)
+        const int act[] = {BTN_A, BTN_B, BTN_X, BTN_Y, BTN_L, BTN_R, BTN_ZL, BTN_ZR};
+        for (unsigned i = 0; i < sizeof act / sizeof *act; i++) M(act[i], 15);  // (▶: Down)
+        M(BTN_PLUS, 11); M(BTN_MINUS, 11); M(BTN_LSTICK, 4); M(BTN_RSTICK, 6);
+        *(int32_t *)(s + 16) = y, *(int32_t *)(s + 20) = -x;       // (the game: x = -raw y, y = raw x)
+    } else {  // (player 2's right Joy-Con is held upright - the game's assist mode screen: A throws, ZR touches)
+        M(BTN_A, 0); M(BTN_B, 1); M(BTN_X, 2); M(BTN_Y, 3);
+        M(BTN_L, 26); M(BTN_R, 27); M(BTN_ZL, 9); M(BTN_ZR, 9);    // SL, SR, ZR
+        M(BTN_PLUS, 10); M(BTN_MINUS, 10); M(BTN_LSTICK, 5); M(BTN_RSTICK, 7);
+    }
+    #undef M
+    *(int32_t *)(s + 24) = *(int32_t *)(s + 16), *(int32_t *)(s + 28) = *(int32_t *)(s + 20);  // (either stick slot)
+    *(uint64_t *)(s + 8) = o;
+}
 static void fill_state(Cpu *c) {
+    uint8_t *s = (uint8_t *)(uintptr_t)c->x[0];
+    uint32_t id = *(uint32_t *)(uintptr_t)c->x[1];
+    fill_state_raw(c);
+    extern bool ct_shared_play(void);
+    if (id <= 1 && atomic_load(&hold_type) == 1 && game_is_captain_toad() && ct_shared_play()) joycon_sideways(s, id == 1);
+}
+static void fill_state_raw(Cpu *c) {
     uint8_t *s = (uint8_t *)(uintptr_t)c->x[0];
     uint32_t id = *(uint32_t *)(uintptr_t)c->x[1];
     memset(s, 0, 0x28);
@@ -1856,7 +2008,18 @@ HLE_FUNC("_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoER
          hid_show_controller_support) {
     uint8_t *out = (uint8_t *)(uintptr_t)c->x[0];
     const uint8_t *arg = (const uint8_t *)(uintptr_t)c->x[1];
-    bool two = input_p2_id() && arg && (int8_t)arg[1] >= 2 && !arg[5];
+    // (two players asked for and none assigned: the other connected controller becomes player 2 - input_p2_candidate)
+    if (!input_p2_id() && arg && (int8_t)arg[1] >= 2 && !arg[5] && input_p2_candidate()) {
+        LOG("[input] ShowControllerSupport: two players - controller %u assigned to player 2\n", input_p2_candidate());
+        input_p2_assign(input_p2_candidate());
+        // (the event thread connects it at its next pass: waited for here - up to a second - as the Switch's applet
+        // blocks the game too; answered at once, the game checked the controllers before player 2 was there, took the
+        // assist mode for failed and went back to one player)
+        uint64_t until = plat_now_ns() + 1000000000ull;
+        while (!input_p2_id() && plat_now_ns() < until) plat_sleep_until_ns(plat_now_ns() + 5000000ull);
+        LOG("[input] ShowControllerSupport: player 2 %s\n", input_p2_id() ? "connected" : "not connected after 1 s");
+    }
+    bool two = (input_p2_id() || input_p2_candidate()) && arg && (int8_t)arg[1] >= 2 && !arg[5];
     if (out) {
         memset(out, 0, 8);
         out[0] = two ? 2 : 1;
@@ -1873,6 +2036,9 @@ HLE_FUNC("_ZN2nn3hid15GetNpadStyleSetERKj", hid_style_set) {
     static int nlog;
     if (nlog++ < 4) LOG("[input] GetNpadStyleSet id %#x\n", id);
     if (nlog == 1) note_style();  // (a forced style with no controller yet)
+    // (Captain Toad's assist mode: a Joy-Con each - (L) 8 for player 1, (R) 16 for player 2 - captain_toad.c ct_shared_play)
+    extern bool ct_shared_play(void);
+    if (game_is_captain_toad() && ct_shared_play()) { c->x[0] = id == 0 ? 8 : (id == 1 && input_p2_id()) ? 16 : 0; return; }
     c->x[0] = id == 0 ? atomic_load(&pad_style) : (id == 1 && input_p2_id()) ? 1 : 0; // no handheld controller
 }
 

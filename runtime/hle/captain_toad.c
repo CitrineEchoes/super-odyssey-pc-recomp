@@ -276,10 +276,29 @@ static void cursor_span(Cpu *c, float *s, float *t) {
 // the touchpad (about half as tall as wide). CTOAD_CT_TOUCHPAD_SPEED=<percent> (100).
 // Going from the mouse to the controller the cursor stays where the mouse left it, as the motion goes on from where the
 // touchpad left it: the same offset, set at the first controller frame (and the game's edge push cleared then).
-static struct { uint64_t self; uint8_t base[48]; float off[2], shown[2]; bool mouse; } tp;
+// Two players (the game's two-player modes): each has its cursor - a DrcAssistDirector whose controller port is +0xd4.
+// Player 1's (the main controller port, al::getMainControllerPort) takes the mouse and player 1's touchpad; player 2's
+// takes player 2's touchpad (input_players.c input_p2_touchpad) and its own controller's motion (the game reads it
+// itself: input.c player 2's six-axis states). The state below is kept per player.
+static uint64_t fn_main_port, fn_shared_port;
+static bool shared_ok;  // (SharedPlayDirector::get checked at boot)
+// The assist mode (the game's "shared play": player 1 moves Toad, player 2 aims the cursor and throws turnips; on a
+// Switch one Joy-Con each): SharedPlayDirector's state (its singleton: the pointer at main +0x10694b0, as
+// SharedPlayDirector::get loads it; the state its first int, 1: on - kp::isEnableSharedPlay). input.c reports a
+// Joy-Con (L) for player 1 and a Joy-Con (R) for player 2 while it is on: the game checks for single Joy-Cons
+// (ControllerConnectChecker: al::isPadTypeJoySingle) and, with two Pro Controllers, kept asking - a blank screen.
+bool ct_shared_play(void) {
+    if (!shared_ok || !ct_main_base) return false;
+    uint64_t var = *(uint64_t *)(uintptr_t)(ct_main_base + 0x10694b0);
+    if (!guest_ptr(var, 8)) return false;
+    uint64_t inst = *(uint64_t *)(uintptr_t)var;
+    return guest_ptr(inst, 4) && *(int32_t *)(uintptr_t)inst == 1;
+}
+static struct { uint64_t self; uint8_t base[48]; float off[2], shown[2]; bool mouse; } tps[2];
 void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     extern bool input_ct_mouse_cursor(float *u, float *v);
     extern bool input_ct_touchpad(float *dx, float *dy);
+    extern bool input_p2_touchpad(float *dx, float *dy);
     static int on = -1;
     float speed = touchpad_speed();
     if (on < 0) {
@@ -289,12 +308,18 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
                                            "the controller's motion only");
     }
     uint64_t self = c->x[0];
-    if (!on || !guest_ptr(self, 0xb4)) { original(c); return; }
+    if (!on || !guest_ptr(self, 0xd8)) { original(c); return; }
+    int port = *(int32_t *)(uintptr_t)(self + 0xd4), main_port = 0;
+    if (fn_main_port) { guest_call(c, fn_main_port); main_port = (int32_t)c->x[0]; c->x[0] = self; }
+    // (the assist mode: the cursor reads the shared play port's controller, as calcJoyConDiffAngle does)
+    if (fn_shared_port && ct_shared_play()) { guest_call(c, fn_shared_port); port = (int32_t)c->x[0]; c->x[0] = self; }
+    bool p2 = port >= 0 && port != main_port;  // (player 2's cursor)
+    __typeof__(tps[0]) *tp = &tps[p2];
     static int lg = -1;
     if (lg < 0) lg = getenv("CTOAD_LOG_CURSOR") != NULL;
     static unsigned n;
     float *f = (float *)(uintptr_t)(self + 0xa8), s, t, u, v;
-    if (input_ct_mouse_cursor(&u, &v)) {
+    if (!p2 && input_ct_mouse_cursor(&u, &v)) {
         cursor_span(c, &s, &t);
         f[0] = (u - 0.5f) * s, f[1] = (0.5f - v) * t, f[2] = 0;
         // (and none of the edge push: when the motion pushes the cursor past the screen's edge the game keeps the excess
@@ -302,35 +327,36 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
         // cursor leaves the edge as soon as the controller turns back. Left from a controller's turn, it put the mouse's
         // cursor that far off the pointer.)
         ((float *)(uintptr_t)(self + 0x60))[0] = ((float *)(uintptr_t)(self + 0x60))[1] = 0;
-        tp.self = self, memcpy(tp.base, (const void *)(uintptr_t)(self + 0x6c), sizeof tp.base);
-        tp.shown[0] = f[0], tp.shown[1] = f[1], tp.mouse = true;
+        tp->self = self, memcpy(tp->base, (const void *)(uintptr_t)(self + 0x6c), sizeof tp->base);
+        tp->shown[0] = f[0], tp->shown[1] = f[1], tp->mouse = true;
         if (lg && n++ % 30 == 0) LOG("[ct] mouse cursor at %.3f %.3f: angles %.2f %.2f (span %.2f x %.2f)\n", u, v, f[0], f[1], s, t);
         return;
     }
     original(c);  // (the motion's angles)
     const uint8_t *base = (const uint8_t *)(uintptr_t)(self + 0x6c);
-    if (tp.self != self || memcmp(tp.base, base, sizeof tp.base)) {
-        tp.self = self, memcpy(tp.base, base, sizeof tp.base);
-        tp.off[0] = tp.off[1] = 0;
-        tp.mouse = false;
+    if (tp->self != self || memcmp(tp->base, base, sizeof tp->base)) {
+        tp->self = self, memcpy(tp->base, base, sizeof tp->base);
+        tp->off[0] = tp->off[1] = 0;
+        tp->mouse = false;
     }
-    if (tp.mouse) {  // (the mouse used last: the cursor goes on from its place)
-        tp.mouse = false;
-        tp.off[0] = tp.shown[0] - f[0], tp.off[1] = tp.shown[1] - f[1];
+    if (tp->mouse) {  // (the mouse used last: the cursor goes on from its place)
+        tp->mouse = false;
+        tp->off[0] = tp->shown[0] - f[0], tp->off[1] = tp->shown[1] - f[1];
         ((float *)(uintptr_t)(self + 0x60))[0] = ((float *)(uintptr_t)(self + 0x60))[1] = 0;
-        if (lg) LOG("[ct] cursor: from the mouse to the controller at %.2f %.2f\n", tp.shown[0], tp.shown[1]);
+        if (lg) LOG("[ct] cursor: from the mouse to the controller at %.2f %.2f\n", tp->shown[0], tp->shown[1]);
     }
     float dx = 0, dy = 0;
-    bool down = !first_person_now() && input_ct_touchpad(&dx, &dy);  // (in first person the touchpad turns the view)
+    bool down = p2 ? input_p2_touchpad(&dx, &dy)
+                   : !first_person_now() && input_ct_touchpad(&dx, &dy);  // (in first person the touchpad turns the view)
     if (down || dx || dy) {
         cursor_span(c, &s, &t);
-        float ax = tp.shown[0] + dx * speed * s, ay = tp.shown[1] - dy * speed * 0.5f * (16.0f / 9.0f) * t;
+        float ax = tp->shown[0] + dx * speed * s, ay = tp->shown[1] - dy * speed * 0.5f * (16.0f / 9.0f) * t;
         ax = fmaxf(-s / 2, fminf(s / 2, ax)), ay = fmaxf(-t / 2, fminf(t / 2, ay));
-        tp.off[0] = ax - f[0], tp.off[1] = ay - f[1];
-        if (lg && (dx || dy) && n++ % 10 == 0) LOG("[ct] touchpad %+.3f %+.3f: cursor angles %.2f %.2f\n", dx, dy, ax, ay);
+        tp->off[0] = ax - f[0], tp->off[1] = ay - f[1];
+        if (lg && (dx || dy) && n++ % 10 == 0) LOG("[ct] player %d touchpad %+.3f %+.3f: cursor angles %.2f %.2f\n", p2 + 1, dx, dy, ax, ay);
     }
-    f[0] += tp.off[0], f[1] += tp.off[1];
-    tp.shown[0] = f[0], tp.shown[1] = f[1];
+    f[0] += tp->off[0], f[1] += tp->off[1];
+    tp->shown[0] = f[0], tp->shown[1] = f[1];
 }
 
 // The settings Captain Toad's menu doesn't show (runtime/ui/menu.mm: Odyssey's own code, or effects found by how
@@ -390,6 +416,15 @@ void ct_boot(void) {
     if (m) ct_main_base = m->base;
     fn_is_joy_dual = loader_find_symbol("_ZN2al16isPadTypeJoyDualEi");
     fn_shared_play = loader_find_symbol("_ZN2kp18isEnableSharedPlayEv");
+    fn_main_port = loader_find_symbol("_ZN2al21getMainControllerPortEv");
+    fn_shared_port = loader_find_symbol("_ZN2kp27getSharedPlayControllerPortEv");
+    {   // (the assist mode's state: SharedPlayDirector::get's own load checked - adrp x8, ...; ldr x8, [x8, #0x4b0])
+        uint64_t g = loader_find_symbol("_ZN18SharedPlayDirector3getEv");
+        const uint32_t *w = g ? (const uint32_t *)(uintptr_t)g : NULL;
+        shared_ok = w && m && g - m->base == 0x2a4db0 && (w[0] & 0x9f00001fu) == 0x90000008u &&
+                    (w[1] & 0xffc003ffu) == 0xf9400108u && ((w[1] >> 10) & 0xfff) * 8 == 0x4b0;
+        LOG("[ct] hooks: assist mode %s\n", shared_ok ? "Joy-Con styles on" : "not found (SharedPlayDirector differs)");
+    }
     {   // (the flag's place checked in kp::isGyroCursorAlwaysOn itself: adrp x8, ...; ldrb w0, [x8, #0xe68])
         uint64_t f = loader_find_symbol("_ZN2kp20isGyroCursorAlwaysOnEv");
         const uint32_t *w = f ? (const uint32_t *)(uintptr_t)f : NULL;

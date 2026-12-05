@@ -16,6 +16,9 @@ bool input_p2_event(const union SDL_Event *event);
 bool input_p2_state(void *state, bool menu);
 void input_p2_rumble(float low, float high);
 bool input_p2_test_device(uint32_t id); // only process-local test devices
+bool input_p2_touchpad(float *dx, float *dy); // Captain Toad: player 2's touchpad movement since the last call
+bool input_p2_cursor_aimable(void);           // player 2 has a gyro (Motion controls on) or a touchpad
+uint32_t input_p2_candidate(void);            // the controller to assign if the game asks for two players
 #ifdef __cplusplus
 }
 #endif

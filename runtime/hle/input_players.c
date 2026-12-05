@@ -23,6 +23,20 @@ static SDL_GUID reconnect_guid;
 static bool reconnect;
 static atomic_uint rumble_low, rumble_high;
 static atomic_bool rumble_pending;
+// Captain Toad: player 2's touchpad moves its cursor (captain_toad.c ct_drc_diff_angle) as player 1's: the first
+// finger's movement summed until taken; pressing it in is ZR (unless the touchpad button is bound), and so is a tap -
+// a touch under 200 ms that moved under 3% of it, without pressing it in - for 80 ms (input.c's thresholds).
+static atomic_bool tp_down, tp_clicked, has_touchpad;
+static atomic_int tp_acc_x, tp_acc_y;  // (1/65536 of the touchpad)
+static atomic_uint_fast64_t tp_tap_until;
+static float tp_last_x, tp_last_y, tp_start_x, tp_start_y, tp_moved;
+static uint64_t tp_start_ns;
+// The controller player 2 would get if the game asks for two players and none is assigned (input.c
+// ShowControllerSupport): the first connected one that isn't player 1's (nor a sensor-only device)
+static atomic_uint candidate;
+extern void input_p2_motion_reset(bool accel, bool gyro);
+extern void input_p2_motion_event(const SDL_GamepadSensorEvent *e);
+extern bool input_motion_only(uint32_t id);
 extern void input_p2_style_changed(void);
 extern void input_p2_test_primary(uint32_t id);
 extern uint64_t renderer_present_count(void);
@@ -102,6 +116,7 @@ void input_p2_assign(uint32_t id) { atomic_store(&requested, id); atomic_store(&
 
 static void clear_sample(void) {
     atomic_store(&buttons, 0);
+    atomic_store(&tp_down, false), atomic_store(&tp_acc_x, 0), atomic_store(&tp_acc_y, 0), atomic_store(&tp_tap_until, 0);
     atomic_store(&rumble_pending, false);
     for (int i = 0; i < 4; i++) atomic_store(&axes[i], 0);
 }
@@ -110,6 +125,8 @@ static void disconnect(void) {
     atomic_store(&connected, 0);
     clear_sample();
     if (p2) { SDL_RumbleGamepad(p2, 0, 0, 0); SDL_CloseGamepad(p2); p2 = NULL; }
+    atomic_store(&has_touchpad, false);
+    input_p2_motion_reset(false, false);
     input_p2_style_changed();
 }
 
@@ -128,6 +145,10 @@ static void connect_pad(SDL_JoystickID id) {
     atomic_store(&connected, id);
     SDL_SetGamepadPlayerIndex(p, 1);
     LOG("[p2] controller assigned: %s (SDL %u)\n", SDL_GetGamepadName(p), id);
+    bool a = SDL_GamepadHasSensor(p, SDL_SENSOR_ACCEL) && SDL_SetGamepadSensorEnabled(p, SDL_SENSOR_ACCEL, true);
+    bool g = SDL_GamepadHasSensor(p, SDL_SENSOR_GYRO) && SDL_SetGamepadSensorEnabled(p, SDL_SENSOR_GYRO, true);
+    input_p2_motion_reset(a, g);
+    atomic_store(&has_touchpad, SDL_GetNumGamepadTouchpads(p) > 0);
     input_p2_style_changed();
 }
 
@@ -139,8 +160,15 @@ static void read_pad(void) {
     if (SDL_GetGamepadAxis(p2, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000) host |= 1u << PADB_LTRIGGER;
     if (SDL_GetGamepadAxis(p2, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) host |= 1u << PADB_RTRIGGER;
     uint64_t b = 0;
-    for (int i = 0; i < BIND_PAD_COUNT; i++)
+    bool tp_bound = false;
+    for (int i = 0; i < BIND_PAD_COUNT; i++) {
         if (g_bind_pad[i] >= 0 && g_bind_pad[i] < PADB_HOST_COUNT && (host >> g_bind_pad[i] & 1)) b |= 1ull << i;
+        tp_bound |= g_bind_pad[i] == SDL_GAMEPAD_BUTTON_TOUCHPAD;
+    }
+    if (host >> SDL_GAMEPAD_BUTTON_TOUCHPAD & 1) {  // (pressed in: ZR, the touch at its cursor)
+        atomic_store(&tp_clicked, true);
+        if (game_is_captain_toad() && g_settings.touchpad_cursor && !tp_bound) b |= 1ull << BIND_ZR;
+    }
     atomic_store(&buttons, b);
     for (int pair = 0; pair < 2; pair++) {
         float x = SDL_GetGamepadAxis(p2, (SDL_GamepadAxis)(pair * 2)) / 32767.0f;
@@ -153,6 +181,22 @@ static void read_pad(void) {
 
 void input_p2_service(uint32_t primary) {
     test_frame();
+    {   // (the candidate, at most 4 times a second)
+        static uint64_t last;
+        uint64_t now = plat_now_ns();
+        if (now - last > 250000000ull) {
+            last = now;
+            uint32_t cand = 0;
+            if (!atomic_load(&assigned)) {
+                int n = 0;
+                SDL_JoystickID *ids = SDL_GetGamepads(&n);
+                for (int i = 0; i < n && !cand; i++)
+                    if (ids[i] != primary && !input_p2_test_device(ids[i]) && !input_motion_only(ids[i])) cand = ids[i];
+                SDL_free(ids);
+            }
+            atomic_store(&candidate, cand);
+        }
+    }
     if (atomic_exchange(&request_pending, false)) {
         uint32_t id = atomic_load(&requested);
         if (!id || id != primary) {
@@ -187,9 +231,47 @@ void input_p2_service(uint32_t primary) {
         SDL_RumbleGamepad(p2, (Uint16)atomic_load(&rumble_low), (Uint16)atomic_load(&rumble_high), 250);
 }
 
+static void touchpad_event(const SDL_Event *e) {
+    if (!g_settings.touchpad_cursor) { atomic_store(&tp_down, false); return; }
+    if (e->gtouchpad.touchpad != 0 || e->gtouchpad.finger != 0) return;
+    float x = e->gtouchpad.x, y = e->gtouchpad.y;
+    if (atomic_load(&tp_down)) tp_moved = fmaxf(tp_moved, fmaxf(fabsf(x - tp_start_x), fabsf(y - tp_start_y)));
+    if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) {
+        uint64_t now = plat_now_ns();
+        if (atomic_exchange(&tp_down, false) && !atomic_load(&tp_clicked) && tp_moved < 0.03f && now - tp_start_ns < 200000000ull &&
+            game_is_captain_toad())
+            atomic_store(&tp_tap_until, now + 80000000ull);
+        return;
+    }
+    if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION && atomic_load(&tp_down)) {
+        atomic_fetch_add(&tp_acc_x, (int)lroundf((x - tp_last_x) * 65536));
+        atomic_fetch_add(&tp_acc_y, (int)lroundf((y - tp_last_y) * 65536));
+    }
+    if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN) {
+        atomic_store(&tp_down, true);
+        tp_start_x = x, tp_start_y = y, tp_moved = 0, tp_start_ns = plat_now_ns();
+        atomic_store(&tp_clicked, p2 && SDL_GetGamepadButton(p2, SDL_GAMEPAD_BUTTON_TOUCHPAD));
+    }
+    tp_last_x = x, tp_last_y = y;
+}
+// Player 2's touchpad: the movement since the last call (its width / height) and whether a finger is on it
+bool input_p2_touchpad(float *dx, float *dy) {
+    *dx = atomic_exchange(&tp_acc_x, 0) / 65536.0f, *dy = atomic_exchange(&tp_acc_y, 0) / 65536.0f;
+    return atomic_load(&tp_down);
+}
+// Player 2 has something to aim its cursor with: a gyro (Motion controls on) or a touchpad
+bool input_p2_cursor_aimable(void) {
+    extern bool input_p2_gyro(void);
+    return input_p2_id() && (input_p2_gyro() || (g_settings.touchpad_cursor && atomic_load(&has_touchpad)));
+}
+uint32_t input_p2_candidate(void) { return atomic_load(&candidate); }
+
 bool input_p2_event(const SDL_Event *e) {
     uint32_t id = atomic_load(&connected);
     if (!id) return false;
+    if (e->type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE && e->gsensor.which == id) { input_p2_motion_event(&e->gsensor); return true; }
+    if ((e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN || e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION ||
+         e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) && e->gtouchpad.which == id) { touchpad_event(e); return true; }
     bool ours = (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e->type == SDL_EVENT_GAMEPAD_BUTTON_UP) ? e->gbutton.which == id :
                 e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION ? e->gaxis.which == id : false;
     if (ours) read_pad();
@@ -201,6 +283,8 @@ bool input_p2_state(void *state, bool menu) {
     if (!input_p2_id()) return false;
     uint8_t *s = state;
     uint64_t b = menu ? 0 : atomic_load(&buttons);
+    uint64_t tap = atomic_load(&tp_tap_until);
+    if (!menu && tap && plat_now_ns() < tap) b |= 1ull << BIND_ZR;  // (a tap on its touchpad)
     for (int i = 0; i < 4; i++) {
         int value = menu ? 0 : atomic_load(&axes[i]);
         memcpy(s + 16 + i * 4, &value, 4);
