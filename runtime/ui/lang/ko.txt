@@ -27,12 +27,7 @@ Desktop ||| 바탕화면
 Refresh rate ||| 주사율
 VSync ||| 수직 동기화
 Adaptive ||| 적응형
-Screen shape ||| 화면 비율
 Aspect ratio ||| 화면 비율
-Console mode ||| 본체 모드
-What the game is told it runs as. Docked: its TV rendering (1600 x 900 before scaling, docked effects). Handheld: its own handheld rendering (1280 x 720, lighter effects), as on a Switch Lite - much less work for the GPU, for handhelds and low-power PCs. Applies at the next start. ||| 게임이 어떤 모드로 실행 중이라고 알릴지 정합니다. TV 모드: TV용 렌더링 (스케일링 전 1600 x 900, TV 모드 효과). 휴대 모드: 게임 자체의 휴대 모드 렌더링 (1280 x 720, 더 가벼운 효과), Switch Lite와 같음 - GPU 부담이 훨씬 적어 휴대용 기기와 저전력 PC에 좋습니다. 다음 시작 시 적용됩니다.
-Docked (TV) ||| TV 모드
-Handheld ||| 휴대 모드
 Dynamic resolution ||| 동적 해상도
 Resolution ||| 해상도
 Internal resolution ||| 내부 해상도
@@ -377,7 +372,7 @@ Makes only the parts of the game's memory the graphics need visible to the GPU (
 Off (the default). On if the game crashes with Out of graphics memory on a laptop with integrated graphics. ||| 끄기(기본값). 내장 그래픽 노트북에서 Out of graphics memory로 꺼지면 켜세요.
 Presets ||| 프리셋
 Apply low-end PC preset ||| 저사양 PC 프리셋 적용
-For slow PCs and integrated graphics: sets Internal resolution 75%, Dynamic resolution on, Console mode Handheld (the game's lighter rendering), Memory use Low, Frame rate 60, and anti-aliasing, upscaling, frame generation and the higher-quality picture options off. Every one of them can be changed back in its own place. Console mode and Memory use apply at the next start. ||| 느린 PC와 내장 그래픽용: 내부 해상도 75%, 다이내믹 해상도 켜기, 콘솔 모드 휴대 모드(게임의 가벼운 렌더링), 메모리 사용 낮음, 프레임 레이트 60으로 설정하고 안티앨리어싱, 업스케일링, 프레임 생성, 고품질 화면 옵션을 끕니다. 각 옵션은 원래 자리에서 다시 바꿀 수 있습니다. 콘솔 모드와 메모리 사용은 다음 시작 시 적용됩니다.
+For slow PCs and integrated graphics: sets Internal resolution 75%, Dynamic resolution on, Memory use Low, Frame rate 60, and anti-aliasing, upscaling, frame generation and the higher-quality picture options off. Every one of them can be changed back in its own place. Memory use applies at the next start. ||| 느린 PC와 내장 그래픽용: 내부 해상도 75%, 다이내믹 해상도 켜기, 메모리 사용 낮음, 프레임 레이트 60으로 설정하고 안티앨리어싱, 업스케일링, 프레임 생성, 고품질 화면 옵션을 끕니다. 각 옵션은 원래 자리에서 다시 바꿀 수 있습니다. 메모리 사용은 다음 시작 시 적용됩니다.
 Sets the lightest settings in one step. ||| 가장 가벼운 설정을 한 번에 적용합니다.
 Only on a slow PC or integrated graphics. ||| 느린 PC나 내장 그래픽에서만.
 Mouse smoothing ||| 마우스 스무딩

@@ -42,8 +42,8 @@ Open the menu with **F1** or **Esc** (controller: Home / Guide button, or Back +
 course book: the categories are coloured dividers along the top (L / R or Q / E switch them), the options are on the
 left page, and the right page shows the game itself and what the selected option does.
 
-- **Display**: windowed, borderless or exclusive fullscreen, display resolution, VSync, console mode (docked or
-  handheld)
+- **Display**: windowed, borderless or exclusive fullscreen, display resolution, VSync (the game always runs as docked
+  to a TV: the mode its cursor, the mouse and the touchpad are made for)
 - **Graphics**: internal resolution, anti-aliasing, upscaling (AMD FSR 1), texture filtering and detail, shadow
   quality, smooth gradients
 - **Performance**, **Overlay** (FPS counter, performance overlay), **Audio**, **Controls**, **Language**, **Updates**

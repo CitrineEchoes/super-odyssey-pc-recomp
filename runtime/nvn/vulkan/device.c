@@ -1988,12 +1988,9 @@ static bool frame_placement(float v[4], float pv[8]) {
     }
 #ifndef __APPLE__  // (the temporal upscalers: every Vulkan build)
     // Only the automatic choices (Match display, 100%) let an upscaler's mode pick the input resolution - any picture
-    // shape (the Steam Deck's 16:10): the targets' scale from the picture's size in the window. Not in handheld mode:
-    // its scene is the 1280x720 corner of the 1600x900 window texture, which the upscalers don't take (yet) - a lower
-    // resolution there would only be blurrier.
+    // shape (the Steam Deck's 16:10): the targets' scale from the picture's size in the window.
     double dlss_scale = vk_temporal_scale();
-    if ((g_settings.res_mode == RES_MATCH || g_settings.res_mode == RES_DISPLAY) && dlss_scale && os.vh >= 480 &&
-        !settings_handheld()) {
+    if ((g_settings.res_mode == RES_MATCH || g_settings.res_mode == RES_DISPLAY) && dlss_scale && os.vh >= 480) {
         // ...rounded to a size the game's own smaller targets divide into whole pixels: width a multiple of 16, height
         // of 60 (a fifteenth of the game's 900 lines). FSR 2 / DLSS Quality at 16:10 (1280 x 800: 853 x 533) left
         // its quarter-size targets at 133.3 lines: the game's lighting passes sampled them off - dark smears over

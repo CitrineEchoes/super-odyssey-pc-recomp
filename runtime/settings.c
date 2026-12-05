@@ -81,7 +81,7 @@ Settings g_settings = {
     .mouse_menus = true,
     .touchpad_cursor = true,
     .fov = 100,
-    // First start (owner, 2026-11-16): the Switch's docked setup (console_mode docked), its dynamic resolution off
+    // First start (owner, 2026-11-16): the Switch's docked setup (always docked: owner 2026-12-05), its dynamic resolution off
     // (always the full resolution) and VSync off (owner 2026-11-20, after a day of Fast: Off again for new players).
     .game_dynres = false,
     .vsync = VSYNC_OFF,
@@ -154,14 +154,6 @@ bool settings_online(void) {
         v = e && *e ? atoi(e) != 0 : g_settings.online;
     }
     return v;
-}
-bool settings_handheld(void) {
-    static int h = -1;
-    if (h < 0) {
-        const char *e = getenv("CTOAD_HANDHELD");
-        h = e && *e ? atoi(e) != 0 : g_settings.console_mode == CONSOLE_HANDHELD;
-    }
-    return h;
 }
 // Cut: the first k bytes of s, a character whole at the end and nothing after it (its UTF-8 sequence: a lead byte and
 // its continuation bytes), k <= cap. Copies them to out (cap + 1 bytes) and returns k.
@@ -456,7 +448,6 @@ void settings_load(void) {
             g_settings.aspect = ASPECT_16_9;
             for (int i = 0; i < ASPECT_COUNT; i++) if (!strcmp(val, ASPECT_NAMES[i])) g_settings.aspect = i;
         }
-        else if (!strcmp(key, "console_mode")) g_settings.console_mode = !strcmp(val, "handheld") ? CONSOLE_HANDHELD : CONSOLE_DOCKED;
         else if (!strcmp(key, "game_dynres")) g_settings.game_dynres = atoi(val) != 0;
         else if (!strcmp(key, "frame_interp")) {}  // (120 FPS interpolation: removed 2026-11-16 - it crashed; an old "1" is ignored)
         else if (!strcmp(key, "aniso")) {
@@ -640,7 +631,6 @@ void settings_save(void) {
     fprintf(f, "deband = %d\n", g_settings.deband);
     fprintf(f, "hud_quality = %s\n", g_settings.hud_quality ? "high" : "switch");
     fprintf(f, "aspect = %s\n", ASPECT_NAMES[g_settings.aspect >= 0 && g_settings.aspect < ASPECT_COUNT ? g_settings.aspect : 0]);
-    fprintf(f, "console_mode = %s\n", g_settings.console_mode == CONSOLE_HANDHELD ? "handheld" : "docked");
     fprintf(f, "game_dynres = %d\n", g_settings.game_dynres);
     if (g_settings.aniso) fprintf(f, "aniso = %d\n", g_settings.aniso);
     else fprintf(f, "aniso = game\n");

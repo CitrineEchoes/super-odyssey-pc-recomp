@@ -27,12 +27,7 @@ Desktop ||| Área de trabalho
 Refresh rate ||| Taxa de atualização
 VSync ||| VSync
 Adaptive ||| Adaptativo
-Screen shape ||| Formato da tela
 Aspect ratio ||| Proporção da imagem
-Console mode ||| Modo do console
-What the game is told it runs as. Docked: its TV rendering (1600 x 900 before scaling, docked effects). Handheld: its own handheld rendering (1280 x 720, lighter effects), as on a Switch Lite - much less work for the GPU, for handhelds and low-power PCs. Applies at the next start. ||| O que o jogo acha que é. Dock (TV): a renderização de TV (1600 x 900 antes do escalonamento, efeitos do modo dock). Portátil: a renderização portátil do próprio jogo (1280 x 720, efeitos mais leves), como num Switch Lite - bem menos trabalho para a GPU, para portáteis e PCs de baixo consumo. Vale a partir da próxima inicialização.
-Docked (TV) ||| Dock (TV)
-Handheld ||| Portátil
 Dynamic resolution ||| Resolução dinâmica
 Resolution ||| Resolução
 Internal resolution ||| Resolução interna
@@ -375,7 +370,7 @@ Makes only the parts of the game's memory the graphics need visible to the GPU (
 Off (the default). On if the game crashes with Out of graphics memory on a laptop with integrated graphics. ||| Desligado (o padrão). Ligado se o jogo fecha com Out of graphics memory num notebook com gráficos integrados.
 Presets ||| Predefinições
 Apply low-end PC preset ||| Aplicar predefinição para PC fraco
-For slow PCs and integrated graphics: sets Internal resolution 75%, Dynamic resolution on, Console mode Handheld (the game's lighter rendering), Memory use Low, Frame rate 60, and anti-aliasing, upscaling, frame generation and the higher-quality picture options off. Every one of them can be changed back in its own place. Console mode and Memory use apply at the next start. ||| Para PCs lentos e vídeo integrado: define Resolução interna 75%, Resolução dinâmica ligada, Modo do console Portátil (a renderização mais leve do jogo), Uso de memória Baixo, Taxa de quadros 60, e desliga anti-aliasing, upscaling, geração de quadros e as opções de imagem de maior qualidade. Cada uma pode ser alterada de volta no seu lugar. Modo do console e Uso de memória valem na próxima inicialização.
+For slow PCs and integrated graphics: sets Internal resolution 75%, Dynamic resolution on, Memory use Low, Frame rate 60, and anti-aliasing, upscaling, frame generation and the higher-quality picture options off. Every one of them can be changed back in its own place. Memory use applies at the next start. ||| Para PCs lentos e vídeo integrado: define Resolução interna 75%, Resolução dinâmica ligada, Uso de memória Baixo, Taxa de quadros 60, e desliga anti-aliasing, upscaling, geração de quadros e as opções de imagem de maior qualidade. Cada uma pode ser alterada de volta no seu lugar. Uso de memória vale na próxima inicialização.
 Sets the lightest settings in one step. ||| Aplica as configurações mais leves de uma vez.
 Only on a slow PC or integrated graphics. ||| Só num PC lento ou com vídeo integrado.
 Mouse smoothing ||| Suavização do mouse

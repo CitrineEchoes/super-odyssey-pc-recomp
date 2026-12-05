@@ -27,12 +27,7 @@ Desktop ||| 桌面
 Refresh rate ||| 刷新率
 VSync ||| 垂直同步
 Adaptive ||| 自适应
-Screen shape ||| 屏幕形状
 Aspect ratio ||| 画面比例
-Console mode ||| 主机模式
-What the game is told it runs as. Docked: its TV rendering (1600 x 900 before scaling, docked effects). Handheld: its own handheld rendering (1280 x 720, lighter effects), as on a Switch Lite - much less work for the GPU, for handhelds and low-power PCs. Applies at the next start. ||| 游戏认为自己运行在哪种主机形态下。底座（TV）模式：其 TV 渲染（缩放前为 1600 x 900，底座特效）。掌机模式：其掌机渲染（1280 x 720，更轻量的特效），如同 Switch Lite——大幅减轻 GPU 负担，适合掌机形态和低功耗 PC。下次启动时生效。
-Docked (TV) ||| 底座（TV）
-Handheld ||| 掌机
 Dynamic resolution ||| 动态分辨率
 Resolution ||| 分辨率
 Internal resolution ||| 内部分辨率
@@ -375,7 +370,7 @@ Makes only the parts of the game's memory the graphics need visible to the GPU (
 Off (the default). On if the game crashes with Out of graphics memory on a laptop with integrated graphics. ||| 关（默认）。带集成显卡的笔记本上游戏报显卡内存不足崩溃时开启。
 Presets ||| 预设
 Apply low-end PC preset ||| 应用低配置 PC 预设
-For slow PCs and integrated graphics: sets Internal resolution 75%, Dynamic resolution on, Console mode Handheld (the game's lighter rendering), Memory use Low, Frame rate 60, and anti-aliasing, upscaling, frame generation and the higher-quality picture options off. Every one of them can be changed back in its own place. Console mode and Memory use apply at the next start. ||| 适用于较慢的 PC 和集成显卡：设置内部分辨率 75%、动态分辨率开、主机模式掌机（游戏更轻量的渲染）、内存占用低、帧率 60，并关闭抗锯齿、超分、帧生成和更高质量的画质选项。每一项都可在各自位置改回。主机模式和内存占用下次启动时生效。
+For slow PCs and integrated graphics: sets Internal resolution 75%, Dynamic resolution on, Memory use Low, Frame rate 60, and anti-aliasing, upscaling, frame generation and the higher-quality picture options off. Every one of them can be changed back in its own place. Memory use applies at the next start. ||| 适用于较慢的 PC 和集成显卡：设置内部分辨率 75%、动态分辨率开、内存占用低、帧率 60，并关闭抗锯齿、超分、帧生成和更高质量的画质选项。每一项都可在各自位置改回。内存占用下次启动时生效。
 Sets the lightest settings in one step. ||| 一步应用最轻量的设置。
 Only on a slow PC or integrated graphics. ||| 仅适用于较慢的 PC 或集成显卡。
 Mouse smoothing ||| 鼠标平滑

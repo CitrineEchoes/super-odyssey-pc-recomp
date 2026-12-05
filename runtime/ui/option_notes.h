@@ -20,8 +20,6 @@ static const OptionNote k_option_notes[] = {
     {"Narrow picture view", "What a picture narrower than 16:9 (16:10, 4:3) shows: cut sides, or the full width and more above and below.",
      "Full width shows the whole picture; Cropped sides (the default) keeps the 16:9 view's height."},
     {"HUD position (wide)", "Where the coin counters and other HUD go on a picture wider than 16:9.", "Edges when Aspect ratio is Fill on a wide screen (the Steam Deck's default); otherwise it changes nothing."},
-    {"Console mode", "Whether the game thinks the Switch is docked to a TV or held in the hands.",
-     "Docked for the best picture (the default). Handheld for longer battery life on a handheld PC."},
     {"Dynamic resolution", "Lets the game lower its resolution when a scene is busy, as the Switch does.", "Off (the default): always sharp."},
     // ---- Graphics
     {"Internal resolution", "How many pixels the game draws: more is sharper but more work for the graphics card.",

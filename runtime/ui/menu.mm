@@ -1341,18 +1341,9 @@ static void tab_display(void) {
         }
     }
 #endif
-#ifndef __APPLE__  // (Vulkan)
-    opt_section("Screen shape");
-    // (Captain Toad: only Console mode - the picture's shape, field of view, wide HUD and dynamic resolution are
-    // Odyssey's own code, not ported; settings.c keeps them at the Switch's)
-    {
-        static const char *modes[] = {"Docked (TV)", "Handheld"};
-        opt_choice("Console mode", &g_settings.console_mode, modes, 2, CONSOLE_DOCKED,  /* (the Deck too since 2026-11-16) */
-                   "What the game is told it runs as. Docked: its TV rendering (1600 x 900 before scaling, docked effects). "
-                   "Handheld: its own handheld rendering (1280 x 720, lighter effects), as on a Switch Lite - much less "
-                   "work for the GPU, for handhelds and low-power PCs. Applies at the next start.");
-    }
-#endif
+    // (Captain Toad: no Screen shape section - the picture's shape, field of view, wide HUD and dynamic resolution are
+    // Odyssey's own code, not ported, settings.c keeps them at the Switch's; and no Console mode: always docked, the TV
+    // mode the cursor, the mouse and the touchpad are made for - owner 2026-12-05)
 #ifndef __APPLE__
     // HDR (nvn/vulkan/device.c: an HDR10 window; maxwell/translate.c comp_main: the game's highlights kept above its
     // white, native - not an expansion of the finished picture) and the scene's colour grading (the same pass: the 3D
@@ -1366,7 +1357,7 @@ static void tab_display(void) {
 // (#227) Under the upscaler's mode: with a fixed Resolution the mode doesn't set the render size (device.c: only
 // Match display and 100% let it) - said where the mode is chosen, not only in Resolution's description.
 static void temporal_fixed_res_note(void) {
-    if (g_settings.res_mode == RES_MATCH || g_settings.res_mode == RES_DISPLAY || settings_handheld()) return;
+    if (g_settings.res_mode == RES_MATCH || g_settings.res_mode == RES_DISPLAY) return;
     opt_disable_next();
     opt_action("Mode's render size", "Not used: Resolution is fixed",
                "Quality, Balanced and Performance pick the render size only with Graphics > Resolution set to 100% or "
@@ -1667,11 +1658,11 @@ static void tab_performance(void) {
     // (not the page's first row: A on entering the page would apply it)
     opt_section("Presets");
     if (opt_button("Apply low-end PC preset",
-                   "For slow PCs and integrated graphics: sets Internal resolution 75%, Dynamic resolution on, Console mode "
-                   "Handheld (the game's lighter rendering), Memory use Low, Frame rate 60, and anti-aliasing, upscaling, "
-                   "frame generation and the higher-quality picture options off. Every one of them can be changed back "
-                   "in its own place. Console mode and Memory use apply at the next start.")) {
-        g_settings.res_mode = RES_Q75, g_settings.game_dynres = true, g_settings.console_mode = CONSOLE_HANDHELD;
+                   "For slow PCs and integrated graphics: sets Internal resolution 75%, Dynamic resolution on, Memory "
+                   "use Low, Frame rate 60, and anti-aliasing, upscaling, frame generation and the higher-quality picture "
+                   "options off. Every one of them can be changed back in its own place. Memory use applies at the next "
+                   "start.")) {
+        g_settings.res_mode = RES_Q75, g_settings.game_dynres = true;
         g_settings.memory = MEMORY_LOW, g_settings.frame_rate = FPS_60, g_settings.antialias = AA_OFF;
         g_settings.temporal_off = true, g_settings.upscaler = UPSCALE_BILINEAR, g_settings.frame_gen = FG_OFF;
         g_settings.shadow_quality = 0, g_settings.texture_detail = 0, g_settings.draw_distance = 0;

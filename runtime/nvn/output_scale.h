@@ -4,7 +4,6 @@
 
 // The game's own screen size: Odyssey renders its scene at 1600x900 (docked; the Switch scales it to 1080p), so its
 // screen-sized targets are 1600x900 and fractions of it.
-// (handheld - settings_handheld: 1280x720, the Switch's own screen)
 double output_game_w(void), output_game_h(void);
 #define GAME_W output_game_w()
 #define GAME_H output_game_h()

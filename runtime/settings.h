@@ -44,9 +44,6 @@ enum { ASPECT_16_9 = 0, ASPECT_FILL = 1, ASPECT_16_10 = 2, ASPECT_21_9 = 3, ASPE
 static const char *const ASPECT_NAMES[ASPECT_COUNT] = {"16:9", "fill", "16:10", "21:9", "32:9", "4:3"};
 // the shape of each fixed one / 16:9 (0: the window's - fill); 21:9 is 64:27 (2560x1080, 5120x2160)
 static const double ASPECT_K[ASPECT_COUNT] = {1.0, 0.0, (16.0 / 10.0) / (16.0 / 9.0), (64.0 / 27.0) / (16.0 / 9.0), 2.0, (4.0 / 3.0) / (16.0 / 9.0)};
-// Console mode: what the game is told it runs as - docked (TV: its 1600x900 rendering, docked effects) or handheld (its
-// own handheld rendering, 1280x720 and lighter effects, as on a Switch Lite). Applies at the next start.
-enum { CONSOLE_DOCKED = 0, CONSOLE_HANDHELD = 1 };
 // Button prompts: Auto follows the device used last (keyboard / mouse or controller)
 // Memory use: Normal builds the shaders of what a stage sets up ahead (fewer stutters, ~3 GB more with NVIDIA's driver),
 // Low builds each at its first draw; Auto is Low on a PC with less than 12 GB of RAM
@@ -93,7 +90,6 @@ typedef struct {
     int dlss_rcas_sharpness; // reconstruction sharpening, independent of optional CAS
     int fsr1_sharpness;   // FSR 1's RCAS percent, 0..100; stored independently
     int aspect;          // ASPECT_*: the image in a window wider than 16:9
-    int console_mode;    // CONSOLE_*: docked or handheld (the game's own rendering for each; next start)
     bool game_dynres;    // the game's own dynamic resolution (on: as on the Switch; off: always its full resolution)
     bool frame_interp;   // always false: 120 FPS interpolation was removed (2026-11-16); CTOAD_INTERP for tests (nvn/interp.c)
     int hud_quality;     // 0 as the Switch (one bilinear tap), 1 high: the game's HUD, text and menus enlarged along
@@ -267,8 +263,6 @@ void settings_save(void);
 // as settings.backup-<date>.ini, its name in backup. False: the backup failed and nothing changed
 bool settings_restore_switch(char *backup, size_t backup_size);
 void settings_restore_controls(void);  // (Controls page: controller, motion, sticks, mouse; not bindings)
-// The console mode in effect this run (read once: a change applies at the next start; CTOAD_HANDHELD=1 / =0 overrides)
-bool settings_handheld(void);
 bool settings_online(void);  // the setting `online` (the network), or
                              // CTOAD_ONLINE=0 / 1 (vanilla: false)
 // The account nickname (services/acc.c): CTOAD_PLAYER_NAME, else the setting
