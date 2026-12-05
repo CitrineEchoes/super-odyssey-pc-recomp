@@ -71,11 +71,12 @@ static void brigade_update(Cpu *c) {
     {   // the wheel zooms (input.c ct_wheel_notch): up a step closer, down a step farther - through X, as the game
         // zooms. X goes round the zoom modes (+0x19c): out 0 -> half 2 -> in 1 -> out, or 0 <-> 1 without the half one
         // (a global flag of the game, CameraPoserKinopioBrigade::toggleValidZoomSecond: learnt here from what X does).
-        // A turn sets the rank to reach and X is pressed until the mode has it, up to 3 times: each press once the last
-        // was released (input_ct_press_x), changed the mode and its zoom ended (isZoomFinished: X is ignored before)
+        // Each notch moves the rank to reach a step from the one still to be reached (not from a mode X only passes
+        // through: down from half goes by in), and X is pressed until the mode has it, up to 4 times: each press once the
+        // last was released (input_ct_press_x), changed the mode and its zoom ended (isZoomFinished: X is ignored before)
         extern int input_ct_wheel_take(void);
         extern bool input_ct_press_x(void);
-        static int goal, start, presses, prev = -1;  // (goal: +1 closer, -1 farther, 0 none; start: the rank it began at)
+        static int want = -1, dir, presses, prev = -1;  // (want: the rank to reach, -1 none; dir: the last notch's)
         static bool half = true;                     // (the half mode is in X's round)
         static uint64_t pressed_ns;
         static int pressed_mode = -1;
@@ -86,9 +87,14 @@ static void brigade_update(Cpu *c) {
         prev = mode;
         int rank = mode == 0 ? 0 : mode == 2 ? 1 : mode == 1 ? 2 : -1;  // (how close: out, half, in)
         int w = input_ct_wheel_take();
-        if (w && rank >= 0 && (w > 0 ? rank < 2 : rank > 0)) goal = w, start = rank, presses = 0;
-        int want = half ? start + goal : goal > 0 ? 2 : 0;
-        if (goal && (rank < 0 || rank == want || presses >= 3)) goal = 0;
+        if (w && rank >= 0) {
+            int base = want >= 0 ? want : rank, to = base + w;
+            to = to < 0 ? 0 : to > 2 ? 2 : to;
+            if (to != base || want >= 0) want = to, dir = w, presses = 0;
+        }
+        if (want == 1 && !half) want = dir > 0 ? 2 : 0;
+        if (want >= 0 && (rank < 0 || rank == want || presses >= 4)) want = -1;
+        int goal = want < 0 ? 0 : want > rank ? 1 : -1;
         uint64_t since = plat_now_ns() - pressed_ns;  // (isZoomFinished only right after a press: out, it waits for a
                                                       // count that a level begun without a zoom hasn't run)
         bool ready = (mode != pressed_mode || since > 800000000ull) &&
@@ -97,7 +103,7 @@ static void brigade_update(Cpu *c) {
             presses++, pressed_ns = plat_now_ns(), pressed_mode = mode;
             static int lg = -1;
             if (lg < 0) lg = getenv("CTOAD_LOG_CAMERA") != NULL;
-            if (lg) LOG("[ct-camera] wheel %s: X (zoom mode %d)\n", goal > 0 ? "up" : "down", mode);
+            if (lg) LOG("[ct-camera] wheel: X (zoom mode %d, to %s)\n", mode, want == 0 ? "out" : want == 1 ? "half" : "in");
         }
     }
     original_brigade_update(c);
