@@ -9663,7 +9663,16 @@ static void draw_(CmdRec *r, bool indexed) {
         stat_skipped++;
         if (pr && atomic_load(&pr->state) == 2) prog_tell_failure(pr);
         bool t3d = st.rt.ncolor && st.rt.color[0] && st.rt.color[0]->depth > 1;
-        static int n3d;
+        static int n3d, log_skips = -1, nskips;  // (CTOAD_LOG_SKIPPED=1: every skipped draw's target, up to 2000)
+        if (log_skips < 0) log_skips = getenv("CTOAD_LOG_SKIPPED") && atoi(getenv("CTOAD_LOG_SKIPPED"));
+        if (log_skips && nskips++ < 2000) {
+            NvnTexture *t0 = st.rt.ncolor ? st.rt.color[0] : st.rt.depth;
+            LOG("[draw] skipped %s: vs=%llx fs=%llx target %dx%dx%d fmt %#x (%d color%s)%s%s\n",
+                !pr ? "missing" : atomic_load(&pr->state) == 2 ? "failed" : "compiling",
+                (unsigned long long)st.program->stages[0].code_addr, (unsigned long long)st.program->stages[1].code_addr,
+                t0 ? (int)t0->width : 0, t0 ? (int)t0->height : 0, t0 ? (int)t0->depth : 0, t0 ? (unsigned)t0->format : 0,
+                st.rt.ncolor, st.rt.depth ? " + depth" : "", g_draw_fullscreen ? ", full screen" : "", g_draw_relaxed ? "" : ", may be drawn once");
+        }
         if (g_debug_frame || (t3d && n3d++ < 20))
             LOG("[draw] skipped (program %s): vs=%llx fs=%llx rt %d%s\n", !pr ? "missing" : atomic_load(&pr->state) == 2 ? "failed" : "compiling",
                 (unsigned long long)st.program->stages[0].code_addr, (unsigned long long)st.program->stages[1].code_addr, st.rt.ncolor,

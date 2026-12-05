@@ -219,6 +219,168 @@ static void gyro_cameras(uint64_t scene) {
 // CTOAD_CT_CURSOR_ALWAYS=1 leaves the flag as the game has it.
 static uint8_t *cursor_always_on;
 static GuestFn original_stage_play;
+// The level tour (CTOAD_TOUR=1, or <first>:<count> - indexes in the game's level list): records the shaders and
+// pipelines every level uses (phase 6, the pipeline seed) without a player. The game (retail 1.4) has no debug level
+// select, so it goes through the book like a player: in the book the page is turned (left stick) until it shows the
+// tour's next level (CourseBook::getShowPageCourseIndex, despite its name the course id of the page shown, < 1 on a
+// page without one; the book: ProductSequence +0xe8 ProductStateCourseSelect -> +0x38 CourseSelectScene -> +0x110
+// CourseSelectStateBook -> +0x30) and A starts it; each level is played for a few seconds
+// by itself (the camera turned around, a walk, the cursor), then StageScene::retire (as "exit" in the pause menu) goes
+// back to the book. Get to the book first (CTOAD_INPUT A presses from the title). The prologue, picture demos and
+// game-over minigames are left out (their own paths); locked levels can't be reached (the book doesn't show them).
+static uint64_t ct_main_base;  // (main's base)
+static uint64_t fn_show_course, fn_retire, fn_is_nerve, fn_is_prologue, fn_is_picture, fn_is_minigame, start_param;
+static GuestFn original_seq_stage, original_seq_course_select;
+static int tour_on = -1, tour_first, tour_count, tour_n, *tour_courses, tour_at, tour_done;
+static int tour_next;  // (the course the book is to start, 0: none)
+static void seq_stage(Cpu *c) {  // ProductSequence::exeStage (through its nerve): its start parameter
+    uint64_t seq = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0;
+    if (guest_ptr(seq, 0xc0)) start_param = *(uint64_t *)(uintptr_t)(seq + 0xb8);
+    original_seq_stage(c);
+}
+static int tour_call(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2) {
+    uint64_t save[3] = {c->x[0], c->x[1], c->x[2]};
+    c->x[0] = a0, c->x[1] = a1, c->x[2] = a2;
+    guest_call(c, fn);
+    uint64_t r = c->x[0];
+    c->x[0] = save[0], c->x[1] = save[1], c->x[2] = save[2];
+    return (int)r;
+}
+static bool tour_enabled(void) {
+    if (tour_on < 0) {
+        const char *e = getenv("CTOAD_TOUR");
+        tour_on = e && *e && strcmp(e, "0") && fn_show_course && fn_retire && fn_is_nerve && original_seq_course_select;
+        if (e && sscanf(e, "%d:%d", &tour_first, &tour_count) != 2) tour_first = 0, tour_count = 1 << 20;
+        if (e && *e && strcmp(e, "0") && !tour_on) LOG("[tour] off: the game's functions were not found\n");
+    }
+    return tour_on;
+}
+// The game's level list, in book order (once): GameDataHolder +0x18 StageListHolder -> +0 SeasonInfoList {int seasons;
+// 16-byte SeasonInfo[] at +8: +4 its level count, +8 its 64-byte StageInfo[], +8 in each the course id}
+static void tour_list(Cpu *c, uint64_t holder) {
+    if (tour_courses) return;
+    tour_courses = calloc(1024, sizeof *tour_courses);
+    int seasons = 0;
+    uint64_t lh = guest_ptr(holder + 0x18, 8) ? *(uint64_t *)(uintptr_t)(holder + 0x18) : 0;
+    uint64_t list = guest_ptr(lh, 8) ? *(uint64_t *)(uintptr_t)lh : 0;
+    if (guest_ptr(list, 16)) {
+        seasons = *(int32_t *)(uintptr_t)list;
+        uint64_t si = *(uint64_t *)(uintptr_t)(list + 8);
+        for (int s = 0; s < seasons && guest_ptr(si + 16 * (uint64_t)s, 16); s++) {
+            int k = *(int32_t *)(uintptr_t)(si + 16 * s + 4);
+            uint64_t st = *(uint64_t *)(uintptr_t)(si + 16 * s + 8);
+            for (int i = 0; i < k && tour_n < 1024 && guest_ptr(st + 64 * (uint64_t)i, 64); i++) {
+                int id = *(int32_t *)(uintptr_t)(st + 64 * i + 8);
+                if (id < 1 || (fn_is_prologue && tour_call(c, fn_is_prologue, holder, (uint64_t)id, 0) & 1) ||
+                    (fn_is_picture && tour_call(c, fn_is_picture, holder, (uint64_t)id, 0) & 1) ||
+                    (fn_is_minigame && tour_call(c, fn_is_minigame, holder, (uint64_t)id, 0) & 1))
+                    continue;
+                tour_courses[tour_n++] = id;
+            }
+        }
+    }
+    if (tour_first > tour_n) tour_first = tour_n;
+    if (tour_count > tour_n - tour_first) tour_count = tour_n - tour_first;
+    LOG("[tour] %d seasons, %d levels in the tour (from %d, %d of them)\n", seasons, tour_n, tour_first, tour_count);
+    tour_at = tour_first;
+    if (tour_count > 0) tour_next = tour_courses[tour_at];
+    else tour_done = 1;
+}
+static int tour_index(int course) {
+    for (int i = 0; i < tour_n; i++)
+        if (tour_courses[i] == course) return i;
+    return -1;
+}
+// ProductSequence::exeCourseSelect (through its nerve), in the tour: the page turned to the tour's next level, then A
+static void seq_course_select(Cpu *c) {
+    extern void input_tour_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry);
+    uint64_t nerve = c->x[0], seq = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0;
+    uint64_t param = guest_ptr(seq, 0xf0) ? *(uint64_t *)(uintptr_t)(seq + 0xb8) : 0;
+    uint64_t holder = guest_ptr(param, 16) ? *(uint64_t *)(uintptr_t)(param + 8) : 0;
+    if (!tour_enabled() || tour_done || !guest_ptr(holder, 0x20)) { original_seq_course_select(c); return; }
+    tour_list(c, holder);
+    if (!tour_next) { original_seq_course_select(c); return; }
+    static uint64_t t0;
+    static int last_shown = -2, dir = 1, turns;
+    uint64_t now = plat_now_ns();
+    if (!t0) t0 = now, turns = 0;
+    double t = (now - t0) / 1e9;
+    uint64_t state = *(uint64_t *)(uintptr_t)(seq + 0xe8);
+    uint64_t scene = guest_ptr(state, 0x40) ? *(uint64_t *)(uintptr_t)(state + 0x38) : 0;
+    uint64_t book_state = guest_ptr(scene, 0x118) ? *(uint64_t *)(uintptr_t)(scene + 0x110) : 0;
+    uint64_t book = guest_ptr(book_state, 0x38) ? *(uint64_t *)(uintptr_t)(book_state + 0x30) : 0;
+    int shown = guest_ptr(book, 0x168) ? tour_call(c, fn_show_course, book, 0, 0) : -1;
+    bool pulse = t > 3 && fmod(t, 1.0) < 0.1;  // (0.1 s in every second, after 3 s: a page turn takes about one)
+    static bool was_pulse;
+    if (shown != last_shown) LOG("[tour] the book shows course %d (the tour's next: %d)\n", shown, tour_next), last_shown = shown;
+    static int presses;
+    if (shown != tour_next) presses = 0;
+    if (shown == tour_next && pulse && !was_pulse && ++presses > 3) {  // (A doesn't start it: a page that isn't played from the book)
+        LOG("[tour] course %d doesn't start from the book: skipped\n", tour_next);
+        presses = 0, turns = 0;
+        if (++tour_at >= tour_first + tour_count) {
+            LOG("[tour] done: %d levels\n", tour_count);
+            tour_done = 1, tour_next = 0;
+            input_tour_set(0, 0, 0, 0, 0);
+            original_seq_course_select(c);
+            return;
+        }
+        tour_next = tour_courses[tour_at];
+    }
+    if (shown == tour_next) input_tour_set(pulse ? 1ull << 0 : 0, 0, 0, 0, 0);
+    else {
+        int i = tour_index(shown);
+        if (i >= 0) dir = i < tour_at ? 1 : -1;  // (off the list - a title page, a bonus page - : on the way it was going)
+        if (pulse && !was_pulse && ++turns % 80 == 0) dir = -dir, LOG("[tour] course %d not found: turning the other way\n", tour_next);
+        input_tour_set(0, pulse ? dir * 32767 : 0, 0, 0, 0);
+    }
+    was_pulse = pulse;
+    original_seq_course_select(c);
+    if (tour_call(c, fn_is_nerve, seq, nerve, 0) & 1) return;  // (still in the book)
+    param = *(uint64_t *)(uintptr_t)(seq + 0xb8);
+    int picked = guest_ptr(param, 16) ? *(int32_t *)(uintptr_t)param : -1;
+    LOG("[tour] the book left for course %d%s\n", picked, picked == tour_next ? "" : " (not the tour's next)");
+    input_tour_set(0, 0, 0, 0, 0);
+    tour_next = 0, t0 = 0;
+}
+static void tour(Cpu *c, uint64_t scene) {
+    extern void input_tour_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry);
+    static uint64_t level_ns, last_course;
+    if (!tour_enabled() || tour_done || tour_next || !guest_ptr(start_param, 16) || !guest_ptr(scene, 8)) return;
+    uint64_t holder = *(uint64_t *)(uintptr_t)(start_param + 8);
+    int32_t *course = (int32_t *)(uintptr_t)start_param;
+    if (!tour_courses) {  // (started in a level: the tour begins after it)
+        tour_list(c, holder);
+        tour_at = tour_first - 1, tour_next = 0;
+    }
+    uint64_t now = plat_now_ns();
+    if ((uint32_t)*course != last_course) {  // (a level begun: its own clock)
+        last_course = (uint32_t)*course, level_ns = now;
+        LOG("[tour] level %d of %d: course %d\n", tour_at - tour_first + 1, tour_count, *course);
+    }
+    double t = (now - level_ns) / 1e9;
+    uint64_t b = 0;
+    int32_t lx = 0, ly = 0, rx = 0, ry = 0;
+    if (t < 4) rx = 32767;                                   // the camera turned all around
+    else if (t < 5) ry = 20000;                              // up
+    else if (t < 6) ry = -20000;                             // and down
+    else if (t < 8) ly = 32767;                              // a walk
+    else if (t < 10) ly = -32767, lx = 20000;                // and back
+    else if (t < 11) b = 1ull << 9;                          // ZR: the cursor
+    input_tour_set(b, lx, ly, rx, ry);  // (not the pause menu: this runs only while the level plays, it couldn't close it)
+    if (t >= 12) {  // the next level, through the book
+        input_tour_set(0, 0, 0, 0, 0);
+        if (++tour_at >= tour_first + tour_count) {
+            LOG("[tour] done: %d levels\n", tour_count);
+            tour_done = 1;
+            return;
+        }
+        tour_call(c, fn_retire, scene, 0, 0);
+        tour_next = tour_courses[tour_at];
+        last_course = 0;
+        LOG("[tour] next: course %d, through the book\n", tour_next);
+    }
+}
 static void stage_play(Cpu *c) {
     extern void input_game_playing(void);
     extern bool input_ct_cursor_aimable(void);
@@ -237,6 +399,7 @@ static void stage_play(Cpu *c) {
     {   // (the minecart aims with the gyro: gyro_cameras)
         uint64_t scene = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0;
         gyro_cameras(scene);
+        tour(c, scene);
     }
     original_stage_play(c);
 }
@@ -276,7 +439,7 @@ static void season_appear(Cpu *c) {
 // ones that put the cursor under the mouse pointer instead; with a controller its motion aims, as on a Switch.
 // calcJoyConDiffAngle is called directly, not through a vtable: the generator wraps it (tools/gen.py
 // ORIGINAL_WRAPPERS_BY_BUILD), so this needs the game code generated since. CTOAD_CT_MOUSE_CURSOR=0: the gyro only.
-static uint64_t ct_main_base, fn_is_joy_dual, fn_shared_play;
+static uint64_t fn_is_joy_dual, fn_shared_play;
 // The angles the screen spans (s across, t up) for this controller
 static void cursor_span(Cpu *c, float *s, float *t) {
     c->x[0] = 0xffffffffu;
@@ -466,6 +629,29 @@ void ct_boot(void) {
         if (w[0] == 0xf9400020u && (w[1] >> 26) == 0x05 && a + 4 + (int64_t)imm * 4 == play) nrv = a;
     }
     if (nrv && (original_stage_play = dispatch_lookup(nrv))) hle_override(nrv, stage_play, "Captain Toad: a level is played");
+    if (getenv("CTOAD_TOUR") && m) {  // (the level tour: its functions, and ProductSequence::exeStage's nerve - found as exePlay's)
+        fn_is_prologue = loader_find_symbol("_ZN16GameDataFunction15isStagePrologueE22GameDataHolderAccessori");
+        fn_is_picture = loader_find_symbol("_ZN16GameDataFunction18isStagePictureDemoE22GameDataHolderAccessori");
+        fn_is_minigame = loader_find_symbol("_ZN16GameDataFunction23isStageGameOverMiniGameE22GameDataHolderAccessori");
+        fn_show_course = loader_find_symbol("_ZNK10CourseBook22getShowPageCourseIndexEv");
+        fn_retire = loader_find_symbol("_ZN10StageScene6retireEv");
+        fn_is_nerve = loader_find_symbol("_ZN2al7isNerveEPKNS_9IUseNerveEPKNS_5NerveE");
+        uint64_t exe = loader_find_symbol("_ZN15ProductSequence8exeStageEv"), thunk = 0;
+        uint64_t exe_cs = loader_find_symbol("_ZN15ProductSequence15exeCourseSelectEv"), thunk_cs = 0;
+        for (uint64_t a = m->base; a < m->base + 0xd00000 && (!thunk || !thunk_cs); a += 4) {
+            const uint32_t *w = (const uint32_t *)(uintptr_t)a;
+            if (w[0] != 0xf9400020u || (w[1] >> 26) != 0x05) continue;
+            int32_t imm = (int32_t)(w[1] << 6) >> 6;
+            uint64_t to = a + 4 + (int64_t)imm * 4;
+            if (exe && to == exe) thunk = a;
+            if (exe_cs && to == exe_cs) thunk_cs = a;
+        }
+        if (thunk && (original_seq_stage = dispatch_lookup(thunk))) hle_override(thunk, seq_stage, "Captain Toad: the level tour");
+        if (thunk_cs && (original_seq_course_select = dispatch_lookup(thunk_cs)))
+            hle_override(thunk_cs, seq_course_select, "Captain Toad: the level tour's book");
+        LOG("[tour] hooks: sequence %s, book %s, level change %s\n", original_seq_stage ? "on" : "off",
+            original_seq_course_select ? "on" : "off", fn_show_course && fn_retire ? "found" : "missing");
+    }
     LOG("[ct] hooks: level play %s\n", original_stage_play ? "on" : "off (StageScene's play nerve not found)");
     if (m) ct_main_base = m->base;
     fn_is_joy_dual = loader_find_symbol("_ZN2al16isPadTypeJoyDualEi");
