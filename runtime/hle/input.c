@@ -299,10 +299,16 @@ static bool ct_first_person(void) {
     return ct_touch_mode() && plat_now_ns() - atomic_load(&g_ct_first_person_ns) < 200000000ull;
 }
 static bool ct_mouse_aims_first_person(void) { return atomic_load(&mouse_held) && ct_first_person(); }
-// The game's buttons Captain Toad's pointers add: a tap on the touchpad, the left button in first person (ZR)
+// The left button throws a turnip (ZR) rather than touching: in first person, where the mouse turns the view, and on a
+// minecart aimed with the cursor (captain_toad.c ct_truck_cursor_riding), where the throw goes to the cursor
+static bool ct_click_throws(void) {
+    extern bool ct_truck_cursor_riding(void);
+    return ct_mouse_aims_first_person() || (game_is_captain_toad() && ct_truck_cursor_riding());
+}
+// The game's buttons Captain Toad's pointers add: a tap on the touchpad, the left button where it throws (ZR)
 static uint64_t ct_pointer_buttons(void) {
     uint64_t b = touchpad_tap_buttons();
-    if (ct_mouse_aims_first_person() && held_key(BIND_MOUSE_LEFT) && !mouse_code_bound(BIND_MOUSE_LEFT)) b |= 1ull << BIND_ZR;
+    if (ct_click_throws() && held_key(BIND_MOUSE_LEFT) && !mouse_code_bound(BIND_MOUSE_LEFT)) b |= 1ull << BIND_ZR;
     return b;
 }
 // The pointer (prototype; the pointer hooks): in a menu the pointer is free and shown, and its place in
@@ -1964,7 +1970,7 @@ HLE_FUNC("_ZN2nn3hid19GetTouchScreenStateILm1EEEvPNS0_16TouchScreenStateIXT_EEE"
     if (!held) touch_on = false;
     else if (press && ct_touch_mode() && !menu_input_captured() && !mouse_code_bound(BIND_MOUSE_LEFT) &&
              (host_test || plat_now_ns() - atomic_load(&window_focus_ns) > 300000000ull) && !atomic_load(&pointer_outside) &&
-             atomic_load(&pointer_in_picture_ns) && !ct_mouse_aims_first_person()) {  // (first person: ZR instead)
+             atomic_load(&pointer_in_picture_ns) && !ct_click_throws()) {  // (ZR instead)
         touch_on = true;
         touch_finger++;
     }

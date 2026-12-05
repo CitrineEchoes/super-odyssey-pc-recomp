@@ -97,16 +97,19 @@ static bool truck_cursor_riding(void) {
     uint64_t now = plat_now_ns();
     return truck_cursor_on() && now - atomic_load(&truck_ns) < 200000000ull && now - atomic_load(&subjective_ns) < 200000000ull;
 }
+bool ct_truck_cursor_riding(void) { return truck_cursor_riding(); }  // (input.c: the left click throws there)
 static void subjective_update(Cpu *c) {
     extern bool input_ct_touchpad(float *dx, float *dy);
     atomic_store(&subjective_ns, plat_now_ns());
-    if (truck_cursor_riding()) { original_subjective_update(c); return; }  // (the mouse and touchpad aim the cursor)
-    atomic_store(&g_ct_first_person_ns, plat_now_ns());
+    // (a minecart aimed with the cursor: the pointer and the touchpad aim the cursor, the mouse dragged with its right
+    // button turns the camera - as in the levels)
+    bool cursor = truck_cursor_riding();
+    if (!cursor) atomic_store(&g_ct_first_person_ns, plat_now_ns());
     uint64_t self = c->x[0];
     extern bool input_mouse_direct(float *dh, float *dv);
-    float dh = 0, dv = 0, tx, ty;
+    float dh = 0, dv = 0, tx = 0, ty = 0;
     if (!input_mouse_direct(&dh, &dv)) dh = dv = 0;
-    input_ct_touchpad(&tx, &ty);
+    if (!cursor) input_ct_touchpad(&tx, &ty);
     dh -= tx * TOUCHPAD_FP_DEG * touchpad_speed();  // (the yaw grows to the left)
     dv += ty * TOUCHPAD_FP_DEG * 0.5f * touchpad_speed();
     if (guest_ptr(self, 0x180) && (dh || dv)) {
