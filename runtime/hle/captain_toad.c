@@ -84,8 +84,23 @@ static float touchpad_speed(void) {
 }
 _Atomic uint64_t g_ct_first_person_ns;  // (input.c ct_first_person too) the last update of the first-person camera
 static bool first_person_now(void) { return plat_now_ns() - atomic_load(&g_ct_first_person_ns) < 200000000ull; }
+// The minecart aimed with the cursor (ct_is_multi; the owner's choice: always, no menu option - CTOAD_CT_TRUCK_CURSOR=0
+// gives back the game's one-player first-person aiming, for tests): its camera's and its last updates; while both run
+// the first-person camera is the minecart's, not a view to turn
+static _Atomic uint64_t subjective_ns, truck_ns;
+static bool truck_cursor_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("CTOAD_CT_TRUCK_CURSOR"); on = !e || atoi(e) != 0; }
+    return on;
+}
+static bool truck_cursor_riding(void) {
+    uint64_t now = plat_now_ns();
+    return truck_cursor_on() && now - atomic_load(&truck_ns) < 200000000ull && now - atomic_load(&subjective_ns) < 200000000ull;
+}
 static void subjective_update(Cpu *c) {
     extern bool input_ct_touchpad(float *dx, float *dy);
+    atomic_store(&subjective_ns, plat_now_ns());
+    if (truck_cursor_riding()) { original_subjective_update(c); return; }  // (the mouse and touchpad aim the cursor)
     atomic_store(&g_ct_first_person_ns, plat_now_ns());
     uint64_t self = c->x[0];
     extern bool input_mouse_direct(float *dh, float *dv);
@@ -146,7 +161,9 @@ static void sight_scale(Cpu *c, uint64_t sight, bool tps) {
 }
 static void truck_control(Cpu *c) {
     uint64_t self = c->x[0];
+    atomic_store(&truck_ns, plat_now_ns());
     original_truck_control(c);
+    if (truck_cursor_on()) return;  // (aimed with the cursor: the game's own two-player sight)
     uint64_t sight = guest_ptr(self, 0x188) ? *(uint64_t *)(uintptr_t)(self + 0x180) : 0;
     if (!guest_ptr(sight, 0x140)) return;
     c->x[0] = self + 0x30;
@@ -295,6 +312,40 @@ bool ct_shared_play(void) {
     return guest_ptr(inst, 4) && *(int32_t *)(uintptr_t)inst == 1;
 }
 static struct { uint64_t self; uint8_t base[48]; float off[2], shown[2]; bool mouse; } tps[2];
+
+// The minecart aimed with the cursor in one-player games (always: truck_cursor_on). In two-player
+// mode the game rides it differently: the camera stays free and each player throws turnips where their cursor points
+// (Truck::launchBullet: kp::activateTurnipLauncher per player, the sight hidden). kp::isMultiPlayerMode is wrapped by
+// the generator (tools/gen.py ORIGINAL_WRAPPERS_BY_BUILD) and answers yes to the calls that decide that - the
+// minecart's own (Truck), and, while one is ridden, its camera's stick (CameraPoserSubjective::update) and player 1's
+// cursor (DrcAssistDirector::update) - and nothing else: the rest of the game stays one-player. Not:
+// - the camera's other call: two players are kept in first person there (+0x1b1 cleared), one switches with X;
+// - Truck::control's 90 frames after getting on: one player gets X's view switch then (validateChangeTps), two don't;
+// - another port's cursor: two players turn on every port's, and player 2's would show for a moment.
+static const uint32_t truck_multi_calls[] = {  // (return addresses: main offsets after the bl)
+    0x1aa830, 0x1aa884, 0x1aa8ac, 0x1ab068, 0x1ab198, 0x1aba2c, 0x1abe88};  // Truck::*
+static const uint32_t ride_multi_calls[] = {0x239a0};  // CameraPoserSubjective::update
+static const uint32_t cursor_multi_calls[] = {          // DrcAssistDirector::update (x19 the director)
+    0x127a6c, 0x127a8c, 0x127c08, 0x127c84, 0x127d14, 0x127d58, 0x1286a8, 0x1286e0};
+void ct_is_multi(Cpu *c, GuestFn original) {
+    uint64_t ret = c->x[30];
+    original(c);
+    if ((c->x[0] & 1) || !truck_cursor_on() || !ct_main_base) return;
+    uint64_t off = ret - ct_main_base;
+    for (unsigned i = 0; i < sizeof truck_multi_calls / sizeof *truck_multi_calls; i++)
+        if (off == truck_multi_calls[i]) { c->x[0] = 1; return; }
+    if (!truck_cursor_riding()) return;
+    for (unsigned i = 0; i < sizeof ride_multi_calls / sizeof *ride_multi_calls; i++)
+        if (off == ride_multi_calls[i]) { c->x[0] = 1; return; }
+    for (unsigned i = 0; i < sizeof cursor_multi_calls / sizeof *cursor_multi_calls; i++)
+        if (off == cursor_multi_calls[i]) {
+            uint64_t dir = c->x[19];
+            if (!fn_main_port || !guest_ptr(dir, 0xd8)) return;
+            guest_call(c, fn_main_port);  // (only player 1's cursor)
+            c->x[0] = *(int32_t *)(uintptr_t)(dir + 0xd4) == (int32_t)c->x[0];
+            return;
+        }
+}
 void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     extern bool input_ct_mouse_cursor(float *u, float *v);
     extern bool input_ct_touchpad(float *dx, float *dy);

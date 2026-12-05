@@ -488,7 +488,8 @@ PATCHES_BY_BUILD = {}
 HLE_BY_BUILD = {}
 ORIGINAL_WRAPPERS_BY_BUILD = {
     # Captain Toad 1.4: DrcAssistDirector::calcJoyConDiffAngle - the mouse aims the gyro cursor (runtime/hle/captain_toad.c)
-    '8f75c9b8b7ff69d9': {0x7000128bd0: 'ct_drc_diff_angle'},
+    # and kp::isMultiPlayerMode - the minecart aimed with the cursor in one-player games (ct_is_multi)
+    '8f75c9b8b7ff69d9': {0x7000128bd0: 'ct_drc_diff_angle', 0x700027dfb0: 'ct_is_multi'},
 }
 
 
