@@ -1478,12 +1478,6 @@ void input_handle_event(const SDL_Event *e) {
 // that angle, 0 = right, 90 = up).
 static _Atomic uint64_t script_buttons;
 static _Atomic int32_t script_lx, script_ly, script_rx, script_ry;
-// Captain Toad's level tour (captain_toad.c CTOAD_TOUR): the buttons and sticks it holds, added to player 1's
-static _Atomic uint64_t tour_buttons;
-static _Atomic int32_t tour_lx, tour_ly, tour_rx, tour_ry;
-void input_tour_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
-    tour_buttons = buttons, tour_lx = lx, tour_ly = ly, tour_rx = rx, tour_ry = ry;
-}
 
 // Tests of the bindings, through them like a real player:
 // CTOAD_HOST_INPUT="frame:key:<SDL key name>:frames,frame:pad:<button>:frames,..." holds a host key / controller
@@ -1897,7 +1891,7 @@ static void fill_state_raw(Cpu *c) {
         LOG("[input] watching controller object %llx\n", c->x[1] - 8);
     }
     bool menu = menu_input_captured();  // the overlay menu / name entry has the controls (typing there isn't for the game)
-    uint64_t b = (menu ? 0 : key_buttons | pad_buttons | ct_pointer_buttons()) | script_buttons | tour_buttons;
+    uint64_t b = (menu ? 0 : key_buttons | pad_buttons | ct_pointer_buttons()) | script_buttons;
     {   // injected Plus: held for ~10 presented frames (the game polls several times per frame)
         extern uint64_t renderer_present_count(void);
         static uint64_t until;
@@ -1906,7 +1900,7 @@ static void fill_state_raw(Cpu *c) {
     }
     // The screenshot (Controls: "Screenshot", #123): the window's next picture as a PNG.
     if (atomic_exchange(&shot_pad_pressed, false) | atomic_exchange(&shot_key_pressed, false)) input_screenshot();
-    int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx) + script_lx + tour_lx), ly = clamp_axis((menu ? 0 : key_ly + pad_ly) + script_ly + tour_ly);
+    int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx) + script_lx), ly = clamp_axis((menu ? 0 : key_ly + pad_ly) + script_ly);
     // The walk modifier (Controls, "Walk modifier"). Hold to walk: the limit applies while its key or button is held. Hold
     // to run: it applies unless that is held - and only once a key or button is set, or nothing could lift it. The
     // stick-direction buttons below (the game's menus read them) still see the stick as it was pushed, so a limit never
@@ -1924,8 +1918,8 @@ static void fill_state_raw(Cpu *c) {
         if (lm < 0) lm = getenv("CTOAD_LOG_MOUSE") != NULL;
         if (lm && (mrx || mry) && n++ % 20 == 0) LOG("[input] mouse camera: right stick %d %d%s\n", mrx, mry, menu ? " (menu up: dropped)" : "");
     }
-    int32_t rx = clamp_axis((menu ? 0 : key_rx + pad_rx + mrx) + script_rx + tour_rx);
-    int32_t ry = clamp_axis((menu ? 0 : key_ry + pad_ry + mry) + script_ry + tour_ry);
+    int32_t rx = clamp_axis((menu ? 0 : key_rx + pad_rx + mrx) + script_rx);
+    int32_t ry = clamp_axis((menu ? 0 : key_ry + pad_ry + mry) + script_ry);
     // stick directions also appear as buttons (bits 16-23)
     if (dir_lx < -16000) b |= 1ull << 16;
     if (dir_ly > 16000) b |= 1ull << 17;
