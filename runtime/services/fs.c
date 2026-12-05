@@ -11,7 +11,6 @@
 
 #include "../hle.h"
 #include "../ipc.h"
-#include "../mods.h"
 #include "../paths.h"
 #include "../romfs_read.h"
 
@@ -25,15 +24,6 @@ const char *g_save_dir = "save";
 static int romfs_fd = -1;
 
 // ------------------------------------------------------------------ RomFS file index (offset -> path)
-typedef struct { uint64_t start, size; char *path; int fd; const uint8_t *mem; uint8_t *owned; } Overlay;  // (owned: mem to free)
-// in-image patches (copies of RomFS tables with changes): header, dir meta, file hash, file meta
-typedef struct { uint64_t off, size; uint8_t *data; } Patch;
-static Patch patches[12];
-static int npatches;
-static Overlay *ov;
-static int ov_n, ov_cap;
-static uint8_t *ov_meta;
-static uint64_t ov_meta_off, ov_meta_size, ov_end;
 // Lets the runtime see which game files are being streamed (e.g. which level is loading).
 typedef struct { uint64_t off, size; char *path; uint32_t meta; } RomFile;
 static RomFile *rom_files;
@@ -43,20 +33,11 @@ static uint64_t rom_data_off;
 // (objects and their host handles, below: closes the IFile / IDirectory handles a reboot would otherwise leak)
 static void hostobjs_close_all(void);
 
-// Reboot: the index / overlay is built again when the game opens the RomFS again.
+// Reboot: the index is built again when the game opens the RomFS again.
 RT_ON_RESET(fs_reset) {
     hostobjs_close_all();  // (their Services are leaked by kernel_reset, so no on_close runs for them)
-    for (int i = 0; i < ov_n; i++) {
-        if (ov[i].fd >= 0) close(ov[i].fd);
-        free(ov[i].path);
-        free(ov[i].owned);
-    }
-    for (int i = 0; i < npatches; i++) free(patches[i].data);  // (ov_meta and the extended table are among these)
     for (int i = 0; i < rom_nfiles; i++) free(rom_files[i].path);
-    free(ov), free(rom_files);
-    ov = NULL, ov_n = ov_cap = 0;
-    ov_meta = NULL, ov_meta_off = ov_meta_size = ov_end = 0;
-    npatches = 0;
+    free(rom_files);
     rom_files = NULL, rom_nfiles = 0, rom_data_off = 0;
     if (romfs_fd >= 0) close(romfs_fd);
     romfs_fd = -1;
@@ -83,265 +64,6 @@ static void rom_dir_path(const uint8_t *dmeta, uint32_t dsize, uint32_t dir, cha
     }
     out[0] = 0;
     for (int i = n - 1; i >= 0; i--) { strlcat(out, parts[i], cap); strlcat(out, "/", cap); }
-}
-
-// ---- files a mod ADDS (names the game's RomFS doesn't have). The game parses the
-// RomFS tables itself, so they're extended: a copy of the file-meta table with the new entries appended (linked
-// into their directory's file list and the name hash buckets) is placed past the end of the image, the header,
-// directory table and hash table are patched to match. A directory the game's RomFS doesn't have is made: appended to a
-// copy of the directory table (then also past the end of the image), linked into its parent's and the directory hash's
-// lists (a code mod's own folders: SMOO-Plus' OnlineData/, DebugData/Font/).
-static uint32_t romfs_hash(uint32_t parent, const char *name, uint32_t len) {
-    uint32_t hash = parent ^ 123456789;
-    for (uint32_t i = 0; i < len; i++) { hash = (hash >> 5) | (hash << 27); hash ^= (uint8_t)name[i]; }
-    return hash;
-}
-
-// directory entry offset for "a/b/c" (NULL-terminated walk from the root, offset 0), -1 if missing
-static int64_t dir_lookup(const uint8_t *dm, uint64_t dsz, const char *path) {
-    uint32_t cur = 0;
-    char buf[1024];
-    strlcpy(buf, path, sizeof buf);
-    for (char *tok = strtok(buf, "/"); tok; tok = strtok(NULL, "/")) {
-        uint32_t child;
-        memcpy(&child, dm + cur + 8, 4);
-        while (child != 0xFFFFFFFFu && child + 0x18 <= dsz) {
-            uint32_t nl;
-            memcpy(&nl, dm + child + 0x14, 4);
-            // (case-insensitive: a mod made on Windows may spell a folder differently from the game)
-            if (nl == strlen(tok) && !strncasecmp((const char *)dm + child + 0x18, tok, nl)) break;
-            memcpy(&child, dm + child + 4, 4);
-        }
-        if (child == 0xFFFFFFFFu || child + 0x18 > dsz) return -1;
-        cur = child;
-    }
-    return cur;
-}
-
-// The directory "a/b/c" in the table dm (dlen bytes used, room for more): made where missing - a new entry at the
-// table's end, first among its parent's child directories and in its hash bucket (dh: the directory hash table, nb
-// buckets). Its offset; -1 if a name is too long or there is no room.
-static int64_t dir_ensure(uint8_t *dm, uint64_t *dlen, uint64_t dcap, uint8_t *dh, uint32_t nb, const char *path) {
-    uint32_t cur = 0;
-    char buf[1024];
-    strlcpy(buf, path, sizeof buf);
-    for (char *tok = strtok(buf, "/"); tok; tok = strtok(NULL, "/")) {
-        uint32_t child, nl = (uint32_t)strlen(tok);
-        memcpy(&child, dm + cur + 8, 4);
-        while (child != 0xFFFFFFFFu && child + 0x18 <= *dlen) {
-            uint32_t l;
-            memcpy(&l, dm + child + 0x14, 4);
-            if (l == nl && !strncasecmp((const char *)dm + child + 0x18, tok, nl)) break;
-            memcpy(&child, dm + child + 4, 4);
-        }
-        if (child == 0xFFFFFFFFu || child + 0x18 > *dlen) {  // (missing: made)
-            uint64_t size = 0x18 + ((nl + 3) & ~3u);
-            if (nl > 255 || *dlen + size > dcap) return -1;
-            uint32_t at = (uint32_t)*dlen, sibling, none = 0xFFFFFFFFu, bucket = romfs_hash(cur, tok, nl) % nb, next;
-            memcpy(&sibling, dm + cur + 8, 4);
-            memcpy(&next, dh + 4 * bucket, 4);
-            memset(dm + at, 0, size);
-            memcpy(dm + at, &cur, 4);             // parent
-            memcpy(dm + at + 4, &sibling, 4);     // next sibling: the parent's first child before
-            memcpy(dm + at + 8, &none, 4);        // first child directory
-            memcpy(dm + at + 0xC, &none, 4);      // first file
-            memcpy(dm + at + 0x10, &next, 4);     // next in the hash bucket
-            memcpy(dm + at + 0x14, &nl, 4);
-            memcpy(dm + at + 0x18, tok, nl);
-            memcpy(dm + cur + 8, &at, 4);
-            memcpy(dh + 4 * bucket, &at, 4);
-            *dlen += size;
-            child = at;
-        }
-        cur = child;
-    }
-    return cur;
-}
-
-// RomFS mods (runtime/mods.c: the folders in mods/ in the data root, paths as in the game's RomFS): their files replace
-// the game's, new ones are added; the game's own image is never changed.
-typedef struct { char rel[1024]; char host[1400]; uint64_t size; int mod; } NewFile;
-
-// the mod files that replace none of the game's (mf[i].used: one that does)
-static void add_new_files(int fd, const uint64_t *h, const uint8_t *dmeta, uint64_t dsz, uint64_t fsz,
-                          const ModFile *mf, int nmf) {
-    int n = 0;
-    for (int i = 0; i < nmf; i++) n += !mf[i].used;
-    if (!n) return;
-    NewFile *nf = malloc(sizeof *nf * n);
-    n = 0;
-    for (int i = 0; i < nmf; i++) {
-        if (mf[i].used) continue;
-        strlcpy(nf[n].rel, mf[i].rel, sizeof nf[n].rel);
-        strlcpy(nf[n].host, mf[i].host, sizeof nf[n].host);
-        nf[n].size = mf[i].size, nf[n].mod = mf[i].mod;
-        n++;
-    }
-    rom_files = realloc(rom_files, sizeof(RomFile) * (rom_nfiles + n));
-    uint64_t hoff = h[5], hsz = h[6], dhoff = h[1], dhsz = h[2];
-    uint64_t dcap = dsz, dlen = dsz;
-    for (int i = 0; i < n; i++) dcap += strlen(nf[i].rel) + 0x1C * 16;  // (room for the directories it may need)
-    uint8_t *dcopy = malloc(dcap), *hcopy = malloc(hsz), *head = malloc(0x50), *dhcopy = malloc(dhsz);
-    memcpy(dcopy, dmeta, dsz);
-    if (pread(fd, hcopy, hsz, (off_t)hoff) != (ssize_t)hsz || pread(fd, head, 0x50, 0) != 0x50 ||
-        pread(fd, dhcopy, dhsz, (off_t)dhoff) != (ssize_t)dhsz)
-        return;
-    // the directories the new files need that the game's RomFS doesn't have
-    int new_dirs = 0;
-    for (int i = 0; i < n; i++) {
-        char dirp[1024];
-        strlcpy(dirp, nf[i].rel, sizeof dirp);
-        char *slash = strrchr(dirp, '/');
-        if (!slash) continue;
-        *slash = 0;
-        if (dir_lookup(dcopy, dlen, dirp) >= 0) continue;
-        if (dir_ensure(dcopy, &dlen, dcap, dhcopy, (uint32_t)(dhsz / 4), dirp) >= 0) {
-            LOG("[fs] mod directory %s: made (the game's RomFS hasn't one)\n", dirp);
-            new_dirs++;
-        }
-    }
-    // the file-meta table to extend: the override-patched copy if there is one
-    const uint8_t *base_meta = ov_meta;
-    uint8_t *tmp = NULL;
-    if (!base_meta) { tmp = malloc(fsz); pread(fd, tmp, fsz, (off_t)h[7]); base_meta = tmp; }
-    uint64_t extra = 0;
-    for (int i = 0; i < n; i++) {
-        const char *name = strrchr(nf[i].rel, '/');
-        name = name ? name + 1 : nf[i].rel;
-        extra += 0x20 + ((strlen(name) + 3) & ~3u);
-    }
-    uint64_t nsz = fsz + extra;
-    uint8_t *meta = calloc(1, nsz);
-    memcpy(meta, base_meta, fsz);
-    free(tmp);
-    if (!ov_end) {
-        struct stat rs;
-        fstat(fd, &rs);
-        ov_end = (rs.st_size + 0xF) & ~0xFull;
-    }
-    uint64_t meta_at = ov_end;  // the new table first, then (with new directories) the directory table, then the data
-    uint64_t dmeta_at = (meta_at + nsz + 0xF) & ~0xFull;
-    uint64_t data_at = new_dirs ? (dmeta_at + dlen + 0xF) & ~0xFull : dmeta_at;
-    uint32_t nb = (uint32_t)(hsz / 4);
-    uint64_t o = fsz;
-    int added = 0;
-    for (int i = 0; i < n; i++) {
-        char dirp[1024];
-        strlcpy(dirp, nf[i].rel, sizeof dirp);
-        char *slash = strrchr(dirp, '/');
-        const char *name = slash ? slash + 1 : nf[i].rel;
-        if (slash) *slash = 0; else dirp[0] = 0;
-        int64_t dir = dir_lookup(dcopy, dlen, dirp);
-        if (dir < 0) {
-            LOG("[fs] mod file %s: directory not in the game's RomFS, skipped\n", nf[i].rel);
-            mods_tally(nf[i].mod, MOD_SKIPPED);
-            continue;
-        }
-        mods_tally(nf[i].mod, MOD_ADDED);
-        uint32_t nl = (uint32_t)strlen(name), d32 = (uint32_t)dir, entry = (uint32_t)o, child;
-        memcpy(&child, dcopy + dir + 0xC, 4);  // dir's first file -> becomes our sibling
-        uint64_t rel = data_at - rom_data_off, size = nf[i].size;
-        uint32_t bucket = romfs_hash(d32, name, nl) % nb, prev;
-        memcpy(&prev, hcopy + 4 * bucket, 4);
-        memcpy(meta + o, &d32, 4);
-        memcpy(meta + o + 4, &child, 4);
-        memcpy(meta + o + 8, &rel, 8);
-        memcpy(meta + o + 0x10, &size, 8);
-        memcpy(meta + o + 0x18, &prev, 4);
-        memcpy(meta + o + 0x1C, &nl, 4);
-        memcpy(meta + o + 0x20, name, nl);
-        memcpy(dcopy + dir + 0xC, &entry, 4);
-        memcpy(hcopy + 4 * bucket, &entry, 4);
-        o += 0x20 + ((nl + 3) & ~3u);
-        if (ov_n == ov_cap) { ov_cap = ov_cap ? ov_cap * 2 : 256; ov = realloc(ov, sizeof *ov * ov_cap); }
-        ov[ov_n++] = (Overlay){data_at, size, strdup(nf[i].host), -1, NULL};
-        rom_files[rom_nfiles++] = (RomFile){data_at, size, strdup(nf[i].rel), entry};
-        data_at = (data_at + size + 0xF) & ~0xFull;
-        added++;
-    }
-    // the new tables go before the new data (keep the overlay list sorted by start)
-    int tables = new_dirs ? 2 : 1;
-    while (ov_n + tables > ov_cap) { ov_cap = ov_cap ? ov_cap * 2 : 256; ov = realloc(ov, sizeof *ov * ov_cap); }
-    memmove(ov + (ov_n - added) + tables, ov + (ov_n - added), sizeof *ov * added);
-    ov[ov_n - added] = (Overlay){meta_at, nsz, NULL, -1, meta};
-    if (new_dirs) ov[ov_n - added + 1] = (Overlay){dmeta_at, dlen, NULL, -1, dcopy};
-    ov_n += tables;
-    ov_end = data_at;
-    uint64_t fmeta_off = meta_at, fmeta_size = o;
-    memcpy(head + 7 * 8, &fmeta_off, 8);
-    memcpy(head + 8 * 8, &fmeta_size, 8);
-    if (new_dirs) {  // (the directory table moved past the image: it grew; its hash table changed in place)
-        memcpy(head + 3 * 8, &dmeta_at, 8);
-        memcpy(head + 4 * 8, &dlen, 8);
-        patches[npatches++] = (Patch){dhoff, dhsz, dhcopy};
-    } else {
-        patches[npatches++] = (Patch){h[3], dsz, dcopy};
-        free(dhcopy);
-    }
-    patches[npatches++] = (Patch){0, 0x50, head};
-    patches[npatches++] = (Patch){hoff, hsz, hcopy};
-    free(nf);
-    LOG("[fs] mods: %d new romfs files\n", added);
-}
-
-static int rom_update_files;  // (rom_index: files only an update's romfs has)
-
-// Odyssey 1.0.0's game code with an update's game files (a romfs that isn't 1.0.0's: a dump with the update merged
-// in, or 1.4.1's romfs next to 1.0.0's exefs). The code and its data don't match, and the game breaks where they
-// differ: TitleMenuScene::exeAppear (1.0.0) waits for the menu layout's "Boot" animation, which later versions'
-// Menu.szs doesn't have (BootAppear / BootWait / BootEnd instead), so it asks about the title Mario's animation one
-// tick into the title, before it has one: a null read in al::AnimPlayerSkl::isSklAnimEnd (exception at 0x8; a
-// 0.5.2 crash report, docs/crash-title-100-mixed-files.md). Said once, before the game runs, instead.
-static void rom_check_version(void) {
-    static const uint8_t v100[8] = {0x3c, 0xa1, 0x2d, 0xfa, 0xaf, 0x9c, 0x82, 0xda};
-    const Module *main = loader_module("main");
-    if (!game_is_odyssey() || !main || memcmp(main->build_id, v100, sizeof v100) || !rom_update_files) return;
-    if (getenv("ODYSSEY_ALLOW_MIXED_FILES")) {  // (tests)
-        LOG("[fs] 1.0.0 game code with an update's game files (ODYSSEY_ALLOW_MIXED_FILES: going on)\n");
-        return;
-    }
-    char msg[900];
-    snprintf(msg, sizeof msg,
-             "The game files don't match: the game code (exefs) is Super Mario Odyssey 1.0.0, but its romfs holds files "
-             "of a later update (%d files; 1.0.0's romfs has 4,636). The game crashes at the title screen this way.\n\n"
-             "Extract the game again from one version: the base game 1.0.0 alone, or 1.4.1 (the base game with the 1.4.1 "
-             "update applied, code and romfs).\n\nThen delete the folder \"extracted\" in %s and start Super Odyssey PC "
-             "Recomp again: the setup asks for the game files again, and builds the game code (a code mod on: it needs "
-             "1.0.0, so it doesn't run with 1.4.1).",
-             rom_nfiles, rt_data_root());
-    rt_fail(msg);
-}
-
-// A mod's archive (.szs) missing files the game's own copy has: those files from the game's copy (romfs_read.c,
-// sarc_fill_missing) - a mod made for another game version, such as the JumpManClub Brasil translation on 1.0.0
-// (no SelectBalloonListParts.msbt: a crash at start-up). NULL: the mod's file as it is. ODYSSEY_MOD_ARCHIVE_FILL=0: off.
-static uint8_t *mod_archive_fill(int fd, const RomFile *rf, const ModFile *m, size_t *out_n) {
-    static int on = -1;
-    if (on < 0) { const char *e = getenv("ODYSSEY_MOD_ARCHIVE_FILL"); on = !e || atoi(e) != 0; }
-    size_t pl = strlen(rf->path);
-    if (!on || pl < 4 || strcasecmp(rf->path + pl - 4, ".szs") || m->size > (64u << 20) || rf->size > (64u << 20)) return NULL;
-    // (the game's text and layout archives only, where a translation made for another game version lacks files the game
-    // needs. A model's or a stage's archive stays as the mod made it: a mod may leave a file out on purpose - #124's
-    // InitDitherAnim taken out of a model came back from the game's copy. ODYSSEY_MOD_ARCHIVE_FILL=all: every archive)
-    static int all = -1;
-    if (all < 0) { const char *e = getenv("ODYSSEY_MOD_ARCHIVE_FILL"); all = e && !strcmp(e, "all"); }
-    const char *p = rf->path[0] == '/' ? rf->path + 1 : rf->path;
-    if (!all && strncasecmp(p, "LocalizedData/", 14) && strncasecmp(p, "LayoutData/", 11)) return NULL;
-    uint8_t *mraw = malloc(m->size ? m->size : 1), *oraw = malloc(rf->size ? rf->size : 1), *res = NULL;
-    int hf = open(m->host, O_RDONLY);
-    bool ok = hf >= 0 && pread(hf, mraw, m->size, 0) == (ssize_t)m->size && pread(fd, oraw, rf->size, (off_t)rf->off) == (ssize_t)rf->size;
-    if (hf >= 0) close(hf);
-    size_t mn = 0, odn = 0, sn = 0;
-    uint8_t *md = ok ? yaz0_decode(mraw, m->size, &mn) : NULL, *od = md ? yaz0_decode(oraw, rf->size, &odn) : NULL;
-    int added = 0;
-    uint8_t *sarc = od ? sarc_fill_missing(md, mn, od, odn, &sn, &added) : NULL;
-    if (sarc) {
-        res = yaz0_store(sarc, sn, mraw, out_n);
-        LOG("[fs] mods: %s: %d file%s from the game's own copy (not in the mod's: made for another game version)\n",
-            rf->path, added, added == 1 ? "" : "s");
-    }
-    free(sarc), free(od), free(md), free(oraw), free(mraw);
-    return res;
 }
 
 static void rom_index(int fd) {
@@ -371,105 +93,16 @@ static void rom_index(int fd) {
         strcpy(path, dir);
         strcat(path, name);
         rom_files[rom_nfiles++] = (RomFile){rom_data_off + data, size, path, (uint32_t)o};
-        // (files an update added: 1.4.1 has 336 files 1.0.0 doesn't, 1.0.0 none 1.4.1 doesn't - rom_check_version)
-        if (!strcmp(path, "EffectData/EffectPtclPatch.szs") || !strcmp(path, "EventData/BalloonGame.szs")) rom_update_files++;
         o += 0x20 + ((namelen + 3) & ~3u);
     }
-    // Mods: replacement files are served from their mod's folder. The file-meta table is patched (in a copy) to point
-    // them at data appended past the end of the image; reads there go to host files.
-    ModFile *mf = NULL;
-    int nmf = mods_files(&mf), replaced = 0;
-    for (int i = 0; nmf && i < rom_nfiles; i++) {
-        ModFile *m = mods_find(mf, nmf, rom_files[i].path);
-        if (!m) continue;
-        m->used = true;
-        mods_tally(m->mod, MOD_REPLACED);
-        replaced++;
-        if (!ov_meta) {
-            ov_meta = malloc(fsz);
-            memcpy(ov_meta, fmeta, fsz);
-            ov_meta_off = foff;
-            ov_meta_size = fsz;
-            struct stat rs;
-            fstat(fd, &rs);
-            ov_end = (rs.st_size + 0xF) & ~0xFull;
-        }
-        size_t merged_n = 0;
-        uint8_t *merged = mod_archive_fill(fd, &rom_files[i], m, &merged_n);
-        uint64_t rel = ov_end - rom_data_off, size = merged ? merged_n : m->size;
-        memcpy(ov_meta + rom_files[i].meta + 8, &rel, 8);
-        memcpy(ov_meta + rom_files[i].meta + 0x10, &size, 8);
-        if (ov_n == ov_cap) { ov_cap = ov_cap ? ov_cap * 2 : 256; ov = realloc(ov, sizeof *ov * ov_cap); }
-        ov[ov_n].start = ov_end;
-        ov[ov_n].size = size;
-        ov[ov_n].path = merged ? NULL : strdup(m->host);
-        ov[ov_n].fd = -1;
-        ov[ov_n].mem = merged;
-        ov[ov_n].owned = merged;
-        ov_n++;
-        ov_end = (ov_end + size + 0xF) & ~0xFull;
-    }
-    if (replaced) LOG("[fs] mods: %d romfs files replaced\n", replaced);
-    if (ov_meta) { patches[npatches++] = (Patch){ov_meta_off, ov_meta_size, ov_meta}; }
-    add_new_files(fd, h, dmeta, dsz, fsz, mf, nmf);
-    mods_files_free(mf, nmf);
     qsort(rom_files, rom_nfiles, sizeof *rom_files, rom_cmp);
     free(dmeta);
     free(fmeta);
     LOG("[fs] romfs index: %d files\n", rom_nfiles);
-    // Odyssey 1.0.0's RomFS has 4,636 files (5.2 GB). A player's had 1,247 (1.2 GB: an update's RomFS, which holds only
-    // the files it changes) and the game stopped at boot (sead::PrimitiveDrawMgrNvn, a file it needs missing).
-    if (game_is_odyssey() && rom_nfiles < 4000) {
-        char msg[700];
-        snprintf(msg, sizeof msg,
-                 "The game files are incomplete: their romfs has %d files, Super Mario Odyssey 1.0.0's has 4,636 "
-                 "(5.2 GB).\n\nThis is probably the romfs of an update (it holds only the files the update changes). "
-                 "Extract the base game, version 1.0.0 (or 1.4.1 with the update applied).\n\nThen delete the folder \"extracted\" in %s "
-                 "and start Captain Toad PC Recomp again: the setup asks for the game files again.",
-                 rom_nfiles, rt_data_root());
-        rt_fail(msg);
-    }
-    rom_check_version();
 }
 
-// Virtual RomFS image read: original bytes, with the patched file table and appended replacement files.
-static ssize_t romfs_read(int fd, uint8_t *dst, uint64_t size, uint64_t off) {
-    if (!ov_n) return pread(fd, dst, size, (off_t)off);
-    uint64_t done = 0;
-    while (done < size) {
-        uint64_t o = off + done, n = size - done;
-        if (o >= ov[0].start) {  // appended region
-            int i = 0;
-            while (i < ov_n && !(o >= ov[i].start && o < ov[i].start + ((ov[i].size + 0xF) & ~0xFull))) i++;
-            if (i == ov_n) { memset(dst + done, 0, n); done += n; break; }
-            uint64_t in = o - ov[i].start, avail = ((ov[i].size + 0xF) & ~0xFull) - in;
-            if (n > avail) n = avail;
-            ssize_t r;
-            if (ov[i].mem) {  // in-memory blob (the extended file table)
-                r = in < ov[i].size ? (ssize_t)(n < ov[i].size - in ? n : ov[i].size - in) : 0;
-                memcpy(dst + done, ov[i].mem + in, (size_t)r);
-            } else {
-                if (ov[i].fd < 0) ov[i].fd = open(ov[i].path, O_RDONLY);
-                r = in < ov[i].size ? pread(ov[i].fd, dst + done, n < ov[i].size - in ? n : ov[i].size - in, (off_t)in) : 0;
-            }
-            if (r < 0) r = 0;
-            if ((uint64_t)r < n) memset(dst + done + r, 0, n - r);
-        } else {
-            if (o + n > ov[0].start) n = ov[0].start - o;
-            ssize_t r = pread(fd, dst + done, n, (off_t)o);
-            if (r < 0) r = 0;
-            if ((uint64_t)r < n) memset(dst + done + r, 0, n - r);
-            // overlay the patched tables (file meta, and with added files: header, dir meta, file hash)
-            for (int k = 0; k < npatches; k++) {
-                uint64_t a = o > patches[k].off ? o : patches[k].off;
-                uint64_t b = o + n < patches[k].off + patches[k].size ? o + n : patches[k].off + patches[k].size;
-                if (a < b) memcpy(dst + done + (a - o), patches[k].data + (a - patches[k].off), b - a);
-            }
-        }
-        done += n;
-    }
-    return (ssize_t)done;
-}
+// RomFS image read: the image's own bytes.
+static ssize_t romfs_read(int fd, uint8_t *dst, uint64_t size, uint64_t off) { return pread(fd, dst, size, (off_t)off); }
 
 // Path of the RomFS file containing image offset `off` (NULL if none).
 const char *romfs_file_at(uint64_t off) {
@@ -606,7 +239,7 @@ static void storage(Service *s, IpcReq *req, IpcResp *resp) {
         if ((reads & (reads - 1)) == 0) LOG("[fs] romfs reads: %llu (%llu KB)\n", reads, bytes >> 10);
         break;
     }
-    case 4: OUT(uint64_t, 0) = ov_n ? ov_end : st->size; resp_size(resp, 8); break;  // GetSize
+    case 4: OUT(uint64_t, 0) = st->size; resp_size(resp, 8); break;  // GetSize
     default: LOG("[fs] IStorage cmd %u (ok)\n", req->cmd);
     }
     hostobj_put(&st->o, storage_free);

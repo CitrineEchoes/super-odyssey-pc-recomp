@@ -20,7 +20,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../mods.h"
 #include "../diagnostics.h"
 #include "../paths.h"
 #include "../platform.h"
@@ -96,7 +95,6 @@ bool plat_reserve_guest(uint64_t lo, uint64_t hi) {
     return true;
 }
 
-// (Linux: one reservation from the code mod's rtld slot to the window's end, as it always was: nothing extra here)
 bool plat_reserve_guest_space(uint64_t lo, uint64_t hi) { return plat_reserve_guest(lo, hi); }
 
 // Fresh zero pages over the whole window (the old ones are released at once).
@@ -119,12 +117,10 @@ int plat_protect(uint64_t addr, uint64_t size, int prot) {
     return mprotect((void *)(uintptr_t)addr, size, p);
 }
 
-// ---- shared pages and their aliases (a code mod's RW view of the modules' code: platform.h, kernel.c svcMapProcessMemory)
-// The window is private anonymous memory: a write through it is the memory. A code mod writes the game's code through an
-// alias at another address instead (LibHakkun's mapRoToRw), and the lifted code reads the words at the original address,
-// so the alias has to be the same physical pages. It maps a shared (~MAP_SHARED|MAP_ANONYMOUS) page twice while the
-// mapping lives on: mremap with old_size 0 and MREMAP_MAYMOVE|MREMAP_FIXED puts a second mapping of the same pages at dst.
-// Only the module images and the mod's own trampoline pool are shared, and only when a code mod is loaded (plat_share).
+// ---- shared pages and their aliases (platform.h; unused by the runtime now)
+// The window is private anonymous memory. An alias has to be the same physical pages: a shared
+// (MAP_SHARED|MAP_ANONYMOUS) page mapped twice - mremap with old_size 0 and MREMAP_MAYMOVE|MREMAP_FIXED puts a second
+// mapping of the same pages at dst.
 #ifndef MREMAP_FIXED
 #define MREMAP_FIXED 0x2
 #endif
@@ -462,9 +458,6 @@ void plat_fatal_notice(void) {
     static char text[2900];  // (the reason, what to try and the error line: runtime/diagnostics.c)
     diagnostics_fatal_text(text, sizeof text);
     size_t l = strlen(text);
-    if (mods_applied())
-        l += (size_t)snprintf(text + l, sizeof text - l, "\n\nMods are on. If this started with a new mod, move it out of "
-                              "the mods folder: mods made for a later version of the game (1.3.0) can crash 1.0.0.");
     // The crash report (runtime/diagnostics.c) is saved before the box shows. Not diagnostics_fatal_dialog here: its
     // SDL message box with buttons goes through zenity, which can hang without a window (plat_error_box). The next
     // start's page offers to copy the report's text or show the file instead.

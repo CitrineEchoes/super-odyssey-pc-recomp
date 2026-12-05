@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 #include "../platform.h"
-#include "../rt.h"  // GUEST_LO / GUEST_HI (the window the aliases live in), RTLD_BASE / RTLD_SIZE (the code mod's slot)
+#include "../rt.h"  // GUEST_LO / GUEST_HI (the window the aliases live in)
 
 static mach_timebase_info_data_t tb;
 
@@ -71,41 +71,8 @@ bool plat_reserve_guest(uint64_t lo, uint64_t hi) {
     return mach_vm_allocate(mach_task_self(), &a, hi - lo, VM_FLAGS_FIXED) == KERN_SUCCESS;
 }
 
-// ---- the code mod's rtld slot (rt.h RTLD_BASE / RTLD_SIZE)
-// macOS keeps 0xFC0000000-0x7000000000 for itself: prot 0/0, mach_vm_allocate there fails with KERN_NO_SPACE on macOS 15
-// and 26 (the app, dyld's shared cache, the stacks and malloc; macOS 26 had malloc reservations as high as 0x768000000,
-// randomised). So the slot can't sit directly below main's as it does on Linux and Windows: it is reserved on its own, at
-// the highest free 16 MB-aligned place scanning down from 0xF00000000 - RTLD_SIZE to 0x400000000. 16 MB-aligned so an
-// alias of it at a 64 KB-congruent address in the alias region is at the same offset in its pages (plat_alias below).
-// Finding nothing is not fatal: no slot this boot, so the code mod doesn't run (rtld.c rtld_build's why) and the game runs
-// vanilla. LibHakkun sorts its module list by base with rtld first, so the base has to be below MAIN_BASE any way.
-#define RTLD_SCAN_HI (0xF00000000ull - RTLD_SIZE)
-#define RTLD_SCAN_LO 0x400000000ull
-
-static uint64_t g_rtld_base;
-uint64_t rt_rtld_base(void) { return g_rtld_base; }
-
-static void reserve_rtld_slot(void) {
-    if (g_rtld_base) return;  // (already reserved: called once, from plat_reserve_guest_space)
-    for (uint64_t at = RTLD_SCAN_HI; at >= RTLD_SCAN_LO; at -= RTLD_SIZE) {
-        mach_vm_address_t a = at;
-        if (mach_vm_allocate(mach_task_self(), &a, RTLD_SIZE, VM_FLAGS_FIXED) == KERN_SUCCESS) {
-            g_rtld_base = at;
-            fprintf(stderr, "[plat] rtld slot %#llx+%#llx (below macOS' range 0xFC0000000-0x7000000000)\n",
-                    (unsigned long long)at, (unsigned long long)RTLD_SIZE);
-            return;
-        }
-    }
-    fprintf(stderr, "[plat] no free 16 MB below the game for the code mod's rtld slot (macOS keeps "
-                    "0xFC0000000-0x7000000000 for itself): it doesn't run this boot\n");
-}
-
-// The app's start-up (runtime/main.c's constructor): the window, then the rtld slot right after it.
-bool plat_reserve_guest_space(uint64_t lo, uint64_t hi) {
-    if (!plat_reserve_guest(lo, hi)) return false;
-    reserve_rtld_slot();
-    return true;
-}
+// The app's start-up (runtime/main.c's constructor): the window.
+bool plat_reserve_guest_space(uint64_t lo, uint64_t hi) { return plat_reserve_guest(lo, hi); }
 
 // Fresh zero pages over the whole window (the old ones are released at once).
 bool plat_reset_guest(uint64_t lo, uint64_t hi) {
@@ -125,14 +92,11 @@ int plat_protect(uint64_t addr, uint64_t size, int prot) {
     return mprotect((void *)(uintptr_t)addr, size, p);
 }
 
-// ---- shared pages and their aliases (a code mod's RW view of the modules' code: platform.h, kernel.c svcMapProcessMemory)
+// ---- shared pages and their aliases (platform.h; unused by the runtime now)
 // A shared range is anonymous VM memory (plat_share: mach_vm_allocate), and mach_vm_remap with copy=FALSE maps that
-// memory at another address rather than copying it: a write through the alias is a write at the original, which is what
-// LibHakkun's mapRoToRw needs (it writes the game's code through the alias, and the lifted code reads the words at the
-// original address). A Mach mapping covers whole pages - 16 KB on Apple Silicon, 4 KB on Intel Macs - so the alias has to
-// sit at the same offset in its page as its source, and a range is rounded to the pages it touches: the recomp fork's
-// LibHakkun picks 64 KB-congruent aliases (16 KB-congruent too); an official build's random 4 KB-aligned alias is refused,
-// which runtime/codemod.c codemod_runs_on keeps from loading here in the first place.
+// memory at another address rather than copying it: a write through the alias is a write at the original. A Mach mapping
+// covers whole pages - 16 KB on Apple Silicon, 4 KB on Intel Macs - so the alias has to sit at the same offset in its
+// page as its source, and a range is rounded to the pages it touches.
 extern vm_size_t vm_page_size;  // (<mach/vm_page_size.h>: the VM's page, not a hardware one)
 static uint64_t page_size(void) {
     static uint64_t page;
@@ -141,10 +105,7 @@ static uint64_t page_size(void) {
 }
 static bool inside_window(uint64_t addr, uint64_t size) {
     if (!size) return false;
-    if (addr >= GUEST_LO && addr + size <= GUEST_HI) return true;
-    // (a code mod's rtld image: its own reservation below the window, rt.h RTLD_BASE - 0: no slot this boot)
-    uint64_t base = RTLD_BASE;
-    return base && addr >= base && addr + size <= base + RTLD_SIZE;
+    return addr >= GUEST_LO && addr + size <= GUEST_HI;
 }
 
 // Fresh anonymous pages over the range, as Linux's MAP_SHARED|MAP_ANONYMOUS|MAP_FIXED and Windows' new section: a range

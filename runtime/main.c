@@ -4,9 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "codemod.h"
 #include "gamelib.h"
-#include "gamelib_codemod.h"
 #include "diagnostics.h"
 #include "paths.h"
 #include "settings.h"
@@ -37,42 +35,20 @@ static void module_init(Cpu *c, Module *m) {
     else run_array(c, m->init_array, m->init_array_sz);
 }
 
-// The modules' init, in rtld's order: main, subsdk0, subsdk4 (a code mod), sdk (the monitor's rtld builds g_AutoLoad as it
-// starts them and main is index 1: codemod.h's place for the mod, between subsdk0 and sdk). Here, in the two rtld calls
-// nn::init::Start makes (its x2 and x3):
-// - x2, right after nnosInitialize: sdk. The system libraries' constructors run first: the game's code and a code mod's
-//   call the SDK's services, whose objects are those constructors' (a service handle is what they make).
-// - x3, after nninitStartup: subsdk0 (Odyssey's multimedia library) and subsdk4 after it, then main: their constructors
-//   may allocate and main depends on them.
-// A code mod's DT_INIT is LibHakkun's __module_entry__ (the mod is linked with -Wl,-init=__module_entry__, with
-// HAKKUN_STANDALONE off). It is not an rtld: it builds its own view of the module list (initModuleList), loads the symbols
-// it needs from the sail database, runs its constructors (callInitializers) and calls hkMain, which installs its hooks
-// into the game's code. It does not start or relocate the other modules, and it calls neither nninitStartup nor nnMain:
-// this runtime does, in this order (subsdk0, subsdk4, main), so main's constructors and nninitStartup run on the code as
-// the mod hooked it.
+// The modules' init, in rtld's order, in the two rtld calls nn::init::Start makes (its x2 and x3):
+// - x2, right after nnosInitialize: sdk. The system libraries' constructors run first: the game's code calls the SDK's
+//   services, whose objects are those constructors' (a service handle is what they make).
+// - x3, after nninitStartup: subsdk0 if there is one, then main: their constructors may allocate and main depends on
+//   them.
 static void rtld_init_sdk(Cpu *c) { module_init(c, loader_module("sdk")); }
 static void rtld_init_main(Cpu *c) {
     Module *sub = loader_module("subsdk0");
     if (sub) module_init(c, sub);
-    Module *mod = loader_module("subsdk4");
-    if (mod) {
-        // rtld's list and the modules' RW aliases, as rtld builds them before it starts a module: LibHakkun's
-        // initModuleList (the mod's first line) needs them (runtime/rtld.c). Without them the mod's init would abort
-        // (HK_ABORT_UNLESS): the game runs without it.
-        char why[400];
-        if (!rtld_build(why, sizeof why)) {
-            LOG("[codemod] %s doesn't run this boot: %s", codemod_state()->mod ? codemod_state()->mod->name : "the code mod",
-                why);
-            mod = NULL;
-        }
-    }
-    if (mod) module_init(c, mod);
     module_init(c, loader_module("main"));
 }
 
 // Claim the guest address range before anything else can map there. The host allocator places
 // regions at random addresses in the same window; on a collision, re-exec for a fresh layout.
-// (macOS also reserves the code mod's rtld slot below the window there, at a free place of its own: rt.h RTLD_BASE.)
 __attribute__((constructor(101))) static void reserve_guest_space(void) {
     if (plat_reserve_guest_space(GUEST_RESERVE_LO, GUEST_HI)) return;
     const char *tries = getenv("ODYSSEY_REEXEC");
@@ -175,22 +151,11 @@ static void teardown(void) {
     for (const ResetFn *p = start; p < stop; p++)
         if (*p) { (*p)(); n++; }
     kernel_reset();
-    // macOS: the code mod's rtld slot below the window keeps its reservation (the next boot's loader shares its image
-    // there again); the window's own pages come back zero.
     if (!plat_reset_guest(GUEST_LO, GUEST_HI)) FATAL("cannot reset guest memory\n");
     backend_guest_memory_reset();
     g_nmodules = 0;
     g_reboot = RT_REBOOT_NONE;
     LOG("[reboot] game torn down in %llums (%d reset hooks)\n", (unsigned long long)((plat_now_ns() - t0) / 1000000), n);
-}
-
-// A code mod (runtime/codemod.h) is on, and the loaded library is the plain game code: the game runs without the mod
-// (boot, above). loader_load (which scans again) reads this: no mod, no subsdk4, and a vanilla run. dispatch_init then
-// finds the vanilla library's modules and no subsdk4, which is what is loaded - as with no code mod at all.
-void codemod_off(void) {
-    CodeModState *s = codemod_state_writable();
-    snprintf(s->why, sizeof s->why, "%s", "the game code loaded is the one without its hooks");
-    s->mod = NULL;  // (its path, hash and base stay: only what runs is none)
 }
 
 static void boot(const char *root) {
@@ -201,40 +166,11 @@ static void boot(const char *root) {
     if (!g_romfs_dir) g_romfs_dir = strdup(romfs);
 
     char why[512];
-    codemod_scan();  // (which code mod runs this start: which library to load, and subsdk4)
     if (!gamelib_load(root, why, sizeof why)) FATAL("%s\n", why);
-    // A code mod on, and the plain game code loaded (no library built with it): the game runs without the mod. Its
-    // library (odyssey_game-<its hash>.<ext>, runtime/codemod.h) is a developer build - `make codemod` (README) - not
-    // something the game builds for the player yet. Without it there is no subsdk4 either: the mod's hooks aren't in
-    // the game code this run.
-#ifdef _WIN32
-    // (Windows maps the aliases only with the window in placeholder mode: platform/windows_mem.c; an older Windows
-    // without VirtualAlloc2 / MapViewOfFile3 got the plain window, and the mod can't run)
-    {
-        extern bool win_guest_placeholders(void);  // runtime/platform/windows_mem.c
-        if (codemod_state()->mod && !win_guest_placeholders()) {
-            LOG("[codemod] %s: this Windows can't map a page twice (VirtualAlloc2 / MapViewOfFile3 need Windows 10 "
-                "1803): running without the mod\n", codemod_state()->mod->name);
-            codemod_off();
-        }
-    }
-#endif
-    if (!gamelib_is_modded() && codemod_state()->mod) {
-        LOG("[codemod] %s's game code isn't built (dev: make codemod CODEMOD=<path> SITES=<manifest>): "
-            "running without the mod\n", codemod_state()->mod->name);
-        codemod_off();
-    }
-    loader_load(exefs);  // (subsdk4 after its base was checked: a mod that can't run is left out, with why in the log)
-    // A code mod's text as loaded, for its trampolines' backups (runtime/dispatch.c: rt_tramp_init). Nothing without one.
-    if (loader_module("subsdk4")) rt_tramp_init();
+    loader_load(exefs);
     { extern void settings_load(void); settings_load(); }
     kernel_init();
     dispatch_init();
-    if (game_is_odyssey()) {
-        odyssey_boot();
-        odyssey_native_120_boot();
-        odyssey_coop_boot();
-    }
     if (game_is_captain_toad()) { extern void ct_boot(void); ct_boot(); }
 
     uint32_t stack_size = 0x100000;

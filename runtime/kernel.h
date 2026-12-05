@@ -72,7 +72,7 @@ KObject *handle_get(uint32_t h);
 uint32_t kernel_new_handle(KObject *o);
 void kernel_signal(KObject *o);  // caller holds g_klock
 // The memory map's answer for an address: its region's type (0 free, 3 code, 4 a module's data, 0x10 the runtime's own:
-// runtime/kernel.c's regions). A code mod's RW alias goes where this says free (runtime/rtld.c map_ro_to_rw).
+// runtime/kernel.c's regions).
 uint32_t kernel_query_type(uint64_t addr);
 KEvent *kernel_create_event_pair(uint32_t *writable, uint32_t *readable);
 KThread *kernel_current_thread(void);

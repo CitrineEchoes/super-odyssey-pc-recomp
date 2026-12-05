@@ -1264,8 +1264,7 @@ void vk_tex_prefetch(void) {
     if (budget <= 0) return;
     extern int nvn_untouched_textures(NvnTexture **out, int max, uint64_t max_bytes);
     extern uint64_t nvn_texture_inits(void);
-    extern bool odyssey_scene_warming(void);  // (title, loading between stages, a stage's first 120 frames)
-    bool loading = odyssey_scene_warming();
+    bool loading = false;
     // A whole scan that found nothing to upload is not repeated until a texture is initialized or a load starts: in play
     // it walked the whole texture table at every present for nothing - 3.7% of the render thread in Metro at 120 FPS
     // (the large textures it leaves for loads came back every time)

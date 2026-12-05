@@ -6,10 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../codemod.h"
 #include "../hle.h"
 #include "../settings.h"
-#include "../smooit.h"
 
 int menu_keyboard_run(const char *initial, int max_len, char *out, int cap);  // runtime/ui/menu.mm
 
@@ -57,8 +55,7 @@ HLE_FUNC("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", swk
         initial[i] = ch < 0x80 ? (char)ch : '?';
     }
     char text[96];
-    // (scripted runs: ODYSSEY_SWKBD_TEXT="a;b;..." answers the keyboards in order, without showing one - e.g. a code
-    // mod's server address and port: "127.0.0.1;1027")
+    // (scripted runs: ODYSSEY_SWKBD_TEXT="a;b;..." answers the keyboards in order, without showing one)
     static const char *script;
     static int script_init;
     if (!script_init) { script_init = 1; script = getenv("ODYSSEY_SWKBD_TEXT"); }
@@ -71,21 +68,6 @@ HLE_FUNC("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", swk
         ok = 1;
     } else {
         const char *start = initial;
-        // A code mod is running (SMOO-Plus) and the menu has a server: its own two keyboards come prefilled, so the
-        // player confirms instead of typing. Any other keyboard (a name, a search) is left as it was. The scripted
-        // answers above win: ODYSSEY_SWKBD_TEXT never shows a keyboard at all.
-        if (codemod_state()->mod) {  // (the loader's one running code mod)
-            const char *server = settings_smoo_server();
-            if (server[0]) {
-                char header[192], prefill[96];
-                utf16_to_utf8((const uint16_t *)(uintptr_t)(arg + 0x24), 65, header, sizeof header);
-                const char *p = swkbd_smoo_prefill(header, server, prefill, sizeof prefill);
-                if (p) {
-                    start = p;
-                    LOG("[swkbd] online mod's server prompt \"%s\": prefilled \"%s\"\n", header, p);
-                }
-            }
-        }
         ok = menu_keyboard_run(start, max_len, text, sizeof text);
     }
     if (!ok) snprintf(text, sizeof text, "%s", initial);  // cancelled: keep what was there

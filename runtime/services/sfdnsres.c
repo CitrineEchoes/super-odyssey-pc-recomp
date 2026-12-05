@@ -1,5 +1,4 @@
-// sfdnsres (nn::socket::resolver::IResolver): the name lookups behind the guest's gethostbyname / getaddrinfo (the
-// SMOO-Plus server's address is typed as a name). Before this the service fell to runtime/ipc.c's stub, which answered
+// sfdnsres (nn::socket::resolver::IResolver): the name lookups behind the guest's gethostbyname / getaddrinfo. Before this the service fell to runtime/ipc.c's stub, which answered
 // every command with success and zero bytes.
 //
 // Request ids and the raw inputs are libnx's nx/source/services/sfdnsres.c (the client side of each command: its

@@ -11,13 +11,12 @@
 #include <io.h>
 #include <signal.h>
 
-#include "../mods.h"
 #include "../diagnostics.h"
 #include "../platform.h"
 #include "../rt.h"  // (GUEST / HEAP addresses: plat_mem_map_log)
 
 // ---- guest address space
-// The window's reservation, its commits and a code mod's shared pages and RW aliases are runtime/platform/windows_mem.c
+// The window's reservation, its commits, shared pages and aliases are runtime/platform/windows_mem.c
 // (its own file: tests/win_alias_test.c compiles that on a Linux host). These are what is left of the window here.
 extern uint64_t g_lo, g_hi;   // the window's bounds (windows_mem.c)
 extern bool g_report_crashes;  // the crash handler is installed (windows_mem.c's vectored handler asks)
@@ -359,9 +358,6 @@ void plat_fatal_notice(void) {
     static char text[2600];  // (the reason, what to try and the error line: runtime/diagnostics.c)
     diagnostics_fatal_text(text, sizeof text);
     size_t l = strlen(text);
-    if (mods_applied())
-        l += (size_t)snprintf(text + l, sizeof text - l, "\n\nMods are on. If this started with a new mod, move it out of "
-                              "the mods folder: mods made for a later version of the game (1.3.0) can crash 1.0.0.");
     snprintf(text + l, sizeof text - l, "\n\nLog: %s", g_log_path);
     diagnostics_fatal_dialog(text);
 }

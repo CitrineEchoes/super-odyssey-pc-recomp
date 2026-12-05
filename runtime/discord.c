@@ -1,5 +1,4 @@
-// Discord Rich Presence: "Playing Captain Toad PC Recomp", the kingdom Mario is in and the time played, on the
-// player's Discord profile (issue #76). No SDK: the Discord client listens on a local pipe / socket (discord-ipc-0..9)
+// Discord Rich Presence: "Playing Captain Toad PC Recomp" and the time played, on the player's Discord profile (issue #76). No SDK: the Discord client listens on a local pipe / socket (discord-ipc-0..9)
 // for frames of two little-endian 32-bit words (opcode, length) and a JSON body: opcode 0 the handshake
 // ({"v":1,"client_id":...}), opcode 1 commands (SET_ACTIVITY), opcode 2 a close (e.g. an unknown client id).
 //
@@ -32,33 +31,6 @@
 
 #define DISCORD_CLIENT_ID "1572040778073505872"  // the "Captain Toad PC Recomp" application on discord.com/developers
 
-// ---- the stage -> kingdom table (the game's internal stage names: <Kingdom>World<Part>Stage)
-static const struct { const char *prefix, *name; } k_kingdoms[] = {
-    {"CapWorld", "Cap Kingdom"},          {"WaterfallWorld", "Cascade Kingdom"}, {"SandWorld", "Sand Kingdom"},
-    {"LakeWorld", "Lake Kingdom"},        {"ForestWorld", "Wooded Kingdom"},     {"CloudWorld", "Cloud Kingdom"},
-    {"ClashWorld", "Lost Kingdom"},       {"CityWorld", "Metro Kingdom"},        {"SnowWorld", "Snow Kingdom"},
-    {"SeaWorld", "Seaside Kingdom"},      {"LavaWorld", "Luncheon Kingdom"},     {"BossRaidWorld", "Ruined Kingdom"},
-    {"SkyWorld", "Bowser's Kingdom"},     {"MoonWorld", "Moon Kingdom"},         {"PeachWorld", "Mushroom Kingdom"},
-    {"Special1World", "Dark Side"},       {"Special2World", "Darker Side"},
-};
-const char *discord_kingdom_of(const char *stage) {
-    if (!stage) return NULL;
-    for (size_t i = 0; i < sizeof k_kingdoms / sizeof *k_kingdoms; i++)
-        if (!strncmp(stage, k_kingdoms[i].prefix, strlen(k_kingdoms[i].prefix))) return k_kingdoms[i].name;
-    return NULL;  // (a sub-area with a name of its own - a moon's challenge stage: still in the last kingdom)
-}
-
-// ---- what to show (any thread writes, the presence thread reads)
-static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
-static const char *g_kingdom;  // (g_mx) English; NULL: not in a kingdom yet (the title screen)
-
-void discord_set_stage(const char *stage) {
-    const char *k = discord_kingdom_of(stage);
-    if (!k) return;
-    pthread_mutex_lock(&g_mx);
-    g_kingdom = k;
-    pthread_mutex_unlock(&g_mx);
-}
 
 // ---- the connection (the presence thread only)
 #ifdef _WIN32
@@ -284,10 +256,7 @@ static void *presence_thread(void *arg) {
                     LOG("[discord] disconnected (Discord closed?)\n");
                     next_try = now + (uint64_t)5 * 1000000000ull;
                 } else {
-                    pthread_mutex_lock(&g_mx);
-                    const char *k = g_kingdom;
-                    pthread_mutex_unlock(&g_mx);
-                    const char *details = tr(k ? k : "Title screen");
+                    const char *details = tr("Playing");
                     if (strcmp(details, shown)) {
                         if (send_activity(details, start_unix, ++nonce)) snprintf(shown, sizeof shown, "%s", details);
                         else { conn_close(); next_try = now + (uint64_t)5 * 1000000000ull; }

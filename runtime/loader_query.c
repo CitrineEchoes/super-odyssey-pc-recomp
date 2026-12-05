@@ -1,5 +1,4 @@
-// The loaded modules by name (runtime/rt.h loader_module). In a file of its own: tests/codemod_test.c stands in for it
-// (the modules it makes), and loader.c's loader_load then uses that (a program has one of them).
+// The loaded modules by name (runtime/rt.h loader_module). In a file of its own, so a test can stand in for it.
 #include <string.h>
 
 #include "rt.h"

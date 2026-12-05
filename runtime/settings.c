@@ -42,14 +42,13 @@ Settings g_settings = {
     .window_mode = BORDERLESS,  // (owner 2026-11-16: the first-start defaults, the same on Windows, Linux and the Steam Deck)
     .volume = 1.0f,
     .reverb = true,
-    .movie_audio = true,
     .discord_presence = false,  // (off until the player turns it on - owner 2026-11-17)
-    .online = false,            // (vanilla: no network and no code mod until a player turns Online multiplayer (SMOO-Plus) on)
+    .online = false,            // (vanilla: no network)
     .show_fps = false,
     .overlay_size = 1, .overlay_opacity = 80,
     .overlay_corner = OVERLAY_BOTTOM_LEFT,  // (owner 2026-11-20: the performance overlay bottom left by default)
     .overlay_gpu = true, .overlay_cpu = true, .overlay_ram = true, .overlay_graph = true, .overlay_hardware = true,
-    .overlay_render = true, .overlay_position = true,
+    .overlay_render = true,
 #ifdef __APPLE__
     .upscaler = UPSCALE_METALFX,
 #else
@@ -102,7 +101,6 @@ Settings g_settings = {
     .grade_bloom = 50,
     .mouse_sensitivity = 100,
     .mouse_sensitivity_y = 100,
-    .stick_camera_x = 100, .stick_camera_y = 100,
     .aniso = ANISO_GAME,  // (the game's own level, as on the Switch - owner 2026-11-16: the defaults look as the original)
     .frame_rate = FPS_60,
     .shader_preload = false,  // (it costs a lot of memory: nvn/vulkan/exec.c preload_room)
@@ -117,7 +115,6 @@ Settings g_settings = {
     .motion_gyro_sens = 100,
     .motion_shake_threshold = 0,
     .dsu = 0, .dsu_host = "127.0.0.1", .dsu_port = 26760, .dsu_slot = 0,
-    .skip_intro = true,
     .warmup = WARMUP_AUTO,  // (Long - every recorded pipeline ready before play - where the PC has the memory for it)
     .check_updates = true,
     .config_at_start = true,
@@ -145,10 +142,10 @@ bool settings_game_dynres(void) {
     }
     return v;
 }
-// Online multiplayer (SMOO-Plus): the console's network - the setting, or ODYSSEY_ONLINE=0 / 1 for one run (read once).
+// The console's network - the setting, or ODYSSEY_ONLINE=0 / 1 for one run (read once).
 // Vanilla is off: nn::nifm says the network is unavailable, so the game's online features carry on offline
 // (hle/nifm.c). bsd:u, bsd:s and sfdnsres are the socket and resolver services themselves and serve whatever the game asks
-// them for, as on the console. It is also what lets a known code mod run (runtime/mods.c: MOD_CODE_NEEDS_ONLINE).
+// them for, as on the console.
 bool settings_online(void) {
     static int v = -1;
     if (v < 0) {
@@ -188,7 +185,7 @@ static size_t utf8_cut(const char *s, char *out, size_t cap) {
 }
 // The account nickname (services/acc.c): ODYSSEY_PLAYER_NAME, else the setting, else "Link" - the vanilla Switch's -
 // cut to what a server is shown (the Switch's account nickname: 32 bytes of UTF-8, never a character split). Read once,
-// as the game and a code mod ask for it at boot: a change applies at the next start. Cut from the source: a snprintf
+// as the game asks for it at boot: a change applies at the next start. Cut from the source: a snprintf
 // into a buffer first leaves a longer name's character's first byte at its end.
 static char g_player_name[33];
 static bool g_player_name_read;  // (file scope: tests/settings_player_name_test.c starts over)
@@ -199,14 +196,6 @@ const char *settings_player_name(void) {
         utf8_cut(e && *e ? e : g_settings.player_name[0] ? g_settings.player_name : "Link", g_player_name, sizeof g_player_name - 1);
     }
     return g_player_name;
-}
-// The online mod's server choice (runtime/smooit.h): ODYSSEY_SMOO_SERVER, else the setting; "" = none, so the mod asks
-// with its own keyboard as it always did. Read when the keyboard appears (not once a start), so a server picked in the
-// menu fills in the mod's own "Change Server IP / Port" keyboards in the same run. ASCII ("host:port"); an unusable
-// value is ignored by the keyboard prefill.
-const char *settings_smoo_server(void) {
-    const char *e = getenv("ODYSSEY_SMOO_SERVER");
-    return e && *e ? e : g_settings.smoo_server;
 }
 static const char *const warmups[WARMUP_COUNT] = {"auto", "normal", "long"};
 
@@ -303,25 +292,6 @@ const char *settings_language_name(void) {
     return "English";
 }
 
-static char **g_mod_off;  // the switched-off mods' folders (relative to mods/)
-static int g_nmod_off;
-
-bool settings_mod_off(const char *id) {
-    for (int i = 0; i < g_nmod_off; i++)
-        if (!strcmp(g_mod_off[i], id)) return true;
-    return false;
-}
-
-void settings_set_mod_off(const char *id, bool off) {
-    for (int i = 0; i < g_nmod_off; i++) {
-        if (strcmp(g_mod_off[i], id)) continue;
-        if (!off) { free(g_mod_off[i]); g_mod_off[i] = g_mod_off[--g_nmod_off]; }
-        return;
-    }
-    if (!off) return;
-    g_mod_off = realloc(g_mod_off, sizeof *g_mod_off * (g_nmod_off + 1));
-    g_mod_off[g_nmod_off++] = strdup(id);
-}
 
 static bool g_settings_loaded;  // (file scope: tests/settings_player_name_test.c starts over)
 void settings_load(void) {
@@ -367,12 +337,10 @@ void settings_load(void) {
             for (int i = 0; i < VSYNC_COUNT; i++) if (!strcmp(val, v[i])) g_settings.vsync = i;
         }
         else if (!strcmp(key, "monitor")) { int m = atoi(val); g_settings.monitor = m >= 0 && m <= 64 ? m : 0; }
-        else if (!strcmp(key, "mod_off")) settings_set_mod_off(val, true);
         else if (!strcmp(key, "volume")) g_settings.volume = (float)atof(val);
         else if (!strcmp(key, "reverb")) g_settings.reverb = atoi(val) != 0;
         else if (!strcmp(key, "audio_output"))
             g_settings.audio_output = !strcmp(val, "stereo") ? AUDIO_OUT_STEREO : !strcmp(val, "5.1") ? AUDIO_OUT_SURROUND : AUDIO_OUT_AUTO;
-        else if (!strcmp(key, "movie_audio")) g_settings.movie_audio = atoi(val) != 0;
         else if (!strcmp(key, "show_fps")) g_settings.show_fps = atoi(val) != 0;
         else if (!strcmp(key, "adaptive_frame_rate")) g_settings.adaptive_fps = atoi(val) != 0;
         else if (!strcmp(key, "performance_overlay")) g_settings.performance_overlay = atoi(val) != 0;
@@ -385,7 +353,6 @@ void settings_load(void) {
         else if (!strcmp(key, "overlay_graph")) g_settings.overlay_graph = atoi(val) != 0;
         else if (!strcmp(key, "overlay_hardware")) g_settings.overlay_hardware = atoi(val) != 0;
         else if (!strcmp(key, "overlay_render")) g_settings.overlay_render = atoi(val) != 0;
-        else if (!strcmp(key, "overlay_position")) g_settings.overlay_position = atoi(val) != 0;
         else if (!strcmp(key, "vibration")) g_settings.rumble = atoi(val) != 0;
         else if (!strcmp(key, "vibration_strength")) { int v = atoi(val); g_settings.rumble_strength = v >= 25 && v <= 100 ? v : 100; }
         else if (!strcmp(key, "switch2")) { int v = atoi(val); g_settings.switch2 = v >= 0 && v <= 2 ? v : 0; }
@@ -398,7 +365,6 @@ void settings_load(void) {
                 memcpy(g_settings.motion_gyro_bias, b, sizeof b);
         }
         else if (!strcmp(key, "motion_shake_pad")) { int v = atoi(val); g_settings.motion_shake_pad = v >= -1 && v < 64 ? v : -1; }
-        else if (!strcmp(key, "shake_homing")) g_settings.shake_homing = atoi(val) != 0;
         else if (!strcmp(key, "dsu")) g_settings.dsu = atoi(val) != 0;
         else if (!strcmp(key, "dsu_host")) snprintf(g_settings.dsu_host, sizeof g_settings.dsu_host, "%s", *val ? val : "127.0.0.1");
         else if (!strcmp(key, "dsu_port")) { int v = atoi(val); g_settings.dsu_port = v > 0 && v < 65536 ? v : 26760; }
@@ -446,7 +412,6 @@ void settings_load(void) {
         else if (!strcmp(key, "frame_generation")) g_settings.frame_gen = atoi(val) ? FG_FSR : FG_OFF;  // (0.2.12 dev)
         else if (!strcmp(key, "frame_gen")) g_settings.frame_gen = !strcmp(val, "fsr") ? FG_FSR : !strcmp(val, "dlss") ? FG_DLSS : FG_OFF;
         else if (!strcmp(key, "hud_position")) g_settings.hud_edges = strcmp(val, "centered") != 0;
-        else if (!strcmp(key, "narrow_view")) g_settings.narrow_full = !strcmp(val, "full");
         else if (!strcmp(key, "low_latency")) { int v = atoi(val); g_settings.low_latency = v >= 0 && v <= 2 ? v : 0; }
         else if (!strcmp(key, "fsr3_mode")) g_settings.fsr3_mode = named_option(val, fsr3_modes, DLSS_MODE_COUNT);
         else if (!strcmp(key, "fsr4_mode")) g_settings.fsr4_mode = named_option(val, fsr3_modes, DLSS_MODE_COUNT);
@@ -484,10 +449,7 @@ void settings_load(void) {
         else if (!strcmp(key, "motion_blur")) g_settings.motion_blur = atoi(val) != 0;
         else if (!strcmp(key, "fov")) g_settings.fov = atoi(val) < 70 ? 70 : atoi(val) > 150 ? 150 : atoi(val);
         else if (!strcmp(key, "shadow_soft")) g_settings.shadow_soft = atoi(val) != 0;
-        else if (!strcmp(key, "shadow_distance")) g_settings.shadow_distance = atoi(val) < 0 ? 0 : atoi(val) > 2 ? 2 : atoi(val);
         else if (!strcmp(key, "snapshot_full_rate")) g_settings.snapshot_full_rate = atoi(val) != 0;
-        else if (!strcmp(key, "mouse_no_recenter")) g_settings.mouse_no_recenter = atoi(val) != 0;
-        else if (!strcmp(key, "first_person_mario")) g_settings.first_person_mario = atoi(val) != 0;
         else if (!strcmp(key, "hud_quality")) g_settings.hud_quality = !strcmp(val, "high") || atoi(val) > 0;
         else if (!strcmp(key, "hud_sharpen")) {}  // (0.4.4 - 0.5.4: the sharpening HUD quality replaced; not carried over)
         else if (!strcmp(key, "aspect")) {
@@ -518,8 +480,6 @@ void settings_load(void) {
         // (the nickname as typed: spaces inside it stay, only the line's ending was trimmed. 32 bytes at most - a
         // character cut there is dropped where it is used, settings_player_name)
         else if (!strcmp(key, "player_name")) snprintf(g_settings.player_name, sizeof g_settings.player_name, "%s", val);
-        // (the online mod's server, "host:port"; empty = no choice. ASCII, so a plain snprintf is enough)
-        else if (!strcmp(key, "smoo_server")) snprintf(g_settings.smoo_server, sizeof g_settings.smoo_server, "%s", val);
         else if (!strcmp(key, "hdr")) g_settings.hdr = atoi(val) != 0;
         else if (!strcmp(key, "hdr_peak")) g_settings.hdr_peak = clampi(atoi(val), 400, 10000);
         else if (!strcmp(key, "hdr_game_white")) g_settings.hdr_game_white = clampi(atoi(val), 80, 500);
@@ -550,7 +510,6 @@ void settings_load(void) {
                 if (abs(settings_fps_hz(i) - want) < abs(settings_fps_hz(best) - want)) best = i;
             g_settings.frame_rate = best;
         }
-        else if (!strcmp(key, "skip_intro")) g_settings.skip_intro = atoi(val) != 0;
         else if (!strcmp(key, "warmup")) g_settings.warmup = named_option(val, warmups, WARMUP_COUNT);
         else if (!strcmp(key, "mute_unfocused")) g_settings.mute_unfocused = atoi(val) != 0;
         else if (!strcmp(key, "discord_presence")) g_settings.discord_presence = atoi(val) != 0;
@@ -569,12 +528,6 @@ void settings_load(void) {
         }
         else if (!strcmp(key, "mouse_invert_x")) g_settings.mouse_invert_x = atoi(val) != 0;
         else if (!strcmp(key, "mouse_invert_y")) g_settings.mouse_invert_y = atoi(val) != 0;
-        else if (!strcmp(key, "stick_camera_x"))
-            g_settings.stick_camera_x = atoi(val) < 25 ? 25 : atoi(val) > 400 ? 400 : atoi(val);
-        else if (!strcmp(key, "stick_camera_y"))
-            g_settings.stick_camera_y = atoi(val) < 25 ? 25 : atoi(val) > 400 ? 400 : atoi(val);
-        else if (!strcmp(key, "stick_camera_invert_x")) g_settings.stick_camera_invert_x = atoi(val) != 0;
-        else if (!strcmp(key, "stick_camera_invert_y")) g_settings.stick_camera_invert_y = atoi(val) != 0;
         else if (!strcmp(key, "button_prompts"))
             g_settings.prompts = !strcmp(val, "controller") ? PROMPTS_CONTROLLER : !strcmp(val, "keyboard") ? PROMPTS_KEYBOARD :
                                  !strcmp(val, "switch") ? PROMPTS_SWITCH : !strcmp(val, "xbox") ? PROMPTS_XBOX :
@@ -623,7 +576,6 @@ void settings_save(void) {
     fprintf(f, "reverb = %d\n", g_settings.reverb);
     fprintf(f, "audio_output = %s\n", g_settings.audio_output == AUDIO_OUT_STEREO ? "stereo" :
                                       g_settings.audio_output == AUDIO_OUT_SURROUND ? "5.1" : "auto");
-    fprintf(f, "movie_audio = %d\n", g_settings.movie_audio);
     fprintf(f, "show_fps = %d\n", g_settings.show_fps);
     fprintf(f, "adaptive_frame_rate = %d\n", g_settings.adaptive_fps);
     fprintf(f, "performance_overlay = %d\n", g_settings.performance_overlay);
@@ -631,8 +583,7 @@ void settings_save(void) {
             g_settings.overlay_size, g_settings.overlay_opacity);
     fprintf(f, "overlay_gpu = %d\noverlay_cpu = %d\noverlay_ram = %d\noverlay_graph = %d\n", g_settings.overlay_gpu,
             g_settings.overlay_cpu, g_settings.overlay_ram, g_settings.overlay_graph);
-    fprintf(f, "overlay_hardware = %d\noverlay_render = %d\noverlay_position = %d\n", g_settings.overlay_hardware,
-            g_settings.overlay_render, g_settings.overlay_position);
+    fprintf(f, "overlay_hardware = %d\noverlay_render = %d\n", g_settings.overlay_hardware, g_settings.overlay_render);
     fprintf(f, "vibration = %d\n", g_settings.rumble);
     fprintf(f, "vibration_strength = %d\n", g_settings.rumble_strength);
     fprintf(f, "switch2 = %d\n", g_settings.switch2);
@@ -643,7 +594,6 @@ void settings_save(void) {
             g_settings.motion_gyro_bias[2]);
     fprintf(f, "motion_shake_pad = %d\n", g_settings.motion_shake_pad);
     fprintf(f, "motion_shake_key = %d\n", g_settings.motion_shake_key);
-    fprintf(f, "shake_homing = %d\n", g_settings.shake_homing);
     fprintf(f, "dsu = %d\ndsu_host = %s\ndsu_port = %d\ndsu_slot = %d\n", g_settings.dsu, g_settings.dsu_host, g_settings.dsu_port,
             g_settings.dsu_slot);
     fprintf(f, "spin_pad = %d\nspin_key = %d\nshot_pad = %d\nshot_key = %d\n", g_settings.spin_pad, g_settings.spin_key,
@@ -655,13 +605,10 @@ void settings_save(void) {
             g_settings.walk_mode, g_settings.walk_speed);
     fprintf(f, "mouse_smoothing = %d\n", g_settings.mouse_smoothing);
     fprintf(f, "amiibo = %d\n", g_settings.amiibo);
-    fprintf(f, "mouse_no_recenter = %d\n", g_settings.mouse_no_recenter);
     fprintf(f, "motion_blur = %d\n", g_settings.motion_blur);
     fprintf(f, "snapshot_full_rate = %d\n", g_settings.snapshot_full_rate);
     fprintf(f, "fov = %d\n", g_settings.fov);
     fprintf(f, "shadow_soft = %d\n", g_settings.shadow_soft);
-    fprintf(f, "shadow_distance = %d\n", g_settings.shadow_distance);
-    fprintf(f, "first_person_mario = %d\n", g_settings.first_person_mario);
     fprintf(f, "stick_deadzone_left = %d\n", g_settings.stick_deadzone_l);
     fprintf(f, "stick_deadzone_right = %d\n", g_settings.stick_deadzone_r);
     fprintf(f, "stick_range_left = %d\n", g_settings.stick_range_l);
@@ -676,7 +623,6 @@ void settings_save(void) {
     fprintf(f, "frame_gen = %s\n", g_settings.frame_gen == FG_FSR ? "fsr" : g_settings.frame_gen == FG_DLSS ? "dlss" : "off");
     fprintf(f, "low_latency = %d\n", g_settings.low_latency);
     fprintf(f, "hud_position = %s\n", g_settings.hud_edges ? "edges" : "centered");
-    fprintf(f, "narrow_view = %s\n", g_settings.narrow_full ? "full" : "cropped");
     fprintf(f, "temporal_backend = %s\n", temporal_backends[g_settings.temporal_backend]);
     fprintf(f, "fsr3_mode = %s\n", fsr3_modes[g_settings.fsr3_mode]);
     fprintf(f, "fsr3_sharpness = %d\n", g_settings.fsr3_sharpness);
@@ -712,7 +658,6 @@ void settings_save(void) {
     fprintf(f, "low_gpu_memory = %d\n", g_settings.low_gpu_memory);
     fprintf(f, "gpu = %s\n", g_settings.gpu[0] ? g_settings.gpu : "auto");
     fprintf(f, "player_name = %s\n", g_settings.player_name);
-    fprintf(f, "smoo_server = %s\n", g_settings.smoo_server);
     fprintf(f, "hdr = %d\n", g_settings.hdr);
     fprintf(f, "hdr_peak = %d\n", g_settings.hdr_peak);
     fprintf(f, "hdr_game_white = %d\n", g_settings.hdr_game_white);
@@ -734,7 +679,6 @@ void settings_save(void) {
     fprintf(f, "arrival_barriers = %d\n", g_settings.arrival_barriers);
     fprintf(f, "arrival_precreate = %d\n", g_settings.arrival_precreate);
     fprintf(f, "arrival_submit = %d\n", g_settings.arrival_submit);
-    fprintf(f, "skip_intro = %d\n", g_settings.skip_intro);
     fprintf(f, "warmup = %s\n", warmups[g_settings.warmup >= 0 && g_settings.warmup < WARMUP_COUNT ? g_settings.warmup : 0]);
     fprintf(f, "mute_unfocused = %d\n", g_settings.mute_unfocused);
     fprintf(f, "discord_presence = %d\n", g_settings.discord_presence);
@@ -747,10 +691,6 @@ void settings_save(void) {
     fprintf(f, "mouse_sensitivity_y = %d\n", g_settings.mouse_sensitivity_y);
     fprintf(f, "mouse_invert_x = %d\n", g_settings.mouse_invert_x);
     fprintf(f, "mouse_invert_y = %d\n", g_settings.mouse_invert_y);
-    fprintf(f, "stick_camera_x = %d\n", g_settings.stick_camera_x);
-    fprintf(f, "stick_camera_y = %d\n", g_settings.stick_camera_y);
-    fprintf(f, "stick_camera_invert_x = %d\n", g_settings.stick_camera_invert_x);
-    fprintf(f, "stick_camera_invert_y = %d\n", g_settings.stick_camera_invert_y);
     fprintf(f, "button_prompts = %s\n", g_settings.prompts == PROMPTS_CONTROLLER ? "controller" :
                                         g_settings.prompts == PROMPTS_KEYBOARD ? "keyboard" :
                                         g_settings.prompts == PROMPTS_SWITCH ? "switch" :
@@ -767,7 +707,6 @@ void settings_save(void) {
     fprintf(f, "language = %s\n", g_language_codes[g_settings.language > LANG_AUTO && g_settings.language < N_LANGUAGES
                                                      ? g_settings.language : LANG_AUTO]);
     fprintf(f, "menu_language = %s\n", g_settings.menu_language > 0 && g_settings.menu_language < N_LANGUAGES ? g_language_codes[g_settings.menu_language] : "auto");
-    for (int i = 0; i < g_nmod_off; i++) fprintf(f, "mod_off = %s\n", g_mod_off[i]);
     bind_settings_save(f);
     fclose(f);
 }
@@ -809,8 +748,8 @@ int settings_game_hz(void) { return settings_fps_hz(g_settings.frame_rate); }
 
 // "Restore defaults" (#173; the configuration program and the start page): every setting back to the first-start one,
 // with the picture and the timing as the Switch's - only the window stays fullscreen at the display's resolution (the
-// first-start window already is). The three first-start extras the Switch doesn't have go off here: smooth gradients
-// (deband), the skipped Joy-Con tips screen (skip_intro) and the early frame hand-off (early_fences). The shader warm-up
+// first-start window already is). The two first-start extras the Switch doesn't have go off here: smooth gradients
+// (deband) and the early frame hand-off (early_fences). The shader warm-up
 // stays: it only prepares shaders before play, which the Switch's precompiled ones never need. Kept, as the player's own
 // and not the picture's: the controls (and the bindings, a file section of their own), the languages, the chosen
 // graphics card and display, the volume, the start page, update checks and Discord. The old file is kept beside it as
@@ -827,10 +766,10 @@ void settings_restore_controls(void) {
     DEF(motion); DEF(motion_invert_x); DEF(motion_invert_y); DEF(motion_gyro_sens); DEF(motion_shake_threshold);
     DEF(controller_style); DEF(dsu); DEF(rumble); DEF(rumble_strength); DEF(switch2);
     DEF(stick_deadzone_l); DEF(stick_deadzone_r); DEF(stick_range_l); DEF(stick_range_r);
-    DEF(walk_mode); DEF(walk_speed); DEF(stick_camera_x); DEF(stick_camera_y);
-    DEF(stick_camera_invert_x); DEF(stick_camera_invert_y); DEF(shake_homing); DEF(amiibo); DEF(first_person_mario);
+    DEF(walk_mode); DEF(walk_speed);
+    DEF(amiibo);
     DEF(mouse_camera); DEF(mouse_menus); DEF(mouse_sensitivity); DEF(mouse_sensitivity_y); DEF(mouse_smoothing);
-    DEF(mouse_invert_x); DEF(mouse_invert_y); DEF(mouse_no_recenter); DEF(prompts); DEF(skip_intro);
+    DEF(mouse_invert_x); DEF(mouse_invert_y); DEF(prompts);
 #undef DEF
     settings_save();
     LOG("[settings] restored the control defaults\n");
@@ -867,28 +806,26 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     g_settings = g_first_start;
     if (plat_is_steam_deck()) settings_steam_deck();
     g_settings.deband = false;
-    g_settings.skip_intro = false;
     g_settings.early_fences = 0;
     // the player's own
 #define KEEP(f) g_settings.f = keep.f
     KEEP(motion); KEEP(motion_shake_pad); KEEP(motion_invert_x); KEEP(motion_invert_y); KEEP(motion_shake_key);
     memcpy(g_settings.motion_gyro_bias, keep.motion_gyro_bias, sizeof keep.motion_gyro_bias);
-    KEEP(spin_pad); KEEP(spin_key); KEEP(shot_pad); KEEP(shot_key); KEEP(amiibo); KEEP(first_person_mario);
+    KEEP(spin_pad); KEEP(spin_key); KEEP(shot_pad); KEEP(shot_key); KEEP(amiibo);
     KEEP(up_pad); KEEP(up_key); KEEP(down_pad); KEEP(down_key); KEEP(controller_style);
     KEEP(walk_pad); KEEP(walk_key); KEEP(walk_mode); KEEP(walk_speed);
-    KEEP(mouse_no_recenter); KEEP(mouse_smoothing); KEEP(rumble); KEEP(rumble_strength); KEEP(switch2);
+    KEEP(mouse_smoothing); KEEP(rumble); KEEP(rumble_strength); KEEP(switch2);
     KEEP(stick_deadzone_l); KEEP(stick_deadzone_r); KEEP(stick_range_l); KEEP(stick_range_r); KEEP(motion_gyro_sens);
-    KEEP(shake_homing); KEEP(dsu); KEEP(dsu_port); KEEP(dsu_slot);
+    KEEP(dsu); KEEP(dsu_port); KEEP(dsu_slot);
     memcpy(g_settings.dsu_host, keep.dsu_host, sizeof keep.dsu_host);
     KEEP(motion_shake_threshold); KEEP(mouse_camera); KEEP(mouse_menus); KEEP(mouse_sensitivity);
-    KEEP(mouse_sensitivity_y); KEEP(mouse_invert_x); KEEP(mouse_invert_y); KEEP(stick_camera_x); KEEP(stick_camera_y);
-    KEEP(stick_camera_invert_x); KEEP(stick_camera_invert_y); KEEP(prompts); KEEP(language); KEEP(menu_language);
+    KEEP(mouse_sensitivity_y); KEEP(mouse_invert_x); KEEP(mouse_invert_y);
+    KEEP(prompts); KEEP(language); KEEP(menu_language);
     KEEP(monitor); KEEP(volume); KEEP(mute_unfocused); KEEP(config_at_start); KEEP(check_updates); KEEP(discord_presence);
     KEEP(online);
 #undef KEEP
     memcpy(g_settings.gpu, keep.gpu, sizeof keep.gpu);
     memcpy(g_settings.player_name, keep.player_name, sizeof keep.player_name);
-    memcpy(g_settings.smoo_server, keep.smoo_server, sizeof keep.smoo_server);  // (the player's server choice, as the name)
     settings_save();
     LOG("[settings] restored the defaults (as the Switch)%s%s\n", backup && backup[0] ? "; the old settings kept as " : "",
         backup && backup[0] ? backup : "");

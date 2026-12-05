@@ -13,9 +13,6 @@ int input_cappy_family(void);
 void input_cappy_assign(uint32_t id); // zero disconnects player two
 void input_cappy_service(uint32_t primary_id);
 bool input_cappy_event(const union SDL_Event *event);
-void input_cappy_tick_begin(void);
-void input_cappy_tick_end(void);
-void input_cappy_reset_presses(void);
 bool input_cappy_state(void *state, bool menu);
 void input_cappy_rumble(float low, float high);
 bool input_cappy_test_device(uint32_t id); // only process-local test devices

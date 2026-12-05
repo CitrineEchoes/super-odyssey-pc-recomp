@@ -1,23 +1,21 @@
-// The Windows guest address space (runtime/platform.h): the window is reserved up front and committed per region, or -
-// with a code mod - as 64 KB placeholders, so a section's pages can be mapped at a module's own address and mapped again
-// as the mod's RW alias (plat_share / plat_alias). Its own file: tests/win_alias_test.c compiles it on a Linux host (with
-// a stub codemod_peek), and windows.c has no use for any of it.
+// The Windows guest address space (runtime/platform.h): the window is reserved up front and committed per region. The
+// placeholder path below (64 KB placeholders, so a section's pages can be mapped at a module's own address and mapped
+// again as an alias: plat_share / plat_alias) was for code mods, removed: nothing takes it now. Its own file:
+// tests/win_alias_test.c compiles it on a Linux host, and windows.c has no use for any of it.
 //
 // Placeholders (Windows 10 1803): VirtualAlloc2(MEM_RESERVE | MEM_RESERVE_PLACEHOLDER) reserves pages without backing
 // them, and a view of a pagefile-backed section can replace exactly one placeholder (MapViewOfFile3,
 // MEM_REPLACE_PLACEHOLDER). A placeholder can't start or end inside an older reservation, so the window has to be
-// reserved as placeholders before anything is mapped into it - plat_reserve_guest asks codemod_peek (runtime/codemod.c)
-// whether a code mod could load this start. A plain start keeps the reservation and the write tracking it has today.
+// reserved as placeholders before anything is mapped into it. plat_reserve_guest makes the plain reservation (with write
+// tracking).
 #include <windows.h>
 #include <stdio.h>
 
 #include "../platform.h"
 
-bool codemod_peek(void);  // runtime/codemod.c: could a known, switched-on code mod load this start?
-
 // VirtualAlloc2 / MapViewOfFile3 / UnmapViewOfFile2 are exported by kernelbase.dll (Windows 10 1803+), not by the
 // kernel32.lib older SDKs link against: looked up at run time, so an older Windows still starts (with the plain
-// reservation; main.c then switches a code mod off, as it always did).
+// reservation).
 typedef PVOID (WINAPI *VirtualAlloc2Fn)(HANDLE, PVOID, SIZE_T, ULONG, ULONG, MEM_EXTENDED_PARAMETER *, ULONG);
 typedef PVOID (WINAPI *MapViewOfFile3Fn)(HANDLE, HANDLE, PVOID, ULONG64, SIZE_T, ULONG, ULONG, MEM_EXTENDED_PARAMETER *, ULONG);
 typedef BOOL (WINAPI *UnmapViewOfFile2Fn)(HANDLE, PVOID, ULONG);
@@ -47,7 +45,7 @@ static bool placeholders_available(void) {
 
 // The guest window, and how it was reserved. The bounds are shared with windows.c (plat_guest_bytes, plat_mem_map_log).
 uint64_t g_lo, g_hi;
-static bool g_placeholders;   // the window is 64 KB placeholders (a code mod may need aliases)
+static bool g_placeholders;   // the window is 64 KB placeholders (never now: see the top)
 static bool g_write_watch;    // the plain reservation tracks writes (the renderer's vertex / index cache)
 bool g_report_crashes;        // windows.c plat_crash_handler_install: the crash handler (and rt_fault_watch) is in
 #define COMMIT_CHUNK 0x10000ull  // the allocation granularity: placeholders, sections and views start and end on it
@@ -192,21 +190,6 @@ static LONG CALLBACK vectored_handler(EXCEPTION_POINTERS *ep) {
 }
 
 bool plat_reserve_guest(uint64_t lo, uint64_t hi) {
-    // A code mod's LibHakkun maps an RW alias of every module's .text and .rodata (platform.h plat_share / plat_alias):
-    // on Windows that only works with placeholders, and they can't be made inside an older reservation. Ask first, then
-    // reserve; a start without a code mod keeps exactly the reservation (and write tracking) it has today.
-    if (codemod_peek() && placeholders_available()) {
-        void *p = pVirtualAlloc2(NULL, (void *)(uintptr_t)lo, (SIZE_T)(hi - lo), MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
-                                 PAGE_NOACCESS, NULL, 0);
-        if (p == (void *)(uintptr_t)lo) {
-            g_lo = lo, g_hi = hi, g_placeholders = true;
-            AddVectoredExceptionHandler(1, vectored_handler);
-            fprintf(stderr, "[plat] guest window %llx-%llx: placeholders (a code mod's RW aliases)\n",
-                    (unsigned long long)lo, (unsigned long long)hi);
-            return true;
-        }
-        fprintf(stderr, "[plat] the guest window's placeholder reservation failed (%lu): a plain window\n", GetLastError());
-    }
     g_placeholders = false;
     void *p = VirtualAlloc((void *)(uintptr_t)lo, hi - lo, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_READWRITE);
     if (p == (void *)(uintptr_t)lo) g_write_watch = true;
@@ -218,7 +201,6 @@ bool plat_reserve_guest(uint64_t lo, uint64_t hi) {
     return true;
 }
 
-// (Windows: one reservation from the code mod's rtld slot to the window's end, as it always was: nothing extra here)
 bool plat_reserve_guest_space(uint64_t lo, uint64_t hi) { return plat_reserve_guest(lo, hi); }
 
 void plat_commit(uint64_t addr, uint64_t size) {

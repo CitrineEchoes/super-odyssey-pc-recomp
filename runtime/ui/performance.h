@@ -24,9 +24,6 @@ VulkanOverlayStats vk_overlay_stats(void);
 void vk_overlay_memory(uint64_t used, uint64_t budget);
 void vk_overlay_resolution(unsigned render_w, unsigned render_h, unsigned out_w, unsigned out_h);
 
-// Mario's position in the stage (runtime/hle/odyssey_120.c), in the game's units; false: none in the last half second
-bool odyssey_player_position(float p[3]);
-
 #ifdef __cplusplus
 }
 #endif

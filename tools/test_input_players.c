@@ -14,10 +14,8 @@ int16_t g_bind_pad[BIND_PAD_COUNT] = {SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTO
     SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
     PADB_LTRIGGER, PADB_RTRIGGER, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK,
     SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_DOWN};
-static bool native;
 static int notifications;
 static Uint16 rumble_l, rumble_h;
-bool odyssey_native_120_enabled(void) { return native; }
 void input_cappy_style_changed(void) { notifications++; }
 void input_cappy_test_primary(uint32_t id) { (void)id; }
 uint32_t input_primary_id(void) { return 0; }
@@ -71,22 +69,6 @@ int main(void) {
     assert(SDL_SetJoystickVirtualAxis(j2, SDL_GAMEPAD_AXIS_LEFTY, -2000));
     events(); input_cappy_service(mario);
     s = state(false); assert(!s.axes[0] && !s.axes[1]); // radial deadzone
-
-    // A press and release between gameplay polls remains visible for one tick.
-    assert(SDL_SetJoystickVirtualButton(j2, SDL_GAMEPAD_BUTTON_EAST, false));
-    events(); input_cappy_service(mario);
-    native = true;
-    assert(SDL_SetJoystickVirtualButton(j2, SDL_GAMEPAD_BUTTON_EAST, true)); events();
-    assert(SDL_SetJoystickVirtualButton(j2, SDL_GAMEPAD_BUTTON_EAST, false)); events();
-    input_cappy_tick_begin(); assert(state(false).buttons & 1); assert(state(false).buttons & 1);
-    input_cappy_tick_end(); assert(!(state(false).buttons & 1));
-    input_cappy_tick_begin(); assert(!(state(false).buttons & 1)); input_cappy_tick_end();
-    assert(SDL_SetJoystickVirtualButton(j2, SDL_GAMEPAD_BUTTON_EAST, true)); events();
-    input_cappy_tick_begin();
-    assert(SDL_SetJoystickVirtualButton(j2, SDL_GAMEPAD_BUTTON_EAST, false)); events();
-    assert(state(false).buttons & 1);
-    input_cappy_reset_presses(); assert(!(state(false).buttons & 1)); // menu takes ownership mid-tick
-    input_cappy_tick_end();
 
     g_bind_pad[BIND_A] = SDL_GAMEPAD_BUTTON_WEST;
     assert(SDL_SetJoystickVirtualButton(j2, SDL_GAMEPAD_BUTTON_WEST, true)); events();

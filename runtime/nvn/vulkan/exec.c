@@ -14,7 +14,6 @@
 
 #include "../../kernel.h"
 #include "../../paths.h"
-#include "../../odyssey_pose.h"
 #include "shaders.h"
 #include "vk.h"
 #include "dlss_probe.h"
@@ -1824,10 +1823,7 @@ static bool builds_block(void) {  // (the scene state: warming up, or ODYSSEY_SY
     static int v = -2;
     if (v == -2) { const char *e = getenv("ODYSSEY_SYNC_SHADERS"); v = e ? atoi(e) != 0 : -1; }
     if (v >= 0) return v;
-    if (g_settings.shader_wait) return true;  // (menu, Video: While a shader loads = Wait)
-    if (!game_is_odyssey()) return false;
-    extern bool odyssey_scene_warming(void);
-    return odyssey_scene_warming();
+    return g_settings.shader_wait;  // (menu, Video: While a shader loads = Wait)
 }
 // ... and whether the draw at hand waits: while a scene warms up only the draws whose output may be drawn once
 // (draw_: full-screen passes, 3D / layered targets - the color grading map, environment probes - and small ones) wait;
@@ -3790,12 +3786,11 @@ static bool preload_room(void) {
 // screen waited for), and the stall watch: a thread that writes what the game is doing whenever no frame has been
 // shown for 5 s, then 10, 20, 40 .. s - a draw waiting for a build, shader jobs queued, the start-up warm-up, the CPU
 // the process used meanwhile (cores busy with no waits: the game's own code, loading or computing).
-extern const char *odyssey_stage_name(void);
 static void wait_report(Prog *p, double ms, int state) {
     static _Atomic int n;
     if (atomic_fetch_add(&n, 1) >= 200) return;
-    LOG("[wait] frame %llu (%s): a draw waited %.0f ms for its shaders%s - program vs %llx fs %llx, step %d, %d shader jobs queued or running\n",
-        (unsigned long long)renderer_present_count(), odyssey_stage_name(), ms, state == 0 ? " and gave up" : state == 2 ? " (they failed)" : "",
+    LOG("[wait] frame %llu: a draw waited %.0f ms for its shaders%s - program vs %llx fs %llx, step %d, %d shader jobs queued or running\n",
+        (unsigned long long)renderer_present_count(), ms, state == 0 ? " and gave up" : state == 2 ? " (they failed)" : "",
         p ? (unsigned long long)p->code[0] : 0ull, p ? (unsigned long long)p->code[1] : 0ull, p ? atomic_load(&p->step) : -1,
         atomic_load(&g_shader_jobs));
 }
@@ -3821,10 +3816,8 @@ static void *stall_watch(void *a) {
         char wait[160] = "no draw waiting for shaders";
         if (ws) snprintf(wait, sizeof wait, "a draw waiting %.1f s for program fs %llx (step %d)", (now - ws) / 1e9,
                          p ? (unsigned long long)p->code[1] : 0ull, p ? atomic_load(&p->step) : -1);
-        extern bool odyssey_scene_warming(void);
-        LOG("[stall] no frame for %.0f s (frame %llu, %s%s): %s; %d shader jobs queued or running; start-up warm-up %s; CPU used meanwhile: %.1f cores\n",
-            (now - since) / 1e9, (unsigned long long)n, odyssey_stage_name(), game_is_odyssey() && odyssey_scene_warming() ? ", a scene loading" : "",
-            wait, atomic_load(&g_shader_jobs), atomic_load(&g_stall_bg) ? "running in the background" : "not running",
+        LOG("[stall] no frame for %.0f s (frame %llu): %s; %d shader jobs queued or running; start-up warm-up %s; CPU used meanwhile: %.1f cores\n",
+            (now - since) / 1e9, (unsigned long long)n, wait, atomic_load(&g_shader_jobs), atomic_load(&g_stall_bg) ? "running in the background" : "not running",
             now > t_cpu ? (double)(cpu - cpu0) / (double)(now - t_cpu) : 0.0);
         // (once a session, 20 s in: what each game thread waits on and where - #188's hang at the 82nd picture said
         // only that one core stayed busy; a player's log then shows where it is stuck)
@@ -4760,7 +4753,7 @@ typedef struct {
 
 // state: 0 building, 1 ready, 2 failed. async_link: built on a worker and its draws skipped until ready, never waited
 // for (the huge shader; a fill mode's first library - see FillRec)
-typedef struct { PipeKey k; VkPipeline pipe; _Atomic int state; bool recorded, first_scene, async_link; } Pipe;
+typedef struct { PipeKey k; VkPipeline pipe; _Atomic int state; bool recorded, async_link; } Pipe;
 #define PIPE_TAB 65536  // (as PROG_TAB)
 static struct { uint64_t key; Pipe *pipe; } pipe_tab[PIPE_TAB];
 
@@ -6570,12 +6563,6 @@ static uint32_t pipe_recipe_count, pipe_recipe_saved;
 static pthread_mutex_t pipe_recipe_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t pipe_recipe_io = PTHREAD_MUTEX_INITIALIZER;
 static bool pipe_prewarm_enabled;
-enum { FIRST_SCENE_PIPELINES = 1024 };
-#define FIRST_SCENE_CACHE "cache/first-scene-pipelines.bin"
-static uint64_t first_scene_keys[FIRST_SCENE_PIPELINES];
-static uint32_t first_scene_count;
-static _Atomic bool first_scene_ready;
-static bool first_scene_saved;
 static struct { uint64_t hash; Prog *prog; } warm_programs[PIPE_TAB];
 #define COMPUTE_WARM_SLOTS 4096
 static struct { uint64_t hash; VkPipeline pipe; Prog *prog; } compute_warm[COMPUTE_WARM_SLOTS];
@@ -6592,53 +6579,6 @@ static PipeRecipe pipe_recipe(const PipeKey *k) {
 static uint64_t pipe_recipe_hash(const PipeRecipe *r) {
     uint64_t hash = hash_words(0xcbf29ce484222325ull, r, sizeof *r);
     return hash ? hash : 1;
-}
-
-static uint32_t load_first_scene_keys(uint64_t keys[FIRST_SCENE_PIPELINES]) {
-    FILE *f = fopen(FIRST_SCENE_CACHE, "rb");
-    if (!f) return 0;
-    PipeRecipeHeader h;
-    bool ok = fread(&h, sizeof h, 1, f) == 1 && h.version == 1 && h.size == sizeof *keys &&
-              h.count <= FIRST_SCENE_PIPELINES && !memcmp(h.uuid, g_vk.props.pipelineCacheUUID, sizeof h.uuid) &&
-              fread(keys, sizeof *keys, h.count, f) == h.count && fgetc(f) == EOF &&
-              hash_words(0, keys, h.count * sizeof *keys) == h.checksum;
-    fclose(f);
-    return ok ? h.count : 0;
-}
-
-static void record_first_scene_pipeline(Pipe *pipe, uint64_t key) {
-    if (atomic_load_explicit(&first_scene_ready, memory_order_relaxed) || !game_is_odyssey()) return;
-    extern int odyssey_first_scene_warmup(void);
-    int phase = odyssey_first_scene_warmup();
-    if (phase == 1 && !pipe->first_scene) {
-        pipe->first_scene = true;
-        if (first_scene_count < FIRST_SCENE_PIPELINES) first_scene_keys[first_scene_count++] = key;
-    }
-    if (phase == 2 || first_scene_count == FIRST_SCENE_PIPELINES) {
-        atomic_store(&first_scene_ready, true);
-        if (first_scene_count) atomic_fetch_add(&g_lists_dirty, 1);
-    }
-}
-
-// The renderer publishes the list once. The existing cache writer persists it off the render thread.
-static void save_first_scene_keys(void) {
-    if (first_scene_saved || !atomic_load(&first_scene_ready) || !first_scene_count) return;
-    uint64_t old[FIRST_SCENE_PIPELINES];
-    size_t bytes = first_scene_count * sizeof *first_scene_keys;
-    if (load_first_scene_keys(old) == first_scene_count && !memcmp(old, first_scene_keys, bytes)) {
-        first_scene_saved = true;
-        return;
-    }
-    PipeRecipeHeader h = {.version = 1, .size = sizeof *first_scene_keys, .count = first_scene_count,
-                          .checksum = hash_words(0, first_scene_keys, bytes)};
-    memcpy(h.uuid, g_vk.props.pipelineCacheUUID, sizeof h.uuid);
-    FILE *f = fopen(FIRST_SCENE_CACHE ".tmp", "wb");
-    if (!f) return;
-    bool ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(first_scene_keys, 1, bytes, f) == bytes;
-    ok = fclose(f) == 0 && ok;
-    first_scene_saved = ok && SDL_RenamePath(FIRST_SCENE_CACHE ".tmp", FIRST_SCENE_CACHE);
-    if (!first_scene_saved) remove(FIRST_SCENE_CACHE ".tmp");
-    else LOG("[vk] saved %u first-scene pipeline priorities\n", first_scene_count);
 }
 
 static PipeRecipe compute_recipe(uint64_t spv, const uint32_t local[3]) {
@@ -6744,7 +6684,6 @@ static void prewarm_prepared_compute(void) {
 
 void vk_pipeline_recipes_save(void) {
     pthread_mutex_lock(&pipe_recipe_io);
-    save_first_scene_keys();
     pthread_mutex_lock(&pipe_recipe_lock);
     uint32_t count = pipe_recipe_count;
     pthread_mutex_unlock(&pipe_recipe_lock);
@@ -7020,34 +6959,6 @@ static bool warm_uses_libraries(void) {
 
 static void prewarm_post_pipelines(void);
 
-static uint32_t *prioritize_first_scene(const PipeRecipe *recipes, uint32_t count, uint32_t recent, uint32_t *nfirst) {
-    *nfirst = 0;
-    if (!game_is_odyssey()) return NULL;
-    uint64_t keys[FIRST_SCENE_PIPELINES];
-    uint32_t n = load_first_scene_keys(keys);
-    if (!n) return NULL;
-    uint32_t *order = malloc(count * sizeof *order);
-    uint64_t *hashes = malloc(count * sizeof *hashes);
-    if (!order || !hashes) { free(order); free(hashes); return NULL; }
-    for (uint32_t i = 0; i < count; i++) hashes[i] = pipe_recipe_hash(&recipes[i]);
-    uint32_t next = 0;
-    for (uint32_t j = 0; j < n; j++) {
-        if (!keys[j]) continue;
-        for (uint32_t i = 0; i < count; i++) {
-            if (hashes[i] != keys[j]) continue;
-            hashes[i] = 0;
-            order[next++] = i;
-            break;
-        }
-    }
-    LOG("[vk] prioritizing %u first-scene pipelines at startup\n", next);
-    *nfirst = next;
-    for (uint32_t i = count - recent; i < count; i++) if (hashes[i]) order[next++] = i;
-    for (uint32_t i = 0; i < count - recent; i++) if (hashes[i]) order[next++] = i;
-    free(hashes);
-    return order;
-}
-
 #define RECORDED_NEXT "cache/prepare-pipelines.next"
 static int prepare_recorded_pipelines(void) {
     extern void vk_headless_init(void);
@@ -7148,12 +7059,10 @@ void vk_pipeline_prewarm(bool build) {
     uint32_t warmed = 0, compute = 0;
     // Give recently discovered pipelines a share of the fixed startup budget. Otherwise
     // long caches can stop at the same early entries on every boot and miss gameplay effects.
-    uint32_t recent = odyssey_native_120_enabled() ? h.count / 4 : 0;
-    if (recent > 768) recent = 768;
+    uint32_t recent = 0;
     for (uint32_t i = 0; i < h.count; i++) pipe_recipe_add(&recipes[i]);  // (the list kept: before any warm-up thread)
     pipe_recipe_saved = pipe_recipe_count;
-    uint32_t nfirst = 0;
-    uint32_t *order = build ? prioritize_first_scene(recipes, h.count, recent, &nfirst) : NULL;
+    uint32_t nfirst = 0, *order = NULL;
     uint32_t attempted = 0;
     int nthreads = build ? warm_threads() : 1;
     bool background = false;
@@ -7292,8 +7201,8 @@ static int nsnaps;
 
 // A bound texture handle the draw can use. NVN's handle 0 is a real one - texture 0 with sampler 0 of the bound pools -
 // but here 0 was "nothing bound": the game's own textures start after the 256 reserved descriptors (objects.c's device
-// integers), so its pools never hold a texture at 0 and its draws keep exactly that. A code mod's own pools can: SMOO-Plus's
-// ImGui font is texture 0 with sampler 0 of its pools, and without this every glyph of its menus sampled nothing (invisible).
+// integers), so its pools never hold a texture at 0 and its draws keep exactly that. Other code's pools can (an ImGui font as
+// texture 0 with sampler 0: without this every glyph sampled nothing).
 static inline bool tex_handle_live(uint64_t h) {
     return h || (st.tpool && st.tpool->count > 0 && ((const NvnTexEntry *)st.tpool->entries)[0].tex);
 }
@@ -7940,19 +7849,6 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
     // (frame interpolation, runtime/nvn/interp.c: the frame's copy is logged; a replay binds the logged / blended one -
     // compared over the bytes the shader reads)
     uint64_t src = r.addr;
-    const void *pose = stage == 0 ? odyssey_pose_render_palette(src, size) : NULL;
-    if (pose) return ubo_span(vk_transient_copy(pose, size, 256), size);
-    {   // (a draw between two ticks, runtime/hle/odyssey_pose.c: a rigidly drawn model's block starts with its bone's
-        // matrix at the tick - bound with the matrix of the draw's own time in its place)
-        extern const float *odyssey_pose_render_rigid(const void *block, uint64_t size);
-        const float *m = stage == 0 && size <= 0x1000 ? odyssey_pose_render_rigid((const void *)(uintptr_t)src, size) : NULL;
-        if (m) {
-            uint8_t block[0x1000];
-            memcpy(block, (const void *)(uintptr_t)src, size);
-            memcpy(block, m, 48);
-            return ubo_span(vk_transient_copy(block, size, 256), size);
-        }
-    }
     if (g_interp_log && stage < 2) src = (uint64_t)(uintptr_t)interp_cbuf(stage, k, idx, (const void *)(uintptr_t)r.addr, size, si->cbuf_size[k]);
     // snapshot: later CPU writes must not leak in. Shared by the draws of one submission binding the same range:
     // within a command list nothing writes guest memory (no inline UpdateUniformBuffer: that writes through below
@@ -8136,7 +8032,7 @@ static uint64_t gmem_tried;  // heap size the import was last attempted for (gme
 // pages: GPU stores land in guest memory as before (guarded writes unchanged). Vertex / index data: the vertex cache
 // uploads from the CPU instead of copying from the import; ranges it doesn't cache (GPU-written) are read in place from
 // a window. ODYSSEY_VK_GMEM_WINDOW=1 / 0 forces windows / the whole heap; ODYSSEY_VK_GMEM_BUDGET_MB=<MB> stands in for
-// the import heap's budget (the windows' cap, the log's hint). docs/gmem-windowed-import.md.
+// the import heap's budget (the windows' cap, the log's hint).
 #define GWIN_ALIGN (16ull << 20)
 #define GWIN_MAX 32
 typedef struct { uint64_t lo, hi; VkBuffer buf; VkDeviceMemory mem; } GwinSpan;
@@ -9466,7 +9362,7 @@ static bool topology(uint32_t mode, VkPrimitiveTopology *t, uint8_t *cls) {
 // (HUD layer) The game reads its picture while its layouts are in the layer - other than its copy into the window's
 // texture: it keeps the frame (a capture drawn again in the next frames, while a stage loads after Mario's death:
 // the scene came back for ~0.7 s between the closed wipe and the coin count, as the capture had no wipe in it -
-// issue #114, docs/death-screen-114.md). The layer goes into the picture first, as the game had drawn it there
+// issue #114). The layer goes into the picture first, as the game had drawn it there
 // (hud_flush). A few times a session (title, stage changes, deaths): the HUD stays on the layer otherwise.
 // ODYSSEY_HUD_READ_FLUSH=0: not (as 0.5.4).
 static void hud_read_flush(NvnTexture *dst) {
@@ -9665,7 +9561,7 @@ static void draw_(CmdRec *r, bool indexed) {
         // just shows up a few frames late. ODYSSEY_HOLD_OVERLAYS=1: they hold it, as before.
         static int hold_overlays = -1;
         if (hold_overlays < 0) hold_overlays = getenv("ODYSSEY_HOLD_OVERLAYS") && atoi(getenv("ODYSSEY_HOLD_OVERLAYS"));
-        if (odyssey_native_120_enabled() || !hold_overlays) g_draw_must_wait = !clipped && !overlay;
+        if (!hold_overlays) g_draw_must_wait = !clipped && !overlay;
     }
     {   // (sync_shaders) a draw that may be drawn once waits while a scene warms up, the others don't
         static int all = -1;
@@ -10034,7 +9930,6 @@ have_pipe:
         pipe_recipe_remember(&recipe);
         pp->recorded = true;
     }
-    if (recordable) record_first_scene_pipeline(pp, ph);
     ss_enabled();
     if (ss_need(SS_PIPE, ss.pipe == pp->pipe)) { ss.pipe = pp->pipe; D_bind_pipeline(cb, pp->pipe); }
     if (k.attr_mask && ss_need(SS_AK, !memcmp(ss.ak, akind, sizeof akind))) {
@@ -12589,7 +12484,7 @@ void backend_execute(uint64_t handle) {
     static uint64_t seen_setups, quiet_since;
     uint64_t setups = atomic_load(&prog_setups), frame = renderer_present_count();
     if (setups != seen_setups) seen_setups = setups, quiet_since = frame;
-    if (prefetch && game_is_odyssey() && frame - quiet_since < 600) prefetch_programs(handle, 0);
+    (void)prefetch, (void)frame, (void)quiet_since;
     g_item_handle = handle, g_item_serial++, g_item_paint_done = 0, g_item_active = true;
     exec_list(handle, 0);
     g_item_active = false;

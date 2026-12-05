@@ -13,7 +13,6 @@
 
 #include "../hle.h"
 #include "../kernel.h"
-#include "../odyssey_pose.h"
 #include "../platform.h"
 #include "nvn.h"
 #include "rqueue.h"
@@ -88,7 +87,7 @@ bool rq_ask_mid_begin(uint64_t seq) {
     for (uint64_t i = q_head + 1; ok && i != q_tail; i++) {
         const RqItem *x = &q[i % RQ_N];
         if (x->ticket > prio.limit) break;
-        if (x->type != RQ_FENCE && x->type != RQ_FRAME && x->type != RQ_PRESENT && x->type != RQ_DLSS_CAMERA && x->type != RQ_ODYSSEY_POSE) ok = false;
+        if (x->type != RQ_FENCE && x->type != RQ_FRAME && x->type != RQ_PRESENT && x->type != RQ_DLSS_CAMERA) ok = false;
     }
     void *p = prio.p;
     pthread_mutex_unlock(&q_mx);
@@ -227,7 +226,6 @@ static void *render_thread(void *arg) {
         }
         case RQ_FRAME: backend_frame_done(it.p, it.a); break;
         case RQ_PRESENT: backend_present(it.p); atomic_fetch_sub(&q_presents, 1); break;
-        case RQ_ODYSSEY_POSE: odyssey_pose_render_frame(it.p); break;
 #ifndef __APPLE__
         case RQ_EXTRA_FRAME: { extern void renderer_extra_frame(bool on); renderer_extra_frame(it.a != 0); break; }
 #endif

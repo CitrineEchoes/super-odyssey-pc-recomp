@@ -8,9 +8,8 @@
 #include "../paths.h"
 #include "../settings.h"
 
-// The one local user. Offline (vanilla) a fixed id; online (settings_online: a code mod's multiplayer, whose servers
-// tell players apart by this id) one of this install's own - random, made once and kept in the data root - so two
-// players of this port on one server aren't the same player. Its nickname: settings_player_name - ODYSSEY_PLAYER_NAME,
+// The one local user. Offline (vanilla) a fixed id; online (settings_online) one of this install's own - random, made
+// once and kept in the data root - so two players of this port aren't the same player. Its nickname: settings_player_name - ODYSSEY_PLAYER_NAME,
 // else the menu's Player name, else "Link".
 uint8_t g_user_id[16] = {0x4c, 0x41, 0x52, 0x65, 0x63, 0x6f, 0x6d, 0x70, 0x01, 0, 0, 0, 0, 0, 0, 0x01};
 

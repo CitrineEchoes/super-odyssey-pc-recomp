@@ -83,8 +83,6 @@ typedef struct {
     int frame_gen;          // FG_*: frame generation (Windows; needs an Upscale method): a generated frame between each two
     int low_latency;        // 0 off, 1 on, 2 on + boost: NVIDIA Reflex (Streamline: sl_glue.cpp)
     int hud_edges;          // pictures wider than 16:9: 1 the HUD at the picture's edges (default), 0 in a centred 16:9 box
-    int narrow_full;        // pictures narrower than 16:9 (16:10, 4:3): 0 the 16:9 view's height, sides cut (default),
-                            // 1 its full width, taller (runtime/hle/odyssey_wide.c, #112)
     int temporal_backend, fsr3_mode, fsr3_sharpness, fsr3_cas_sharpness;
     bool fsr3_cas;
     int fsr4_mode, fsr4_sharpness, fsr4_cas_sharpness;
@@ -106,14 +104,13 @@ typedef struct {
     float volume;        // master volume, 1 = 100%
     bool reverb;         // the audio renderer's reverb effect
     int audio_output;    // AUDIO_OUT_*: what the game is told the TV has (services/audio.c audio_channels, #35)
-    bool movie_audio;
     bool show_fps, performance_overlay;
     bool adaptive_fps;   // (adaptive_frame_rate) above 60: a lower frame rate while frames miss theirs (vulkan/device.c rate_control)
     // The performance overlay (runtime/ui/menu.mm draw_performance): where, how big, how see-through, and its parts
     int overlay_corner;   // OVERLAY_*
     int overlay_size;     // 0 small, 1 medium, 2 large
     int overlay_opacity;  // percent of the background, 0..100
-    bool overlay_gpu, overlay_cpu, overlay_ram, overlay_graph, overlay_hardware, overlay_render, overlay_position;
+    bool overlay_gpu, overlay_cpu, overlay_ram, overlay_graph, overlay_hardware, overlay_render;
     bool motion;         // the controller's gyro / accelerometer as the Switch's motion sensor (runtime/hle/input.c)
     int motion_shake_pad;  // a controller button (PADB_*) that shakes the controller for the game while held (-1: none)
     bool motion_invert_x;  // the gyro's pitch (tilting forward / back) the other way round (#53)
@@ -135,10 +132,7 @@ typedef struct {
     bool motion_blur;        // the game's blur while the camera turns (on: as the Switch; off: exec.c draw_, the HDR composite)
     int fov;                 // field of view, percent of the game's (100-150; wider in tan space: hle/odyssey_draw.c)
     int shadow_soft;         // Shadow edges: 0 as the Switch, 1 soft (each shadow-map compare averaged: translate.c softShadow)
-    int shadow_distance;     // 0 as the Switch, 1 high (2x), 2 very high (4x): how far the sun's shadows reach (hle/odyssey_draw.c)
     bool snapshot_full_rate; // Snapshot Mode not held to 30 FPS (nvn/objects.c nvnQueuePresentTexture, #123)
-    bool first_person_mario; // the first-person view starts the way Mario faces, not the camera (hle/odyssey_120.c, #118)
-    bool mouse_no_recenter;  // the follow camera doesn't turn by itself while the mouse has it (hle/odyssey_120.c, #88)
     int mouse_smoothing;     // percent, 0..90: the mouse camera's movement averaged over recent samples (0: raw)
     bool rumble;         // the controller's vibration (the game's HD rumble: runtime/hle/input.c input_vibration)
     int rumble_strength;  // 25..100 (%): how strong the vibration is
@@ -153,7 +147,6 @@ typedef struct {
     bool dsu;            // motion from a DSU (cemuhook) server instead of the controller's own (#156: hle/dsu.c)
     char dsu_host[64];   // its address (default 127.0.0.1)
     int dsu_port, dsu_slot;  // its port (26760) and the controller slot read (0-3)
-    int shake_homing;    // the shake key / button: 0 shakes while held (as the Switch), 1 a homing throw (#137)
     int motion_shake_threshold;  // tenths of a G, 0..20: smaller jolts than this are not passed on (rumble, #107)
     bool mouse_camera;   // the mouse turns the camera (the right stick; the pointer is held in the window while playing)
     bool mouse_menus;    // in the game's menus, the mouse buttons are A / B (bound or not) and an unbound wheel the D-pad (hle/input.c, #64)
@@ -161,8 +154,6 @@ typedef struct {
     int mouse_sensitivity_y; // independent vertical speed; old mouse_sensitivity files initialize both axes
     bool mouse_invert_x;
     bool mouse_invert_y; // moving the mouse up turns the camera down
-    int stick_camera_x, stick_camera_y; // percent, 25..400; the camera only, never Mario's movement or menus
-    bool stick_camera_invert_x, stick_camera_invert_y;
     int prompts;         // PROMPTS_*: the game's button icons as key caps / a mouse, or the controller's (nvn/kbprompts.c)
     int language;        // LANG_AUTO or an index into g_language_codes: the game's text language
     int menu_language;   // MENU_LANG_*: this menu's own text (runtime/ui/i18n.mm); applies at the next start
@@ -197,24 +188,18 @@ typedef struct {
     bool arrival_barriers;   // (settings.ini only) lighter barriers between those small passes (exec.c)
     bool arrival_precreate;  // (settings.ini only) a stage's render targets made while it loads, not at its first frame
     bool arrival_submit;     // (settings.ini only) a frame with many passes handed to the GPU in parts (exec.c begin_pass)
-    bool skip_intro;     // no Joy-Con tips screen timer before the title (runtime/hle/odyssey_120.c; read at start)
     int warmup;          // WARMUP_*: how long the start replays known pipelines (nvn/vulkan/exec.c vk_pipeline_prewarm)
     bool mute_unfocused; // no sound while the window isn't in front (services/audio.c)
     bool discord_presence; // the kingdom and time played on the player's Discord profile (runtime/discord.c)
-    bool online;         // "Online multiplayer (SMOO-Plus)": the console has a network - nn::nifm says so, so the game's
-                         // online features may run (hle/nifm.c; its sockets and lookups go through services/bsd.c,
-                         // services/sfdnsres.c) - and a known code mod (SMOO-Plus) in mods/ runs (runtime/mods.h
-                         // MOD_CODE_NEEDS_ONLINE). Off by default: vanilla, as on a Switch with no connection and no
-                         // code mod, whatever is in mods/. ODYSSEY_ONLINE=0/1 overrides it (the menu's Mods tab:
-                         // Online).
+    bool online;         // the console has a network - nn::nifm says so, so the game's online features may run
+                         // (hle/nifm.c; its sockets and lookups go through services/bsd.c, services/sfdnsres.c). Off by
+                         // default: vanilla, as on a Switch with no connection. ODYSSEY_ONLINE=0/1 overrides it.
     bool config_at_start;  // the configuration page before the game at every start (runtime/ui/setup.mm config_run)
     bool check_updates;  // look for a newer release at start (runtime/updater.c)
     char gpu[128];       // the graphics card by its Vulkan name, "" = automatic (nvn/vulkan/device.c; read at start;
                          // ODYSSEY_GPU=<index> overrides)
-    char player_name[33];  // the account nickname the game and a code mod's server see, as the Switch account's: at
+    char player_name[33];  // the account nickname the game sees, as the Switch account's: at
                            // most 32 bytes of UTF-8; "" = Link (settings_player_name; services/acc.c; read at start)
-    char smoo_server[96];  // the online mod's server the menu picked, "host:port"; "" = no choice, ask in the game
-                           // (settings_smoo_server; runtime/smooit.c, hle/swkbd.c)
     // HDR (nvn/vulkan/device.c swapchain, exec.c present_view and the game's HDR composite, maxwell/translate.c
     // comp_hdr): an HDR10 window (PQ, BT.2020) where the display offers it, and the game's own highlights kept above
     // SDR white instead of its tone curve flattening them (native, not an expansion of the finished picture)
@@ -283,23 +268,16 @@ bool settings_restore_switch(char *backup, size_t backup_size);
 void settings_restore_controls(void);  // (Controls page: controller, motion, sticks, mouse; not bindings)
 // The console mode in effect this run (read once: a change applies at the next start; ODYSSEY_HANDHELD=1 / =0 overrides)
 bool settings_handheld(void);
-bool settings_online(void);  // the setting `online` (Online multiplayer (SMOO-Plus): the network and the code mods), or
+bool settings_online(void);  // the setting `online` (the network), or
                              // ODYSSEY_ONLINE=0 / 1 (vanilla: false)
-// The account nickname (services/acc.c; a code mod's server shows it): ODYSSEY_PLAYER_NAME, else the setting
+// The account nickname (services/acc.c): ODYSSEY_PLAYER_NAME, else the setting
 // `player_name`, else "Link"; at most 32 bytes of UTF-8 (a character is never split)
 const char *settings_player_name(void);
-// The online mod's server for one run: ODYSSEY_SMOO_SERVER ("host:port"; empty = unset), else the setting `smoo_server`
-// ("" = no choice). Read when the mod's keyboard appears, so a choice made in the menu applies at once. The menu offers
-// smoo.it's list and the mod's own keyboard prompts are filled in from it (runtime/smooit.h); with "", nothing changes.
-const char *settings_smoo_server(void);
 // The game's dynamic resolution this run (read once; ODYSSEY_GAME_DYNRES=0 / =1 overrides)
 bool settings_game_dynres(void);
 // The language code to serve the game ("es", "en-US", ...): the setting, or the host locale for LANG_AUTO
 const char *settings_language(void);
 // That code's name for the menu ("Spanish")
 const char *settings_language_name(void);
-// Mods switched off in the menu (runtime/mods.c): their folders, one "mod_off = <folder>" line each
-bool settings_mod_off(const char *id);
-void settings_set_mod_off(const char *id, bool off);
 // The anisotropy the game started with (the menu's value applies at the next start): 0 = the game's own
 int settings_aniso_at_start(void);

@@ -16,18 +16,13 @@ static atomic_uint connected, requested;
 static atomic_bool request_pending;
 static atomic_bool assigned;
 static atomic_int family;
-static atomic_uint_fast64_t buttons, presses;
+static atomic_uint_fast64_t buttons;
 static atomic_int axes[4];
-static atomic_uint generation;
-static _Thread_local uint64_t tick_buttons;
-static _Thread_local bool tick_active;
-static _Thread_local unsigned tick_generation;
 static char reconnect_path[1024], reconnect_serial[256];
 static SDL_GUID reconnect_guid;
 static bool reconnect;
 static atomic_uint rumble_low, rumble_high;
 static atomic_bool rumble_pending;
-extern bool odyssey_native_120_enabled(void);
 extern void input_cappy_style_changed(void);
 extern void input_cappy_test_primary(uint32_t id);
 extern uint64_t renderer_present_count(void);
@@ -106,9 +101,7 @@ int input_cappy_family(void) {
 void input_cappy_assign(uint32_t id) { atomic_store(&requested, id); atomic_store(&request_pending, true); }
 
 static void clear_sample(void) {
-    atomic_fetch_add(&generation, 1);
     atomic_store(&buttons, 0);
-    atomic_store(&presses, 0);
     atomic_store(&rumble_pending, false);
     for (int i = 0; i < 4; i++) atomic_store(&axes[i], 0);
 }
@@ -148,8 +141,7 @@ static void read_pad(void) {
     uint64_t b = 0;
     for (int i = 0; i < BIND_PAD_COUNT; i++)
         if (g_bind_pad[i] >= 0 && g_bind_pad[i] < PADB_HOST_COUNT && (host >> g_bind_pad[i] & 1)) b |= 1ull << i;
-    uint64_t before = atomic_exchange(&buttons, b);
-    if (odyssey_native_120_enabled()) atomic_fetch_or(&presses, b & ~before);
+    atomic_store(&buttons, b);
     for (int pair = 0; pair < 2; pair++) {
         float x = SDL_GetGamepadAxis(cappy, (SDL_GamepadAxis)(pair * 2)) / 32767.0f;
         float y = -SDL_GetGamepadAxis(cappy, (SDL_GamepadAxis)(pair * 2 + 1)) / 32767.0f;
@@ -198,32 +190,17 @@ void input_cappy_service(uint32_t primary) {
 bool input_cappy_event(const SDL_Event *e) {
     uint32_t id = atomic_load(&connected);
     if (!id) return false;
-    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e->gbutton.which == id) {
-        uint64_t b = 0;
-        for (int i = 0; i < BIND_PAD_COUNT; i++) if (g_bind_pad[i] == e->gbutton.button) b |= 1ull << i;
-        if (odyssey_native_120_enabled()) atomic_fetch_or(&presses, b);
-    }
     bool ours = (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e->type == SDL_EVENT_GAMEPAD_BUTTON_UP) ? e->gbutton.which == id :
                 e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION ? e->gaxis.which == id : false;
     if (ours) read_pad();
     return ours;
 }
 
-void input_cappy_tick_begin(void) {
-    tick_generation = atomic_load(&generation);
-    tick_buttons = atomic_load(&buttons) | atomic_exchange(&presses, 0);
-    tick_active = true;
-}
-void input_cappy_tick_end(void) { tick_active = false; }
-void input_cappy_reset_presses(void) {
-    atomic_store(&presses, 0);
-    atomic_fetch_add(&generation, 1);
-}
 
 bool input_cappy_state(void *state, bool menu) {
     if (!input_cappy_id()) return false;
     uint8_t *s = state;
-    uint64_t b = menu ? 0 : tick_active && tick_generation == atomic_load(&generation) ? tick_buttons : atomic_load(&buttons);
+    uint64_t b = menu ? 0 : atomic_load(&buttons);
     for (int i = 0; i < 4; i++) {
         int value = menu ? 0 : atomic_load(&axes[i]);
         memcpy(s + 16 + i * 4, &value, 4);

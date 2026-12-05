@@ -24,7 +24,7 @@ a = Analysis(
     binaries=collect_dynamic_libs('capstone') + collect_dynamic_libs('unicorn')
              + [(p, 'unicorn/lib') for p in _uc_versioned],
     datas=[],
-    hiddenimports=collect_submodules('unicorn') + ['odyssey_patches'],  # (unicorn imports its arch modules by name)
+    hiddenimports=collect_submodules('unicorn'),  # (unicorn imports its arch modules by name)
     excludes=['tkinter', 'pydoc', 'doctest', 'unittest', 'pdb', 'IPython', 'numpy', 'setuptools', '_distutils_hack',
               'pkg_resources', 'ssl', '_ssl', '_hashlib', '_multibytecodec', '_codecs_cn', '_codecs_hk',
               '_codecs_iso2022', '_codecs_jp', '_codecs_kr', '_codecs_tw', '_decimal'],

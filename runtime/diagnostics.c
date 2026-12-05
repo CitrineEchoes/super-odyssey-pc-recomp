@@ -393,14 +393,12 @@ static bool write_report(char *path, size_t capacity, bool crash) {
     if (version && !version(&v)) snprintf(os, sizeof os, "Windows %lu.%lu build %lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
 #endif
     // ---- Summary: what a player or a developer reads first (format 2, 2026-11-17; 3: the reason first, 2026-11-19)
-    extern const char *odyssey_stage_name(void);
     extern uint64_t renderer_present_count(void);
     Module *main = loader_module("main");
     char build_id[40] = "not loaded", game[48] = "not loaded";
     if (main) {
         for (unsigned i = 0; i < 8 && i < sizeof main->build_id; i++) snprintf(build_id + 2 * i, 3, "%02x", main->build_id[i]);
-        snprintf(game, sizeof game, "%s", !strcmp(build_id, "3ca12dfaaf9c82da") ? "1.0.0" :
-                 !strcmp(build_id, "b424be150a8e7d78") ? "1.4.1" : "another version");
+        snprintf(game, sizeof game, "%s", !strcmp(build_id, "8f75c9b8b7ff69d9") ? "1.4" : "another version");
     }
     bool faulted = atomic_load(&fault_ready), located = atomic_load(&where_ready);
     const char *place = place_of(located);
@@ -416,23 +414,23 @@ static bool write_report(char *path, size_t capacity, bool crash) {
     if (g_settings.temporal_off || tb < 0 || tb >= TEMPORAL_BACKEND_COUNT) snprintf(upscaler, sizeof upscaler, "off");
     else snprintf(upscaler, sizeof upscaler, "%s %s", tech[tb], tm >= 0 && tm < DLSS_MODE_COUNT ? modes[tm] : "?");
     uint64_t secs = start_ns ? (plat_now_ns() - start_ns) / 1000000000ull : 0;
-    char signature[256];  // (the same crash from two players gives the same line: what, where, stage)
-    snprintf(signature, sizeof signature, "%s | %s+%llx | %s | game %s", faulted ? fault_short : head,
-             located ? where_sym : "?", (unsigned long long)(located ? where_off : 0), odyssey_stage_name(), game);
+    char signature[256];  // (the same crash from two players gives the same line: what, where)
+    snprintf(signature, sizeof signature, "%s | %s+%llx | game %s", faulted ? fault_short : head,
+             located ? where_sym : "?", (unsigned long long)(located ? where_off : 0), game);
     fprintf(out, "Captain Toad PC Recomp %s %s (format 3)\n\n"
                  "=== Summary ===\n"
                  "What happened: %s\n"
                  "Where: %s (%s+%#llx)\n"
-                 "Last stage: %s, frame %llu, %llu min %llu s into the session\n"
-                 "Frame rate: setting %d, drawing %d a second; upscaler %s; frame generation %s\n"
+                 "Frame %llu, %llu min %llu s into the session\n"
+                 "Frame rate: setting %d; upscaler %s; frame generation %s\n"
                  "Memory: %llu MB in RAM, %llu MB committed, of %llu MB RAM\n"
-                 "Game: Super Mario Odyssey %s (build %s); started by %s\n"
+                 "Game: Captain Toad: Treasure Tracker %s (build %s); started by %s\n"
                  "Signature: %s\n\n",
             APP_VERSION, crash ? "crash report" : "report", faulted ? fault_short : crash ? "no processor exception (the reason "
             "above is the log's last error line)" : "nothing (a report made from the menu)", place,
-            located ? where_sym : "?", (unsigned long long)(located ? where_off : 0), odyssey_stage_name(),
+            located ? where_sym : "?", (unsigned long long)(located ? where_off : 0),
             (unsigned long long)renderer_present_count(), (unsigned long long)(secs / 60), (unsigned long long)(secs % 60),
-            settings_game_hz(), odyssey_native_hz(), upscaler,
+            settings_game_hz(), upscaler,
             g_settings.frame_gen == FG_FSR ? "AMD FSR" : g_settings.frame_gen == FG_DLSS ? "NVIDIA DLSS" : "off",
             (unsigned long long)(plat_resident_bytes() >> 20), (unsigned long long)(plat_private_bytes() >> 20),
             (unsigned long long)(plat_total_ram() >> 20), game, build_id, parent, signature);

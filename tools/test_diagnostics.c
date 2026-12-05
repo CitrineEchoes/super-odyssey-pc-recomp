@@ -22,10 +22,8 @@ Settings g_settings;
 uint64_t plat_now_ns(void) { return 0; }
 uint64_t plat_resident_bytes(void) { return 0; }
 uint64_t plat_private_bytes(void) { return 0; }
-const char *odyssey_stage_name(void) { return "FixtureStage"; }
 uint64_t renderer_present_count(void) { return 0; }
 int settings_game_hz(void) { return 60; }
-int odyssey_native_hz(void) { return 60; }
 
 static char *read_report(const char *path) {
     FILE *f = fopen(path, "rb"); assert(f);

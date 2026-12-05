@@ -1,10 +1,10 @@
-// Network connection manager (nn::nifm, Odyssey's online features). The nifm:u service here is a logging stub, so the
+// Network connection manager (nn::nifm, the game's online features). The nifm:u service here is a logging stub, so the
 // SDK's client never got its service object and nn::nifm::SubmitNetworkRequest crashed on a null pointer. Replaced at
 // the API level (these are the SDK's C++ functions: arguments from x0, a bool or nn::Result back in x0).
 // Without the `online` setting (the default, vanilla) this is a console without a network: a request is decided at once
 // (not on hold) and the network is never available, so the game carries on offline. With it (settings.c settings_online:
-// the setting, or ODYSSEY_ONLINE=1) the request succeeds and the network is available, for a code mod's own sockets
-// (services/bsd.c, services/sfdnsres.c: SMOO-Plus checks IsNetworkAvailable before it connects).
+// the setting, or ODYSSEY_ONLINE=1) the request succeeds and the network is available (sockets: services/bsd.c,
+// services/sfdnsres.c).
 #include <string.h>
 
 #include "../hle.h"

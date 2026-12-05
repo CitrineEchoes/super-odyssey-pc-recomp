@@ -18,11 +18,9 @@ int main(int argc, char **argv) {
     setenv("ODYSSEY_SETTINGS", argv[1], 1);
 #endif
     settings_load();
-    printf("{\"mouse\":[%d,%d,%d,%d],\"stick\":[%d,%d,%d,%d],\"motion\":%d}\n",
+    printf("{\"mouse\":[%d,%d,%d,%d],\"motion\":%d}\n",
         g_settings.mouse_sensitivity, g_settings.mouse_sensitivity_y,
-        g_settings.mouse_invert_x, g_settings.mouse_invert_y,
-        g_settings.stick_camera_x, g_settings.stick_camera_y,
-        g_settings.stick_camera_invert_x, g_settings.stick_camera_invert_y, g_settings.motion);
+        g_settings.mouse_invert_x, g_settings.mouse_invert_y, g_settings.motion);
     settings_save();
     return 0;
 }

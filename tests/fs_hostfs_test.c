@@ -23,7 +23,6 @@
 
 #include "../runtime/hle.h"
 #include "../runtime/ipc.h"
-#include "../runtime/mods.h"
 
 // services/fs.c's test accessors: the host fd behind an IFile (the guest never sees it) and the reboot hook
 // (RT_ON_RESET's fs_reset is static).
@@ -50,17 +49,6 @@ Module *loader_module(const char *name) {
     (void)name;
     return NULL;
 }
-
-int mods_files(ModFile **out) {
-    *out = NULL;
-    return 0;
-}
-ModFile *mods_find(ModFile *v, int n, const char *rel) {
-    (void)v, (void)n, (void)rel;
-    return NULL;
-}
-void mods_tally(int mod, int what) { (void)mod, (void)what; }
-void mods_files_free(ModFile *v, int n) { (void)v, (void)n; }
 
 uint8_t *yaz0_decode(const uint8_t *in, size_t n, size_t *out_n) {
     (void)in, (void)n;

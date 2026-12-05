@@ -1116,8 +1116,8 @@ static void snapshots_invalidate(NvnTexture *t) {  // NULL = all
 
 // A bound texture handle the draw can use. NVN's handle 0 is a real one - texture 0 with sampler 0 of the bound pools -
 // but here 0 was "nothing bound": the game's own textures start after the 256 reserved descriptors (objects.c's device
-// integers), so its pools never hold a texture at 0 and its draws keep exactly that. A code mod's own pools can: SMOO-Plus's
-// ImGui font is texture 0 with sampler 0 of its pools, and without this every glyph of its menus sampled nothing (invisible).
+// integers), so its pools never hold a texture at 0 and its draws keep exactly that. Other code's pools can (an ImGui font as
+// texture 0 with sampler 0: without this every glyph sampled nothing).
 static inline bool tex_handle_live(uint64_t h) {
     return h || (st.tpool && st.tpool->count > 0 && ((const NvnTexEntry *)st.tpool->entries)[0].tex);
 }

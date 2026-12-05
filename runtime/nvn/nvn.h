@@ -19,7 +19,6 @@
 typedef struct NvnPool {
     uint64_t storage, size;
     uint32_t flags;
-    bool paint_cpu_shared;
 } NvnPool;
 
 typedef struct NvnTexture {

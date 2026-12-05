@@ -98,13 +98,9 @@ static const OptionNote k_option_notes[] = {
     {"Volume", "The game's volume.", "100% (the default)."},
     {"Audio output", "Stereo or 5.1 surround sound.", "What your sound device has (the default)."},
     {"Reverb", "The echo in caves and big rooms, as on the Switch.", "On (the default)."},
-    {"Movie audio", "Sound in the game's videos.", "On (the default)."},
     {"Mute in background", "No sound while another window is in front.", "As you like (off by default)."},
     // ---- Updates
     {"Check at start", "Looks for a new version each time the game starts.", "On (the default)."},
-    // ---- Mods (Mods > Online)
-    {"Online multiplayer (SMOO-Plus)", "Gives the game a network connection and runs a SMOO-Plus mod's code from mods/, for online co-op.",
-     "Off (the default) unless you play SMOO-Plus online."},
     // ---- Controls (a line under the control)
     {"Language", "", "Your system's language (the default)."},
     {"Motion controls", "", "On if your controller has motion sensors (the default)."},

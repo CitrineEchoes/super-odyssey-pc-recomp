@@ -38,15 +38,10 @@ extern "C" const char *nfp_figure_name(int i);
 
 extern "C" {
 #include "../hle.h"
-#include "../mods.h"
-#include "../code_patches.h"
-#include "../localization.h"
 #include "../version.h"  // (APP_VERSION beside the name)
-#include "../ptbr_install.h"
 #include "../diagnostics.h"
 #include "../platform.h"
 #include "../settings.h"
-#include "../smooit.h"
 #include "../updater.h"
 #include "menu.h"
 #include "setup.h"
@@ -783,7 +778,7 @@ static bool g_snap_take;  // (this frame: the book is drawn - take one)
 extern "C" bool vk_menu_snapshot(int which, uint64_t tex[2]);
 
 static void style_init(void) {
-    if (game_is_captain_toad()) theme_captain_toad();
+    theme_captain_toad();
     ImGuiStyle &s = ImGui::GetStyle();
     ImGui::StyleColorsDark();
     s.WindowRounding = 16; s.FrameRounding = 8; s.GrabRounding = 8; s.TabRounding = 0; s.ChildRounding = 10;
@@ -1046,7 +1041,6 @@ extern "C" void renderer_get_scale(float *sx, float *sy);
 extern "C" void vk_request_swapchain_remake(void);
 #endif
 extern "C" void output_scale_preview(double dw, double dh, double want, int mode, double *w, double *h);
-extern "C" float odyssey_wide_shape(void);
 extern "C" int input_pad_family(void);  // runtime/hle/input.c
 extern "C" bool kbprompts_active(void);  // runtime/nvn/kbprompts.c (keyboard / mouse icons shown now)
 extern "C" void input_stick_now(int right, float *x, float *y);  // runtime/hle/input.c
@@ -1351,35 +1345,6 @@ static void tab_display(void) {
     opt_section("Screen shape");
     // (Captain Toad: only Console mode - the picture's shape, field of view, wide HUD and dynamic resolution are
     // Odyssey's own code, odyssey_wide.c / odyssey_draw.c / odyssey_120.c; settings.c keeps them at the Switch's)
-    if (!game_is_captain_toad()) {
-    {
-        static const char *asp[] = {"16:9", "Fill window", "16:10", "21:9", "32:9", "4:3"};
-        opt_choice("Aspect ratio", &g_settings.aspect, asp, ASPECT_COUNT, ASPECT_16_9,
-                   "The picture's shape, on any screen. 16:9: the Switch's picture. Fill window: the screen's own shape. "
-                   "16:10, 21:9, 32:9, 4:3: that shape - where the screen's is different, black bars fill the rest (21:9 "
-                   "on a 16:9 TV: bars above and below; 16:9 on an ultrawide: bars at the sides). A wider shape shows more "
-                   "of the world at the sides, a narrower one a little less; the HUD keeps its shape and stays in the "
-                   "corners of the picture.");
-    }
-    {
-        static const char *nv[] = {"Cropped sides", "Full width"};
-        opt_choice("Narrow picture view", &g_settings.narrow_full, nv, 2, 0,
-                   "In a picture narrower than 16:9 (16:10, 4:3, Fill on a Steam Deck). Cropped sides: the 16:9 view's "
-                   "height, a little cut off at the left and right. Full width: everything the 16:9 view shows, and more "
-                   "above and below.");
-    }
-    opt_int_slider("Field of view", &g_settings.fov, 70, 150, 5, 100, "%d%%",
-                   "How much of the world the camera shows. 100%: as on the Switch. Lower: Mario bigger on a small screen (a phone, #218). Higher: a wider view (the camera "
-                   "itself stays where it is), which can help on large or ultrawide screens and with motion sickness. "
-                   "Every camera - play, cutscenes, Snapshot Mode. Changes at once.");
-    {
-        static const char *pos[] = {"Centered (16:9)", "Edges"};
-        opt_choice("HUD position (wide)", &g_settings.hud_edges, pos, 2, 1,
-                   "In a picture wider than 16:9 (21:9, 32:9, Fill on an ultrawide). Edges: the coin and moon counters, "
-                   "the life gauge, the button guides and the mini map go to the picture's corners, as on a 16:9 screen. "
-                   "Centered: the whole HUD in a 16:9 box in the middle. Menus and messages stay in the middle either way.");
-    }
-    }
     {
         static const char *modes[] = {"Docked (TV)", "Handheld"};
         opt_choice("Console mode", &g_settings.console_mode, modes, 2, CONSOLE_DOCKED,  /* (the Deck too since 2026-11-16) */
@@ -1387,75 +1352,12 @@ static void tab_display(void) {
                    "Handheld: its own handheld rendering (1280 x 720, lighter effects), as on a Switch Lite - much less "
                    "work for the GPU, for handhelds and low-power PCs. Applies at the next start.");
     }
-    if (!game_is_captain_toad()) opt_toggle("Dynamic resolution", &g_settings.game_dynres, false,
-               "On: as on the Switch - the game lowers its resolution when frames take long. Off: always its full "
-               "resolution (sharper; needs a fast enough GPU or a higher power limit). Applies at the next start.");
 #endif
 #ifndef __APPLE__
     // HDR (nvn/vulkan/device.c: an HDR10 window; maxwell/translate.c comp_main: the game's highlights kept above its
     // white, native - not an expansion of the finished picture) and the scene's colour grading (the same pass: the 3D
     // picture only, the HUD after it; SDR too). Settings as RenoDX names them. (Captain Toad: neither - that pass is
     // found by how Odyssey composes its picture, exec.c glow_comp; captain_toad.c ct_settings keeps them off)
-    if (!game_is_captain_toad()) {
-    opt_section("HDR");
-    {
-        int st = vk_hdr_state();  // (0: no HDR10 from this display, 1: offered, 2: the window is HDR10)
-        char d[700];
-        snprintf(d, sizeof d, "Shows the game in HDR on an HDR display: the sun, lava, glowing coins and lit clouds go "
-                              "brighter than the game's white, as the game's own lighting has them, instead of being "
-                              "flattened into it. Below the highlights the picture stays the game's. Changes at once.%s",
-                 st == 0 ? "\n\nThis display offers no HDR right now: turn HDR on in the system's display settings "
-                           "(Windows: Settings > Display > Use HDR), then here." : "");
-        mem_note_pixels("Graphics memory for HDR:", 16, false);
-        if (opt_toggle("HDR", &g_settings.hdr, false, d)) vk_request_swapchain_remake();
-    }
-    {
-        static const char *tm[] = {"Vanilla", "HDR"};
-        opt_choice("Tone mapper", &g_settings.hdr_tonemap, tm, 2, 1,
-                   "HDR: the game's tone curve up to its highlights, then on up to Peak brightness - the highlights "
-                   "the Switch flattens into white keep their detail and colour. Vanilla: the game's own curve, nothing "
-                   "above its white (the SDR picture shown on an HDR display).", false);
-    }
-    opt_int_slider("Peak brightness", &g_settings.hdr_peak, 400, 10000, 50, 1000, "%d nits",
-            "Your display's brightest, in nits (its HDR peak; Windows' HDR Calibration app measures it). The "
-            "brightest highlights roll off to it instead of clipping.");
-    opt_int_slider("Game brightness", &g_settings.hdr_game_white, 80, 500, 1, 203, "%d nits",
-            "How bright the game's white is in the 3D picture (\"paper white\"). 203: the HDR reference; higher for a "
-            "bright room.");
-    opt_int_slider("UI brightness", &g_settings.hdr_ui_white, 80, 500, 1, 203, "%d nits",
-            "How bright the HUD, the game's menus and this menu are. Lower it if they glare next to the scene.");
-    opt_toggle("SDR gamma emulation", &g_settings.hdr_eotf22, true,
-               "On: the game's colours as an SDR display shows them (gamma 2.2) - its intended contrast, deeper "
-               "shadows. Off: the sRGB curve - lifted, greyer shadows.");
-    opt_section("Colour grading");
-    opt_int_slider("Exposure", &g_settings.grade_exposure, 0, 200, 5, 100, "%d%%",
-            "The scene's light before the game's tone curve, as a camera's exposure. 100%: as the game. Changes the "
-            "3D picture only (the HUD stays), in SDR and HDR.");
-    opt_int_slider("Highlights", &g_settings.grade_highlights, 0, 100, 1, 50, "%d",
-            "Brighter (higher) or softer (lower) bright parts. 50: as the game.");
-    opt_int_slider("Shadows", &g_settings.grade_shadows, 0, 100, 1, 50, "%d",
-            "Lifts (higher) or deepens (lower) the dark parts. 50: as the game.");
-    opt_int_slider("Contrast", &g_settings.grade_contrast, 0, 100, 1, 50, "%d",
-            "Steeper (higher) or flatter (lower) around mid grey. 50: as the game.");
-    opt_int_slider("Saturation", &g_settings.grade_saturation, 0, 100, 1, 50, "%d",
-            "How colourful the scene is: 0 black and white, 100 twice as vivid. 50: as the game.");
-    opt_int_slider("Highlight saturation", &g_settings.grade_highlight_sat, 0, 100, 1, 50, "%d",
-            "HDR: the colour of the restored highlights - higher keeps more of the light's own colour, lower turns "
-            "them toward white. 50: as the game's curve has them.");
-    opt_int_slider("Blowout", &g_settings.grade_blowout, 0, 100, 1, 0, "%d",
-            "HDR: the brightest colours fade to white, as overexposed film. 0: off.");
-    opt_int_slider("Flare", &g_settings.grade_flare, 0, 100, 1, 0, "%d",
-            "Deepens the darkest shades toward black, against a washed-out look. 0: off.");
-    opt_int_slider("Bloom", &g_settings.grade_bloom, 0, 100, 1, 50, "%d",
-            "The game's glow around bright things: 0 none, 100 twice as strong. 50: as the game.");
-    if (opt_button("Reset colour grading", "Every colour grading setting back to the game's own picture.")) {
-        g_settings.grade_exposure = 100;
-        g_settings.grade_highlights = g_settings.grade_shadows = g_settings.grade_contrast = 50;
-        g_settings.grade_saturation = g_settings.grade_highlight_sat = g_settings.grade_bloom = 50;
-        g_settings.grade_blowout = g_settings.grade_flare = 0;
-        settings_save();
-    }
-    }
 #endif
     opt_end();
 }
@@ -1489,11 +1391,7 @@ static void tab_graphics(void) {
     {
         ImGuiIO &io = ImGui::GetIO();
         double dw = io.DisplaySize.x * io.DisplayFramebufferScale.x, dh = io.DisplaySize.y * io.DisplayFramebufferScale.y;
-#ifdef __APPLE__
-        double shape = 1.0;
-#else
-        double shape = odyssey_wide_shape();
-#endif
+        double shape = 1.0;  // (the game's 16:9)
         // (the start page and the configuration program: no game yet - the sizes the game will render at, on the
         // display and in the picture shape it will use (as device.c), not this page's window and 16:9. #161: a 3840 x 1600
         // screen saw 3840 x 2160 here and 3840 x 1600 in the game for the same choice; the configuration program's
@@ -1597,8 +1495,8 @@ static void tab_graphics(void) {
                "(MSAA isn't offered: the game lights its scene in several full-screen passes after the geometry, where "
                "MSAA has nothing to work on - a higher internal resolution, 2x and up, is the supersampling that works.)");
 #ifndef __APPLE__  // (macOS: MetalFX, above)
-    if (game_is_captain_toad()) {  // (Off / AMD FSR 1: DLSS, FSR 2-4, XeSS and frame generation need the camera that Odyssey's
-        // code hands over, odyssey_debug.c - settings.c keeps them off for Captain Toad)
+    {  // (Off / AMD FSR 1: the temporal upscalers and frame generation need the game's camera, which this port doesn't
+        // hand over - settings.c keeps them off)
         opt_section("Upscaling");
         static const char *methods[] = {"Off", "AMD FSR 1"};
         int m = g_settings.upscaler == UPSCALE_FSR1 ? 1 : 0;
@@ -1614,142 +1512,8 @@ static void tab_graphics(void) {
             if (opt_slider("Sharpness", &amount, 0, 100, 10, 90, "%g%%", "FSR 1 RCAS sharpening. 0% bypasses the pass."))
                 g_settings.fsr1_sharpness = (int)amount;
         }
-    } else
-#endif
-    {
-#ifdef _WIN32
-    opt_section("Upscaling");
-    {   // Off first, off by default (settings: temporal_off). AMD FSR 1 (spatial: settings upscaler) sits in this list
-        // too (it was a row of its own under Internal resolution); the temporal ones follow in TEMPORAL_* order.
-        // Those this PC can't run are skipped and named (opt_choice_avail).
-        static const char *methods[] = {"Off", "AMD FSR 1", "NVIDIA DLSS", "AMD FSR 3.1", "AMD FSR 4 (Beta)", "Intel XeSS (Beta)", "AMD FSR 2"};
-        bool avail[] = {true, true, vk_dlss_available(), vk_fsr3_available(), vk_fsr4_available(), vk_xess_available(), vk_fsr2_available()};
-        int m = !g_settings.temporal_off ? g_settings.temporal_backend + 2 : g_settings.upscaler == UPSCALE_FSR1 ? 1 : 0;
-        opt_next_dropdown();
-        mem_note_pixels("Graphics memory for a temporal upscaler (DLSS, FSR, XeSS):", 40, true);
-        if (opt_choice_avail("Upscale method", &m, methods, TEMPORAL_BACKEND_COUNT + 2, 0,
-                             "How the picture is upscaled to the window. Off: the game renders plainly at the internal "
-                             "resolution and is scaled with plain bilinear filtering. AMD FSR 1: edge-aware upscaling and "
-                             "sharpening of each frame - set Internal resolution below your screen's (75% for example); at your "
-                             "screen's resolution there is nothing to scale. NVIDIA DLSS, AMD FSR 2 / 3.1 / 4 and Intel XeSS: "
-                             "temporal upscaling and anti-aliasing from several frames - sharper at a lower internal resolution, "
-                             "needing the GPU and driver for it. Each keeps its own mode and sharpening settings. Changes during play.",
-                             avail)) {
-            g_settings.temporal_off = m <= 1;
-            g_settings.upscaler = m == 1 ? UPSCALE_FSR1 : UPSCALE_BILINEAR;
-            if (m >= 2) g_settings.temporal_backend = m - 2;
-            if (g_settings.frame_gen == FG_FSR) vk_request_swapchain_remake();  // (frame generation needs an upscaler)
-        }
-    }
-    if (!g_settings.temporal_off) {  // frame generation (fsr3_sdk.c: AMD FSR; sl_glue.cpp: NVIDIA DLSS), with any upscaler
-        static const char *fgn[FG_COUNT] = {"Off", "AMD FSR", "NVIDIA DLSS (Beta)"};
-        int was = g_settings.frame_gen;
-        opt_next_dropdown();
-        mem_note_pixels("Graphics memory for frame generation:", 32, true);
-        if (opt_choice("Frame generation", &g_settings.frame_gen, fgn, FG_COUNT, FG_OFF,
-                       "A generated frame between each two the game renders: 120 FPS shown from the game's 60 - smoother "
-                       "motion on a 120 Hz or faster display, a little more input delay (Performance > Low latency takes most of it "
-                       "back). AMD FSR: any GPU; changes during play. NVIDIA DLSS: GeForce RTX 40 series or newer, with "
-                       "Reflex; applies the next time the game starts. Intel XeSS frame generation exists only for "
-                       "DirectX 12, not for this Vulkan renderer. Needs Frame rate 60 FPS. "
-                       "The HUD can shimmer slightly on generated frames.")) {
-            if (was == FG_FSR || g_settings.frame_gen == FG_FSR) vk_request_swapchain_remake();
-        }
-        if (g_settings.frame_gen && settings_game_hz() != 60) {
-            opt_disable_next();
-            opt_action("Frame generation status", "Off: set Frame rate 60 FPS",
-                       "Frame generation waits until the game renders 60 FPS without its own extra frames (Performance > "
-                       "Frame rate).");
-        }
-    }
-    int backend = g_settings.temporal_backend;
-    bool fsr = backend == TEMPORAL_FSR3 || backend == TEMPORAL_FSR4 || backend == TEMPORAL_FSR2;
-    if (g_settings.temporal_off) {
-        // (nothing more to set: the method's own rows show when one is chosen)
-    } else if (backend != TEMPORAL_DLSS) {
-        static const char *modes[] = {"Off", "Native AA", "Quality", "Balanced", "Performance"};
-        const char *help = backend == TEMPORAL_XESS ?
-            "Experimental Intel XeSS-SR. Native AA, Quality (1.7x), Balanced (2x) and Performance (2.3x). Requires a compatible Vulkan driver and Intel's runtime. Changes during play." :
-            "AMD temporal reconstruction. Native AA uses display resolution; other modes render at lower input resolutions. Changes during play.";
-        if (backend == TEMPORAL_FSR4 && !vk_fsr4_available()) help =
-            "FSR 4 ML is unavailable on this GPU/runtime. FSR 3.1 is used when supported; otherwise the game uses regular rendering. The status below shows the active path.";
-        opt_next_dropdown();
-        opt_choice(backend == TEMPORAL_XESS ? "XeSS mode" : backend == TEMPORAL_FSR4 ? "FSR 4 mode" :
-                   backend == TEMPORAL_FSR2 ? "FSR 2 mode" : "FSR 3.1 mode",
-                   settings_temporal_mode(), modes, DLSS_MODE_COUNT, DLSS_QUALITY, help);
-        temporal_fixed_res_note();
-        const char *status = *settings_temporal_mode() == DLSS_OFF ? "Off" : backend == TEMPORAL_FSR2 ?
-            (vk_fsr2_available() ? "FSR 2" : "Regular rendering") : backend == TEMPORAL_XESS ?
-            (vk_xess_available() ? "XeSS" : "Regular rendering") : backend == TEMPORAL_FSR4 && vk_fsr4_available() ? "FSR 4 ML" :
-            vk_fsr3_available() ? (backend == TEMPORAL_FSR4 ? "FSR 3.1 fallback" : "FSR 3.1") : "Regular rendering";
-        opt_disable_next(); opt_action("Upscaler status", status, "The available rendering path. Unsupported experimental techniques do not run on incompatible hardware.");
-    } else {
-        static const char *modes[] = {"Off", "DLAA", "Quality", "Balanced", "Performance"};
-        static const char *presets[] = {"Default", "K", "L", "M"};
-        opt_next_dropdown();
-        opt_choice("DLSS mode", &g_settings.dlss_mode, modes, DLSS_MODE_COUNT, DLSS_OFF,
-                   "DLAA anti-aliases at display resolution. Quality, Balanced and Performance render at progressively "
-                   "lower resolutions. Changes apply during play; history resets while the new mode is prepared.");
-        temporal_fixed_res_note();
-        opt_next_dropdown();
-        opt_choice("DLSS preset", &g_settings.dlss_preset, presets, DLSS_PRESET_COUNT, DLSS_PRESET_DEFAULT,
-                   "Model hint for NVIDIA DLSS. Default uses K for DLAA/Quality/Balanced and M for Performance. Changes during play.");
-    }
-    if (!g_settings.temporal_off && *settings_temporal_mode() != DLSS_OFF) {
-        float strength = (float)*settings_temporal_sharpness();
-        if (opt_slider(fsr ? "FSR sharpness" : backend == TEMPORAL_XESS ? "XeSS sharpness (RCAS)" : "DLSS sharpness (RCAS)",
-                       &strength, 0, 100, 10, 20, "%g%%", "Reconstruction sharpening. 0% bypasses it. Saved independently for each technique; changes at once."))
-            *settings_temporal_sharpness() = (int)strength;
-        opt_toggle("CAS sharpening", settings_temporal_cas(), false, "Optional CAS after reconstruction, independent of the sharpening above.");
-        if (!*settings_temporal_cas()) opt_disable_next();
-        float amount = (float)*settings_temporal_cas_sharpness();
-        if (opt_slider("CAS sharpness", &amount, 0, 100, 10, 20, "%g%%", "Optional CAS strength, saved separately for each technique. 0% bypasses the pass."))
-            *settings_temporal_cas_sharpness() = (int)amount;
-    } else if (g_settings.upscaler == UPSCALE_FSR1) {
-        float amount = (float)g_settings.fsr1_sharpness;
-        if (opt_slider("Sharpness", &amount, 0, 100, 10, 90, "%g%%", "FSR 1 RCAS sharpening. 0% bypasses the pass."))
-            g_settings.fsr1_sharpness = (int)amount;
-    }
-#elif !defined(__APPLE__)
-    // Linux / Steam Deck: AMD FSR 2, run by our own code (runtime/nvn/vulkan/fsr2.c) - the vendors' other runtimes are
-    // Windows DLLs. It shares FSR 3.1's mode and sharpness settings.
-    opt_section("Upscaling");
-    {   // Off, AMD FSR 1 (spatial: settings upscaler), AMD FSR 2 (temporal)
-        static const char *methods[] = {"Off", "AMD FSR 1", "AMD FSR 2"};
-        bool avail[] = {true, true, vk_fsr2_available()};
-        int m = !g_settings.temporal_off && g_settings.temporal_backend == TEMPORAL_FSR2 ? 2 : g_settings.upscaler == UPSCALE_FSR1 ? 1 : 0;
-        opt_next_dropdown();
-        if (opt_choice_avail("Upscale method", &m, methods, 3, 0,
-                             "How the picture is upscaled to the window. Off: the game renders plainly at the internal "
-                             "resolution and is scaled with plain bilinear filtering. AMD FSR 1: edge-aware upscaling and "
-                             "sharpening of each frame - set Internal resolution below your screen's (75% for example). AMD FSR 2: "
-                             "temporal upscaling and anti-aliasing - the game renders fewer pixels and FSR 2 rebuilds the picture "
-                             "at the display resolution from several frames, sharper than a plain upscale. Changes during play.",
-                             avail)) {
-            g_settings.temporal_off = m != 2;
-            g_settings.upscaler = m == 1 ? UPSCALE_FSR1 : UPSCALE_BILINEAR;
-            if (m == 2) g_settings.temporal_backend = TEMPORAL_FSR2;
-        }
-    }
-    if (!g_settings.temporal_off && g_settings.temporal_backend == TEMPORAL_FSR2) {
-        static const char *modes[] = {"Off", "Native AA", "Quality", "Balanced", "Performance"};
-        opt_next_dropdown();
-        opt_choice("FSR 2 mode", &g_settings.fsr3_mode, modes, DLSS_MODE_COUNT, DLSS_QUALITY,
-                   "Native AA: renders at the display resolution, anti-aliasing only. Quality (1.5x), Balanced (1.7x) and "
-                   "Performance (2x): render at lower resolutions - less work for the GPU. Changes during play.");
-        opt_disable_next();
-        opt_action("Upscaler status", g_settings.fsr3_mode == DLSS_OFF ? "Off" : vk_fsr2_available() ? "FSR 2" : "Regular rendering",
-                   "The rendering path in use.");
-        float strength = (float)g_settings.fsr3_sharpness;
-        if (opt_slider("FSR sharpness", &strength, 0, 100, 10, 20, "%g%%", "Reconstruction sharpening (RCAS). 0% bypasses it."))
-            g_settings.fsr3_sharpness = (int)strength;
-    } else if (g_settings.upscaler == UPSCALE_FSR1) {
-        float amount = (float)g_settings.fsr1_sharpness;
-        if (opt_slider("Sharpness", &amount, 0, 100, 10, 90, "%g%%", "FSR 1 RCAS sharpening. 0% bypasses the pass."))
-            g_settings.fsr1_sharpness = (int)amount;
     }
 #endif
-    }
 #ifndef __APPLE__  // (Vulkan: nvn/vulkan/textures.c vk_sampler, "Banding")
     opt_section("Image");
     {
@@ -1782,73 +1546,11 @@ static void tab_graphics(void) {
                    "stair steps. Costs some GPU time and video memory (Ultra: about 300 MB more). Switch: as on the "
                    "Switch. Applies from the next area loaded.", false);
     }
-    if (!game_is_captain_toad()) {  // (Captain Toad: not these - Odyssey's own code or effects found by how Odyssey draws them)
-        static const char *sd[] = {"Switch", "High (2x)", "Very high (4x)"};
-        opt_choice("Shadow distance", &g_settings.shadow_distance, sd, 3, 0,
-                   "How far from the camera the sun's shadows are drawn: farther objects keep their shadows. The same "
-                   "shadow map then covers more ground, so shadows near Mario get softer - raise Shadow quality with "
-                   "it. Switch: as on the Switch. Changes at once.", false);
-        static const char *se[] = {"Switch", "Soft"};
-        opt_choice("Shadow edges", &g_settings.shadow_soft, se, 2, 0,
-                   "Soft: shadow edges fade over a short distance instead of stepping from light to dark, which also "
-                   "hides the shadow maps' stair steps. The softness stays the same at every Shadow quality. Costs a "
-                   "little GPU time. Switch: as on the Switch. Changes at once (its shaders are made as they're first "
-                   "drawn).", false);
-        // (shown Switch / Off / High - the owner's order; stored as before: 0 Switch, 1 High, 2 Off)
-        static const char *bq[] = {"Switch", "Off", "High"};
-        static const int bq_value[] = {0, 2, 1};
-        int bq_shown = g_settings.bloom_quality == 2 ? 1 : g_settings.bloom_quality == 1 ? 2 : 0;
-        if (opt_choice("Bloom quality", &bq_shown, bq, 3, 0,
-                   "The game draws its glow (bloom, light shafts) as a small image, a quarter or an eighth of its "
-                   "picture's width, and stretches it over the screen; its edges along bright sky and lights then show "
-                   "small steps, more visible next to a sharp high-resolution picture. High: the glow is drawn at the "
-                   "picture's resolution, keeping the game's shape and strength, and stretched with a smoother filter, "
-                   "so its edges fade evenly. High also smooths the hazy far horizon behind the kingdoms (a small "
-                   "picture stretched over the sky, whose texels show as blocks and blobs). Costs a little GPU time. "
-                   "Off: no glow at all (not as the game looks). Switch: as on the Switch. The glow's resolution "
-                   "changes from the next area loaded, the rest at once.", false))
-            g_settings.bloom_quality = bq_value[bq_shown];
-        static const char *ao[] = {"Off", "Medium", "High"};
-        mem_note_pixels("Graphics memory for ambient occlusion:", 12, false);
-        opt_choice("Ambient occlusion", &g_settings.ambient_occlusion, ao, 3, 0,
-                   "Darkens the places light reaches less: the corners between steps and walls, the ground under "
-                   "Mario, enemies and objects, folds and gaps. It gives the scene more depth. Not in the Switch "
-                   "version: an addition (GTAO, worked out from the scene's depth each frame). High: at full "
-                   "resolution, about 1 ms a frame at 1440p on a fast graphics card. Medium: worked out at half the "
-                   "resolution each way, a little softer, about a quarter of the cost. Less with an Upscale method. "
-                   "Off: as on the Switch. Changes at once.", false);
-        static const char *dd[] = {"Switch", "High", "Very high"};
-        opt_choice("Draw distance", &g_settings.draw_distance, dd, 3, 0,
-                   "Enemies, coins, characters and other objects appear from farther away, and models switch to their "
-                   "simpler versions and fade out farther away. High: twice the Switch's distances, Very high: four "
-                   "times. Faraway objects then also keep moving, as they do near you. Costs CPU and GPU time in "
-                   "large kingdoms. Very high is heavy: in New Donk City it halved the frame rate on a fast PC (120 "
-                   "to about 60 FPS); High costs nothing there. The landscape itself is unchanged. Switch: as on the Switch. Changes "
-                   "at once.",
-                   false);
-    }
-    if (!game_is_captain_toad()) opt_toggle("Motion blur", &g_settings.motion_blur, true,
-               "The game blurs the picture a little while the camera turns. Off: the picture stays sharp while it turns. "
-               "On: as on the Switch. Changes at once.");
-    if (!game_is_captain_toad()) opt_toggle("Snapshot Mode at full frame rate", &g_settings.snapshot_full_rate, false,
-               "The game holds Snapshot Mode (D-pad Down) to 30 FPS. On: it runs at 60 FPS like the rest of the game. "
-               "Off: as on the Switch. Changes at once.");
     opt_toggle("Smooth color gradients", &g_settings.deband, true,
                "Fixes color banding: in night skies, fog, water and dark rooms the game's colors change in visible steps "
                "(bands or rings) instead of a smooth fade - on the Switch too. On: the game's picture is kept in more "
                "precise colors until it reaches the screen, with a fine, invisible grain there that hides the steps. "
                "Costs almost nothing. Off: the picture exactly as on the Switch.");
-    if (!game_is_captain_toad()) {
-        static const char *hq[] = {"Switch", "High"};
-        opt_choice("HUD and menu quality", &g_settings.hud_quality, hq, 2, 0,
-                   "The game's HUD, text and menus are drawn from pictures made for the Switch's 720 lines; "
-                   "stretched over a bigger screen they turn soft and their curves wobble. High: they are enlarged "
-                   "with a filter that follows their edges - round shapes stay round and edges become crisp, without "
-                   "jagged steps, outlines or halos. It works on any screen larger than the Switch's and more the "
-                   "bigger the screen; a Steam Deck's own screen is too close to the Switch's to change. The "
-                   "pictures keep their detail (nothing is redrawn). Costs a little GPU time while a menu covers the "
-                   "screen. Switch: as the game draws them. Changes at once (the HUD may blink the first time).", false);
-    }
 #endif
     opt_end();
 }
@@ -1885,7 +1587,6 @@ static void tab_overlay(void) {
             {"Show frame time graph", &g_settings.overlay_graph, "A line of the last frames' times: flat when the game runs evenly, a spike at each hitch."},
             {"Show hardware names", &g_settings.overlay_hardware, "The names of the graphics card and the processor."},
             {"Show upscaler and resolution", &g_settings.overlay_render, "The upscaler and anti-aliasing in use, and the game's internal resolution next to its size on screen."},
-            {"Show Mario's position", &g_settings.overlay_position, "Mario's position in the kingdom, in metres. Useful for bug reports."},
         };
         for (auto &part : parts) {
             if (!g_settings.performance_overlay) opt_disable_next();
@@ -1923,33 +1624,6 @@ static void tab_performance(void) {
     }
 #endif
 #ifndef __APPLE__  // (Vulkan: runtime/hle/odyssey_120.c, nvn/interp.c)
-    if (!game_is_captain_toad()) {  // (Captain Toad: 60 FPS - above it is Odyssey's own code, odyssey_120.c)
-    opt_section("Frame rate");
-    {
-        // (listed in order; the setting keeps its numbers: FPS_* in settings.h)
-        static const int order[FPS_COUNT] = {FPS_60, FPS_72, FPS_80, FPS_90, FPS_100, FPS_120, FPS_144, FPS_165, FPS_180, FPS_240, FPS_AUTO};
-        static char autolab[48];
-        snprintf(autolab, sizeof autolab, "Match display (%d FPS)", settings_fps_hz(FPS_AUTO));
-        static const char *fps[FPS_COUNT] = {"60 FPS", "72 FPS", "80 FPS", "90 FPS", "100 FPS", "120 FPS", "144 FPS", "165 FPS",
-                                             "180 FPS", "240 FPS", autolab};
-        int pos = 0;
-        for (int i = 0; i < FPS_COUNT; i++) if (order[i] == g_settings.frame_rate) pos = i;
-        // (owner 2026-11-21: say plainly that above 60 is not finished - on 1.4.1 the extra frames repeat the 60 updates)
-        static std::string fps_desc;
-        fps_desc = std::string(tr("Experimental above 60: on game version 1.4.1 the extra frames repeat the game's 60 updates "
-                                  "for now, so motion still looks like 60; on 1.0.0 Mario and the camera move in between."))
-                   + "\n\n" + tr(
-                   "Above 60, the game draws that many frames per second, each a real frame showing Mario, the camera and "
-                   "the world where they are at that moment (no generated in-between images); gameplay itself - physics, "
-                   "enemies, timers - keeps the game's own 60 steps a second, as it was made. Choose your display's "
-                   "refresh rate or a divisor of it (a 144 Hz screen: 72 or 144), and a PC that can draw that fast - "
-                   "60 FPS on a 144 Hz screen can't be smooth: frames alternate 2 and 3 refreshes (a judder no VSync "
-                   "setting removes; G-Sync / FreeSync does). Match display picks that rate for you. "
-                   "60 FPS matches the Switch and uses the least power. Changes at once.");
-        opt_choice("Frame rate", &pos, fps, FPS_COUNT, 0, fps_desc.c_str(), false);
-        g_settings.frame_rate = order[pos];
-    }
-    }
 #endif
     opt_section("Discord");
     opt_toggle("Discord activity", &g_settings.discord_presence, false,
@@ -2032,11 +1706,6 @@ static void tab_performance(void) {
         opt_choice_resolved("Multithreaded rendering", &g_settings.record_thread, -1, rv, rt, 2, 0, d);  // (Auto: Off - exec.c dq_enabled)
     }
 #endif
-    if (!game_is_captain_toad()) opt_toggle("Faster kingdom arrival", &g_settings.fast_arrival, false,
-               "On: the lighting the game sets up on the first frame of a kingdom is built with less GPU work, for a "
-               "shorter hitch as it appears. Turn it off if the lighting looks wrong right after arriving somewhere. "
-               "settings.ini has a line for each of its four parts (arrival_mip_views, arrival_barriers, "
-               "arrival_precreate, arrival_submit). Changes at once.");
     opt_toggle("Only set up shaders seen before", &g_settings.shader_known_only, false,
                "On: when an area loads, only the shaders the game has drawn before (in any session) are prepared ahead; "
                "the rest wait until they are first drawn. Frees CPU time after a kingdom loads (Steam Deck: about 5 FPS "
@@ -2072,225 +1741,9 @@ static void tab_audio(void) {
     }
     opt_toggle("Reverb", &g_settings.reverb, true,
                "The game's echo effect in caves and big rooms.");
-    opt_toggle("Movie audio", &g_settings.movie_audio, true,
-               "Sound in the game's videos (e.g. the control tips). Applies the next time a video starts.");
     opt_toggle("Mute in background", &g_settings.mute_unfocused, false,
                "No sound while the game's window isn't in front (another window is active). The sound comes back as "
                "soon as you switch back.");
-    opt_end();
-}
-
-// The online mod's server (runtime/smooit.h, settings smoo_server): smoo.it's public list, one row that starts the
-// download in the background and one refresh button. "Ask in the game" (the first choice, the empty setting) is
-// today's behaviour: the mod's own keyboard asks for the address. Picking a server only sets what the keyboard is
-// filled in with - the mod keeps its own copy in its save, so it is switched from the mod's menu, with this prefill.
-static void online_server_rows(void) {
-    const char *cur = g_settings.smoo_server;
-    if (!g_settings.online) {
-        opt_disable_next();
-        opt_action("Server", cur[0] ? cur : "Ask in the game", "Turn Online multiplayer (SMOO-Plus) on to load the list.");
-        return;
-    }
-    // (the menu calls this every frame; smooit_refresh_start's 5-minute limit makes the repeated calls free, and the
-    // download itself runs on its own thread, so the menu never waits on the network)
-    smooit_refresh_start(false);
-    SmooServer srv[SMOOIT_MAX_SERVERS];
-    int n = smooit_list(srv, SMOOIT_MAX_SERVERS);
-    // Online ones first, then offline, then the list's unknown states; the file's order inside each (cheap and
-    // stable, at most 64 entries).
-    int order[SMOOIT_MAX_SERVERS], total = 0;
-    for (int rank = 0; rank < 3; rank++)
-        for (int i = 0; i < n; i++) {
-            int r = srv[i].state == SMOO_STATE_ONLINE ? 0 : srv[i].state == SMOO_STATE_OFFLINE ? 1 : 2;
-            if (r == rank) order[total++] = i;
-        }
-    static char labels[1 + SMOOIT_MAX_SERVERS][96];
-    static const char *names[1 + SMOOIT_MAX_SERVERS];
-    snprintf(labels[0], sizeof labels[0], "%s", "Ask in the game");
-    names[0] = labels[0];
-    int sel = 0;
-    for (int k = 0; k < total; k++) {
-        const SmooServer *s = &srv[order[k]];
-        snprintf(labels[1 + k], sizeof labels[1 + k], "%s:%d - %s", s->host, s->port,
-                 s->state == SMOO_STATE_ONLINE ? "online" : s->state == SMOO_STATE_OFFLINE ? "offline" : "unknown");
-        names[1 + k] = labels[1 + k];
-        char chosen[96];
-        snprintf(chosen, sizeof chosen, "%s:%d", s->host, s->port);
-        if (cur[0] && !strcmp(cur, chosen)) sel = 1 + k;
-    }
-    char status[256], extra[300] = "";
-    smooit_refresh_status(status, sizeof status);
-    if (smooit_refresh_busy()) snprintf(extra, sizeof extra, "\n\nRefreshing...");
-    else if (status[0]) snprintf(extra, sizeof extra, "\n\n%s", status);
-    char desc[1400];
-    snprintf(desc, sizeof desc,
-             "The list comes from smoo.it. The online mod asks for a server the first time and keeps it in its save. "
-             "To switch later, pick one here and then use the mod's own menu (pause menu -> the mod's settings -> "
-             "Change Server IP / Port): the keyboard comes filled in.%s%s",
-             cur[0] && sel == 0 ? "\n\nThe server saved now isn't in the list." : "", extra);
-    int choice = sel;
-    opt_next_dropdown();
-    if (opt_choice("Server", &choice, names, 1 + total, 0, desc, false)) {
-        if (choice == 0) {
-            g_settings.smoo_server[0] = 0;
-        } else if (choice - 1 < total) {
-            const SmooServer *s = &srv[order[choice - 1]];
-            snprintf(g_settings.smoo_server, sizeof g_settings.smoo_server, "%s:%d", s->host, s->port);
-        }
-        settings_save();
-    }
-    if (smooit_refresh_busy()) {
-        opt_disable_next();
-        opt_action("Refresh list", "Refreshing...",
-                   "Downloads the current list from smoo.it in the background, so the game doesn't pause. If it can't "
-                   "be reached, the last saved list stays in use.");
-    } else if (opt_action("Refresh list", "", "Downloads the current list from smoo.it in the background, so the game "
-                            "doesn't pause. If it can't be reached, the last saved list stays in use.")) {
-        smooit_refresh_start(true);
-    }
-}
-
-// Online multiplayer (SMOO-Plus) (settings.c settings_online, settings_player_name; hle/nifm.c, services/acc.c, and the
-// code mods, runtime/mods.c): one switch for the network - as a Switch with a connection has it (off: the vanilla
-// Switch's, no connection) - and for a SMOO-Plus mod's code, and the account nickname the other players see. All are read
-// once a start, so a change is the next start's, and the section and rows say so while one is pending (as the mods'
-// switches above).
-static void online_section(void) {
-    // (ODYSSEY_ONLINE=0 / 1: this run's, whatever the setting says - read once, so the setting still says the next one's)
-    const char *env = getenv("ODYSSEY_ONLINE");
-    static int online_at_start = -1;     // (this run's: the network settings_online answered with)
-    static char name_start[33];          // ... and the name the account was shown with
-    if (online_at_start < 0) {
-        online_at_start = settings_online();
-        snprintf(name_start, sizeof name_start, "%s", settings_player_name());
-    }
-    bool online_pending = !(env && *env) && g_settings.online != online_at_start;
-    // (the name this start's account has, against the one the setting gives the next: "" is Link. ODYSSEY_PLAYER_NAME
-    // set: this run's whatever the setting says, as ODYSSEY_ONLINE)
-    const char *name_env = getenv("ODYSSEY_PLAYER_NAME");
-    bool name_pending = !(name_env && *name_env) &&
-                        strncmp(g_settings.player_name[0] ? g_settings.player_name : "Link", name_start, 32) != 0;
-    char desc[1200];
-    // (each part its own translation, as the menu's other rows with a pending note: i18n.mm keys a string whole)
-    snprintf(desc, sizeof desc, "%s%s%s",
-             tr("One switch for the network and for SMOO-Plus: on, the game can reach the internet, as a Switch with a "
-                "connection, and a SMOO-Plus mod in mods/ is loaded - its own game code is built at the next start (a few "
-                "minutes, once) - so players can meet on a server. Off (the default): as a Switch with no connection, and "
-                "the code of any code mod in mods/ is ignored (its files still apply). Applies the next time the game "
-                "starts."),
-             env && *env ? tr("\n\nODYSSEY_ONLINE is set in this session's environment: this run goes by it, whatever this "
-                              "says.") : "",
-             online_pending ? tr("\n\nRestart the game to apply.") : "");
-    opt_section(online_pending || name_pending ? "Online - restart the game to apply" : "Online");
-    opt_toggle("Online multiplayer (SMOO-Plus)", &g_settings.online, false, desc);
-    char name_desc[900];
-    snprintf(name_desc, sizeof name_desc, "%s%s%s",
-             tr("Your name for other players on an online mod's server, as your Switch account's nickname. Up to 32 "
-                "characters; empty: Link. Applies the next time the game starts."),
-             g_settings.online ? "" : tr("\n\nNeeds Online multiplayer (SMOO-Plus) on."),
-             name_pending ? tr("\n\nRestart the game to apply.") : "");
-    if (!g_settings.online) opt_disable_next();
-    opt_text("Player name", g_settings.player_name, sizeof g_settings.player_name, "Link", name_desc);
-    online_server_rows();
-}
-
-// Mods (runtime/mods.h): the folders in mods/ with game files, each on or off (applies the next time the game starts);
-// a known code mod (runtime/codemod.h) runs as the game's fourth module - one at a time, 1.0.0 only, with Online
-// multiplayer (SMOO-Plus) on.
-static void tab_mods(float scale) {
-    const char *how = "Put each mod in its own folder in here, with its romfs folder inside - as mods for the Switch "
-                      "emulators come: mods/<Mod name>/romfs/...\n\nMods made for version 1.0.0 of the game work best. "
-                      "If two mods change the same file, the one higher in the list wins.\n\nCode mods: IPS and pchtxt "
-                      "patches in a mod's exefs folder work (mods/<Mod name>/exefs/...) - switching one on or off "
-                      "rebuilds the patched parts of the game code at the next start. Of the mods that add their own "
-                      "program (subsdk), only the SMOO-Plus builds listed in docs/smoo-plus.md run (game 1.0.0, with "
-                      "Online multiplayer on); others can't be used.";
-    opt_begin("##mods", scale);
-    int n = mods_count();
-    opt_section(mods_changed() ? "Mods - restart the game to apply" : "Mods");
-    if (!n) {
-        opt_disable_next();
-        opt_action("No mods found", "", how);
-    }
-    for (int i = 0; i < n; i++) {
-        const ModInfo *m = mods_get(i);
-        char d[1600];
-        int k = snprintf(d, sizeof d, "mods/%s\n\n", m->id);
-        bool code = m->code_state != MOD_CODE_NONE;
-        if (code) {
-            if (m->code_state == MOD_CODE_ACTIVE) {
-                k += snprintf(d + k, sizeof d - k, "A code mod: %s, for game 1.0.0.\n\n", m->code_name);
-                if (m->code_blocked)
-                    k += snprintf(d + k, sizeof d - k, "Another code mod is on, and only one can run: while both are on, "
-                                  "neither does. Switch one off.\n\n");
-                else
-                    k += snprintf(d + k, sizeof d - k, "%s%s\n\n", m->on ? "Its code runs with the game's." : "Its code is off.",
-                                  // (a code mod that reaches a server: the Online setting lets it, off as the vanilla Switch)
-                                  m->on && !g_settings.online ? " It needs Online multiplayer (SMOO-Plus) on (below) to reach a server." : "");
-            } else if (m->code_state == MOD_CODE_NEEDS_GAME) {
-                k += snprintf(d + k, sizeof d - k, "A code mod: %s. It needs game 1.0.0, and these game files are "
-                              "another version, so it can't run.\n\n", m->code_name);
-            } else if (m->code_state == MOD_CODE_NEEDS_OS) {
-                k += snprintf(d + k, sizeof d - k, tr("A code mod: %s. This build of it can't run on %s (its memory "
-                              "mapping needs Linux); the recomp fork's build of the same release can.\n\n"), m->code_name,
-                              mods_code_os() == CODEMOD_OS_WINDOWS ? "Windows" : "macOS");
-            } else if (m->code_state == MOD_CODE_NEEDS_ONLINE) {
-                k += snprintf(d + k, sizeof d - k, "A code mod: %s. It needs Online multiplayer (SMOO-Plus) on - Mods > "
-                              "Online - so its code doesn't run; the game code is the original's, and this mod's own files "
-                              "still apply.\n\n", m->code_name);
-            } else if (m->code_state == MOD_CODE_OTHER) {
-                k += snprintf(d + k, sizeof d - k, "A code mod, but not one this version can run (only subsdk4, as the "
-                              "online mod's).\n\n");
-            } else {
-                k += snprintf(d + k, sizeof d - k, "A code mod this version doesn't know: its code can't be used, and "
-                              "the game code is recompiled from the original game on your PC.\n\n");
-            }
-        }
-        int pfiles = 0, pmine = 0, papplied = m->code ? code_patches_applied(m->id) : 0;
-        if (m->code && !code) code_patches_count(m->id, &pfiles, &pmine);
-        bool usable = m->romfs || pfiles > 0 || m->code_state == MOD_CODE_ACTIVE;
-        if (!m->romfs) {
-            if (!code && pfiles) {
-                k += snprintf(d + k, sizeof d - k, "A code mod: %d patch file%s", pfiles, pfiles == 1 ? "" : "s");
-                if (pmine >= 0) k += snprintf(d + k, sizeof d - k, ", %d for this version of the game", pmine);
-                k += snprintf(d + k, sizeof d - k, "%s.", m->on && papplied ? " - in use" : "");
-                snprintf(d + k, sizeof d - k, "\n\nSwitching it on or off rebuilds the patched parts of the game code "
-                                              "at the next start (usually under a minute).");
-            } else if (!code)
-                snprintf(d + k, sizeof d - k, "A code patch (exefs) with no IPS or pchtxt patches: it can't be used "
-                                              "here - the game code is recompiled from the original game on your PC.");
-        } else {
-            if (code) k += snprintf(d + k, sizeof d - k, "Its files:\n\n");
-            k += snprintf(d + k, sizeof d - k, "%d file%s", m->files, m->files == 1 ? "" : "s");
-            if (m->applied)
-                k += snprintf(d + k, sizeof d - k, ": %d replace%s the game's, %d %s new.", m->replaced,
-                              m->replaced == 1 ? "s" : "", m->added, m->added == 1 ? "is" : "are");
-            else
-                k += snprintf(d + k, sizeof d - k, ".");
-            if (m->applied && m->shadowed)
-                k += snprintf(d + k, sizeof d - k, " %d %s also in a mod higher in this list, which wins.", m->shadowed,
-                              m->shadowed == 1 ? "is" : "are");
-            if (m->applied && m->skipped)
-                k += snprintf(d + k, sizeof d - k, " %d %s in %s the game doesn't have, left out.", m->skipped,
-                              m->skipped == 1 ? "is" : "are", m->skipped == 1 ? "a folder" : "folders");
-        }
-        if (m->romfs && m->code && !code && pfiles)
-            k += snprintf(d + k, sizeof d - k, "\n\n%d code patch file%s%s%s.", pfiles, pfiles == 1 ? "" : "s",
-                          pmine >= 0 ? (pmine ? ", for this version of the game" : ", none for this version of the game") : "",
-                          m->on && papplied ? " - in use" : "");
-        if (m->romfs || usable)
-            snprintf(d + k, sizeof d - k, "\n\nSwitching it on or off applies the next time the game starts%s.",
-                     m->code && pfiles ? " (its code patches: the patched parts of the game code are rebuilt, usually under a minute)" : "");
-        bool on = usable && m->on;
-        ImGui::PushID(i);  // (two mods may have the same name)
-        if (!usable) opt_disable_next();
-        if (opt_toggle(m->name, &on, true, d)) mods_set_on(i, on);
-        ImGui::PopID();
-    }
-    online_section();
-    opt_section("Folder");
-    char url[1600];
-    if (opt_action("Open mods folder", "", how) && mods_dir_url(url, sizeof url)) SDL_OpenURL(url);
     opt_end();
 }
 
@@ -2480,149 +1933,6 @@ static void camera_speed(const char *label, int *value) {
     if (choice(label, &selected, names, 8)) *value = pct[selected];
 }
 
-enum { PTBR_DIALOG_NONE, PTBR_DIALOG_CONFIRM, PTBR_DIALOG_RUN, PTBR_DIALOG_READY, PTBR_DIALOG_ERROR };
-static int g_ptbr_dialog;
-static int g_ptbr_focus;
-static bool g_ptbr_asked, g_ptbr_saved, g_ptbr_cancel;
-static char g_ptbr_error[256];
-
-static bool ptbr_save_preference(bool installed) {
-    g_settings.language = LANG_PT_BR;
-    if (installed) settings_set_mod_off("JumpManClub Brasil/romfs", false);
-    settings_save();
-    FILE *f = fopen(settings_current_file(), "rb");
-    bool found = false, disabled = false;
-    char line[700], key[64], value[600];
-    while (f && fgets(line, sizeof line, f)) {
-        if (sscanf(line, " %63[^= ] = %599[^\r\n]", key, value) != 2) continue;
-        if (!strcmp(key, "language") && !strcmp(value, "pt-BR")) found = true;
-        if (!strcmp(key, "mod_off") && !strcmp(value, "JumpManClub Brasil/romfs")) disabled = true;
-    }
-    if (f) { found = found && !ferror(f); fclose(f); }
-    return found && (!installed || !disabled);
-}
-
-static void ptbr_request(void) {
-    g_ptbr_focus = PTBR_DIALOG_NONE;
-    g_ptbr_asked = true;
-    g_ptbr_saved = g_ptbr_cancel = false;
-    int available = localization_ptbr_status();
-    if (available == PTBR_DISABLED) {
-        for (int i = 0; i < mods_count(); i++) {
-            const ModInfo *m = mods_get(i);
-            if (m->ptbr_matches == PTBR_ALL && !m->code) {
-                bool was_on = m->on;
-                mods_set_on(i, true);
-                if (localization_ptbr_status() == PTBR_READY) {
-                    bool saved = ptbr_save_preference(false);
-                    g_ptbr_dialog = saved ? PTBR_DIALOG_READY : PTBR_DIALOG_ERROR;
-                    snprintf(g_ptbr_error, sizeof g_ptbr_error, "Couldn't save the language preference. Check the settings file permissions.");
-                    return;
-                }
-                mods_set_on(i, was_on);
-            }
-        }
-    }
-    if (available == PTBR_CONFLICT || available == PTBR_CODE || available == PTBR_DISABLED) {
-        snprintf(g_ptbr_error, sizeof g_ptbr_error, "%s", localization_ptbr_message());
-        g_ptbr_dialog = PTBR_DIALOG_ERROR;
-    } else {
-        for (int i = 0; i < mods_count(); i++) {
-            const ModInfo *m = mods_get(i);
-            if (m->on && m->ptbr_paths) {
-                snprintf(g_ptbr_error, sizeof g_ptbr_error, "An enabled mod already replaces US English text or fonts. Check Mods before installing; other mods were left enabled.");
-                g_ptbr_dialog = PTBR_DIALOG_ERROR;
-                return;
-            }
-        }
-        g_ptbr_dialog = PTBR_DIALOG_CONFIRM;
-    }
-}
-
-static void ptbr_focus_first(void) {
-    if (g_ptbr_focus == g_ptbr_dialog) return;
-    ImGui::SetKeyboardFocusHere();
-    ImGui::SetNavCursorVisible(true);
-    g_ptbr_focus = g_ptbr_dialog;
-}
-
-static void ptbr_dialog(float scale) {
-    if (!g_ptbr_dialog) return;
-    const char *title = "Instalar tradu\xc3\xa7\xc3\xa3o brasileira?###ptbr-install";
-    if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(fminf(ImGui::GetIO().DisplaySize.x * 0.9f, 1000 * scale), 0), ImGuiCond_Always);
-    if (!ImGui::BeginPopupModal(title, NULL, ImGuiWindowFlags_AlwaysAutoResize)) return;
-    if (g_ptbr_dialog == PTBR_DIALOG_RUN) {
-        PtbrInstallStatus st;
-        ptbr_install_status(&st);
-        if (!ptbr_install_busy() && st.state == PTBR_INSTALL_READY) {
-            g_ptbr_saved = ptbr_save_preference(true);
-            g_ptbr_dialog = g_ptbr_saved ? PTBR_DIALOG_READY : PTBR_DIALOG_ERROR;
-            if (!g_ptbr_saved) snprintf(g_ptbr_error, sizeof g_ptbr_error, "The mod was installed, but the language couldn't be saved. Check settings file permissions.");
-        } else if (!ptbr_install_busy() && st.state == PTBR_INSTALL_FAILED) {
-            snprintf(g_ptbr_error, sizeof g_ptbr_error, "%s", st.error);
-            g_ptbr_dialog = PTBR_DIALOG_ERROR;
-        } else if (!ptbr_install_busy() && st.state == PTBR_INSTALL_CANCELLED) {
-            g_ptbr_dialog = PTBR_DIALOG_NONE;
-            ImGui::CloseCurrentPopup();
-        } else {
-            const char *phase = st.state == PTBR_INSTALL_VERIFY ? "Verificando o pacote..." :
-                                st.state == PTBR_INSTALL_EXTRACT ? "Extraindo a tradu\xc3\xa7\xc3\xa3o..." :
-                                st.state == PTBR_INSTALL_PUBLISH ? "Instalando..." : "Baixando do link oficial...";
-            ImGui::TextWrapped("%s", g_ptbr_cancel ? "Cancelando..." : phase);
-            ImGui::ProgressBar(st.progress, ImVec2(-1, 0));
-            ImGui::BeginDisabled(g_ptbr_cancel);
-            ptbr_focus_first();
-            if (ImGui::Button("Cancelar")) { ptbr_install_cancel(); g_ptbr_cancel = true; }
-            ImGui::EndDisabled();
-        }
-    }
-    if (g_ptbr_dialog == PTBR_DIALOG_CONFIRM) {
-        ImGui::TextWrapped("Baixar e instalar a tradu\xc3\xa7\xc3\xa3o v1.1 da JumpManClub Brasil pelo link oficial do Google Drive? Requer internet.");
-        ImGui::Spacing();
-        ImGui::TextWrapped("O pacote ser\xc3\xa1 verificado antes da instala\xc3\xa7\xc3\xa3o. Saves e outros mods ser\xc3\xa3o preservados. Depois, reinicie o jogo para usar Portugu\xc3\xaas (Brasil).");
-        ImGui::Spacing();
-        ptbr_focus_first();
-        if (ImGui::Button("Agora n\xc3\xa3o") || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
-            g_ptbr_dialog = PTBR_DIALOG_NONE;
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SetItemDefaultFocus();
-        ImGui::SameLine();
-        if (ImGui::Button("Instalar tradu\xc3\xa7\xc3\xa3o")) {
-            g_ptbr_cancel = false;
-            ptbr_install_start(rt_data_root());
-            g_ptbr_dialog = PTBR_DIALOG_RUN;
-        }
-    } else if (g_ptbr_dialog == PTBR_DIALOG_READY) {
-        ImGui::TextWrapped("Tradu\xc3\xa7\xc3\xa3o instalada e Portugu\xc3\xaas (Brasil) selecionado.");
-        ImGui::Spacing();
-        ImGui::TextWrapped("Reinicie para carregar os textos em portugu\xc3\xaas. Salve seu progresso antes de reiniciar; o progresso n\xc3\xa3o salvo ser\xc3\xa1 perdido.");
-        ptbr_focus_first();
-        if (ImGui::Button("Mais tarde") || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
-            g_ptbr_dialog = PTBR_DIALOG_NONE; ImGui::CloseCurrentPopup();
-        }
-        ImGui::SetItemDefaultFocus();
-        ImGui::SameLine();
-        if (ImGui::Button("Reiniciar agora")) {
-            updater_restart();
-            snprintf(g_ptbr_error, sizeof g_ptbr_error, "The translation is installed and selected, but restarting failed. Close and open the game manually.");
-            g_ptbr_dialog = PTBR_DIALOG_ERROR;
-        }
-    } else if (g_ptbr_dialog == PTBR_DIALOG_ERROR) {
-        ImGui::TextWrapped("N\xc3\xa3o foi poss\xc3\xadvel concluir a instala\xc3\xa7\xc3\xa3o.");
-        ImGui::Spacing();
-        ImGui::TextWrapped("%s", g_ptbr_error);
-        ptbr_focus_first();
-        if (ImGui::Button("Fechar")) { g_ptbr_dialog = PTBR_DIALOG_NONE; ImGui::CloseCurrentPopup(); }
-        ImGui::SetItemDefaultFocus();
-        ImGui::SameLine();
-        if (ImGui::Button("P\xc3\xa1gina da tradu\xc3\xa7\xc3\xa3o")) SDL_OpenURL("https://www.jumpmanclubbrasil.com.br/post/mario-odyssey");
-    }
-    ImGui::EndPopup();
-}
-
 // The menu's own language (this menu and the configuration screen), apart from the game's text language (Controls)
 static void tab_language(void) {
     opt_begin("##language", ImGui::GetFontSize() / 34);
@@ -2656,25 +1966,13 @@ static void tab_about(void) {
         static int vals[N_LANGUAGES];
         const char *names[N_LANGUAGES];
         for (int i = 1; i < N_LANGUAGES; i++) vals[i - 1] = i, names[i - 1] = g_language_names[i];
-        int previous = g_settings.language;
         opt_next_dropdown();
         if (opt_choice_resolved("Language", &g_settings.language, LANG_AUTO, vals, names, N_LANGUAGES - 1,
                                 language_resolved(),
                                 "The game's text language. Until you pick one it follows your system's language. "
                                 "Applies the next time the game starts.")) {
-            // (the Brazilian translation is a fan mod for Odyssey, installed into mods/: not for Captain Toad)
-            if (g_settings.language == LANG_PT_BR && !game_is_captain_toad() && localization_ptbr_status() != PTBR_READY &&
-                !g_ptbr_saved) {
-                g_settings.language = previous;
-                ptbr_request();
-            } else settings_save();
+            settings_save();
         }
-    }
-    if (g_settings.language == LANG_PT_BR && !game_is_captain_toad() && localization_ptbr_status() != PTBR_READY && !g_ptbr_saved) {
-        if (opt_button("Instalar tradu\xc3\xa7\xc3\xa3o brasileira...", localization_ptbr_message())) ptbr_request();
-    } else if (g_settings.language == LANG_PT_BR && g_ptbr_saved) {
-        opt_disable_next();
-        opt_action("Brazilian translation", "Installed", "Translation installed. Restart to load Portuguese text.");
     }
 
     opt_section("Controller");
@@ -2690,14 +1988,6 @@ static void tab_about(void) {
     opt_int_slider("Gyro sensitivity", &g_settings.motion_gyro_sens, 25, 400, 5, 100, "%d%%",
                    "How far turning the controller turns what the game aims with motion (first-person views, aiming "
                    "Cappy). 100% is the controller's own movement.");
-    if (!game_is_captain_toad()) {  // (Captain Toad: no shake moves)
-        float g = g_settings.motion_shake_threshold / 10.0f;
-        if (opt_slider("Shake threshold", &g, 0.0f, 2.0f, 0.1f, 0.0f, "%.1f G",
-                       "Jolts smaller than this are not passed on to the game, so the controller's own rumble (hidden "
-                       "moons nearby) or bumping it doesn't throw Cappy. Raise it until rumble no longer throws; real "
-                       "shakes then need to be a little stronger. 0.0 G passes everything on, as the Switch does."))
-            g_settings.motion_shake_threshold = (int)lroundf(g * 10.0f);
-    }
     {   // Calibrate gyro (runtime/hle/input.c input_motion_calibrate)
         int st = input_motion_calibration();
         if (st == 1 || st < 0) opt_disable_next();
@@ -2731,31 +2021,6 @@ static void tab_about(void) {
                    "Gyro and accelerometer from a DSU (cemuhook) server - DS4Windows, BetterJoy, SteamDeckGyroDSU, Handheld "
                    "Companion - instead of the controller: for controllers whose motion the game can't read itself, such "
                    "as with Steam Input on. When the server stops sending, the controller's own sensors are used again.");
-    }
-    if (!game_is_captain_toad()) {   // the virtual amiibo (runtime/hle/nfp.c, #48: Odyssey's figures)
-        static const char *names[32];
-        int n = nfp_figure_count() < 32 ? nfp_figure_count() : 32;
-        for (int i = 0; i < n; i++) names[i] = nfp_figure_name(i);
-        int i = g_settings.amiibo >= 0 && g_settings.amiibo < n ? g_settings.amiibo : 0;
-        opt_next_dropdown();
-        if (opt_choice("amiibo", &i, names, n, 0,
-                       "The amiibo figure the game sees when it asks for one: hold D-pad Right while playing (or answer "
-                       "Uncle amiibo), and this figure is touched for you - no NFC reader or amiibo file needed. Mario "
-                       "figures give a short invincibility, Peach a life-up heart, Bowser shows regional coins, any other "
-                       "a Power Moon hint; the wedding figures also give their outfits early. None: no amiibo, as before. "
-                       "A change applies at the next start of the game.", false))
-            g_settings.amiibo = i;
-    }
-    if (!game_is_captain_toad()) {
-        static const char *const names[] = {"Shake", "Homing throw"};
-        int i = g_settings.shake_homing ? 1 : 0;
-        if (opt_choice("Shake button and key", &i, names, 2, 0,
-                       "What the shake button and key do. Shake: the controller shaken up and down while held, as on the "
-                       "Switch - with Cappy on Mario's head a throw; with Cappy out, a homing attack; and the shake moves "
-                       "(roll after roll while held, shaking a pole). The spin throw is the Spin throw button's. Homing throw: one press throws Cappy and sends it homing "
-                       "at the nearest target (with Cappy already out: the homing attack alone) - never a spin; the Spin "
-                       "throw button does that (#137)."))
-            g_settings.shake_homing = i;
     }
     opt_toggle("Vibration", &g_settings.rumble, true,
                "The controller's rumble, as the game sends it (the Switch's HD rumble on the controller's motors). Off: "
@@ -2817,21 +2082,6 @@ static void tab_about(void) {
                    "is all or nothing, so this lets a keyboard walk in small steps; on a controller it limits the stick. "
                    "Set the key (Left Shift by default) or button in the Controls table, row Walk modifier.");
 
-    if (!game_is_captain_toad()) {  // (Captain Toad: the stick camera's speed and inversion are Odyssey's camera input, input.c)
-    opt_section("Stick camera");
-    opt_int_slider("Stick horizontal speed", &g_settings.stick_camera_x, 25, 400, 5, 100, "%d%%",
-                   "How fast the right stick turns the main gameplay camera left and right. Mario's movement and menu "
-                   "navigation keep their normal controls.");
-    opt_int_slider("Stick vertical speed", &g_settings.stick_camera_y, 25, 400, 5, 100, "%d%%",
-                   "How fast the right stick turns the main gameplay camera up and down.");
-    opt_toggle("Invert stick horizontal", &g_settings.stick_camera_invert_x, false,
-               "The main gameplay camera only. The game's own camera inversion options also apply.");
-    opt_toggle("Invert stick vertical", &g_settings.stick_camera_invert_y, false,
-               "The main gameplay camera only. The game's own camera inversion options also apply.");
-    opt_toggle("First-person view faces Mario's way", &g_settings.first_person_mario, false,
-               "The first-person view (press the right stick) starts looking the way Mario faces. Off: the way the "
-               "camera was looking, as on the Switch.");
-    }
 
     opt_section("Mouse");
     opt_toggle("Mouse camera", &g_settings.mouse_camera, true,
@@ -2842,9 +2092,6 @@ static void tab_about(void) {
                    "moves, at once - no easing as with a stick.");
     opt_int_slider("Mouse vertical speed", &g_settings.mouse_sensitivity_y, 25, 400, 5, 100, "%d%%",
                    "How far the camera turns up and down for a mouse movement.");
-    if (!game_is_captain_toad()) opt_toggle("Mouse camera stays where you put it", &g_settings.mouse_no_recenter, false,
-               "The camera normally swings behind Mario as he walks and levels itself. On: while the mouse has the "
-               "camera, it only turns when you move the mouse. Off: as on the Switch.");
     opt_int_slider("Mouse smoothing", &g_settings.mouse_smoothing, 0, 90, 10, 0, "%d%%",
                    "Evens out the camera's steps when the mouse moves: each update blends in the ones before. The camera "
                    "still turns as far in total, slightly later. 0%: raw, as the mouse moves.");
@@ -2856,32 +2103,7 @@ static void tab_about(void) {
                "In the game's own menus (title, file select, pause menu, shops, dialogue): left click confirms (A), "
                "right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you "
                "bound to something else keep that binding. Not while you play.");
-    if (!game_is_captain_toad()) {   // (Captain Toad: not offered - the icon sheets are Odyssey's) (Auto shows as the icons in use now: the keyboard's after keyboard / mouse use, else the controller's kind)
-        static const int vals[] = {PROMPTS_CONTROLLER, PROMPTS_KEYBOARD, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION};
-        static const char *const names[] = {"Connected controller", "Keyboard and mouse", "Switch", "Xbox", "PlayStation"};
-        int fam = input_pad_family();
-        int resolved = kbprompts_active() ? PROMPTS_KEYBOARD : fam == 2 ? PROMPTS_PLAYSTATION : fam == 1 ? PROMPTS_XBOX
-                                                                                                    : PROMPTS_SWITCH;
-        opt_next_dropdown();
-        opt_choice_resolved("Button prompts", &g_settings.prompts, PROMPTS_AUTO, vals, names, 5, resolved,
-                            "The game's button icons. Until you pick one they switch as you play: the keys you bound "
-                            "after you use the keyboard or mouse, the controller's own buttons after you use a "
-                            "controller. Connected controller always shows the connected controller's; Switch, Xbox "
-                            "and PlayStation always those.");
-    }
-    if (!game_is_captain_toad()) opt_toggle("Skip the start-up controller screen", &g_settings.skip_intro, true,
-               "Leaves out the wait on the Joy-Con instructions screen before the title screen. Applies at the next "
-               "start. The game's own tips while playing (\"You can also shake the controller\", the Joy-Con videos) "
-               "stay, as on the Switch.");
 
-    if (!game_is_captain_toad()) {  // (Captain Toad: no shake or spin throw)
-    opt_section("Buttons for shake, spin throw and screenshot");
-    controls_actions_draw();  // shake, spin throw, screenshot: any button and any key (controls_ui.mm, hle/bindings.c)
-    ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", tr("Select a cell, then press any button, key or mouse button (Delete clears it). It then no "
-                                 "longer presses the game button it was bound to."));
-    ImGui::PopTextWrapPos();
-    }
     opt_section("Controls");
     controls_bindings_draw(ImGui::GetFontSize() / 34);
     opt_section("Defaults");
@@ -2898,7 +2120,7 @@ static void tab_about(void) {
             (asking && getenv("ODYSSEY_TEST_RESTORE_CONTROLS"))) {
             if (asking) {
                 settings_restore_controls();
-                if (game_is_captain_toad()) { ct_settings(); settings_save(); }
+                { ct_settings(); settings_save(); }
                 asked_at = -10, done_at = now;
             } else asked_at = now;
         }
@@ -3036,10 +2258,10 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     // the old Video page is Display (0), Graphics (3) and Performance (4) now)
     static const char *names[] = {"Display", "Audio", "Mods", "Graphics", "Performance", NULL, NULL, NULL, "Controls", "Quit",
                                   "Updates", "Language", "Overlay"};
-    // Display, Graphics, Performance, Overlay, Audio, Controls, Language, Mods, Updates, Quit
-    static const int order[] = {0, 3, 4, 12, 1, 8, 11, 2, 10, 9};
+    // Display, Graphics, Performance, Overlay, Audio, Controls, Language, Updates, Quit (2 was Mods)
+    static const int order[] = {0, 3, 4, 12, 1, 8, 11, 10, 9};
     for (int i : order)
-        if ((i != 9 || !prelaunch) && !(i == 2 && game_is_captain_toad()))  // (Captain Toad: no Mods page - no mods)
+        if (i != 9 || !prelaunch)
             tabs[ntabs++] = {names[i], i, true};
     int cur = 0;  // g_tab / g_tab_request hold ids
     for (int i = 0; i < ntabs; i++) if (tabs[i].id == g_tab) cur = i;
@@ -3268,7 +2490,6 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     case 4: tab_performance(); break;
     case 12: tab_overlay(); break;
     case 1: tab_audio(); break;
-    case 2: tab_mods(scale); break;
     case 8: tab_about(); break;
     case 9: tab_quit(scale); break;
     case 10: tab_updates(scale); break;
@@ -3525,7 +2746,6 @@ void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool, void (*pr
     style_init();
     ImGui::GetStyle().ScaleAllSizes(scale);
     tabs_body(scale, prelaunch);
-    ptbr_dialog(scale);
     quit_dialog(scale);  // (the configuration page before the game shows the Quit tab too - #133)
     ImGui::GetStyle() = saved;
     g_font = f0, g_font_big = f1;
@@ -3660,9 +2880,6 @@ static void draw_performance(void) {
         if (s.render_w && s.out_w) ImGui::TextColored(dim, "%u x %u -> %u x %u", s.render_w, s.render_h, s.out_w, s.out_h);
     }
     ImGui::PopTextWrapPos();
-    float pos[3];
-    if (g_settings.overlay_position && odyssey_player_position(pos))  // (in metres: the game's units are centimetres)
-        ImGui::Text("X %.1f  Y %.1f  Z %.1f", pos[0] / 100.0f, pos[1] / 100.0f, pos[2] / 100.0f);
 #endif
 }
 #ifdef __APPLE__
@@ -3874,8 +3091,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         tabs_body(scale, NULL);
         ImGui::EndChild();
         hint_bar(scale, true);
-        ptbr_dialog(scale);
-        quit_dialog(scale);
+            quit_dialog(scale);
         // B / Esc (not the one that ends typing: typing is from the frame before, so it's still true the frame a field
         // lets go): in a page, back to the sidebar; on the sidebar (or with the mouse), the menu closes
         if (!any_popup && !opt_dropdown_recent() && !typing && !ui_text_busy() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&

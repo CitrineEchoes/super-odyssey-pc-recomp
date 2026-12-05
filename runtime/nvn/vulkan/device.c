@@ -16,7 +16,6 @@
 #include <unistd.h>
 
 #include "../../paths.h"
-#include "../../odyssey_pose.h"
 #include "../../settings.h"
 #include "../../ui/menu.h"
 #include "../../ui/events.h"
@@ -1971,9 +1970,7 @@ static uint64_t brake_until;          // the brake (present_brake): no in-betwee
 
 // Render scale + placement in the window: runtime/nvn/output_scale.c (Video tab "Internal resolution"), from the window
 // image's size (vk_frame_begin remakes it when the window changed); no GPU timer here (-1): dynamic resolution goes by
-// the frame time. The image is 16:9 (bars in other window shapes), or fills a wider window when "Aspect ratio" says so:
-// the game widens its view by the factor in effect (runtime/hle/odyssey_wide.c; it takes the window's between game
-// frames). ODYSSEY_WIDE_TEST=<f>[@<frame>]: that factor whatever the window (from that frame on: a change while playing).
+// the frame time. The image is 16:9 (bars in other window shapes).
 static bool frame_placement(float v[4], float pv[8]) {
     {   // (Frame rate: Match display - settings.c) the display's refresh, now and then (the window may move)
         static unsigned n;
@@ -1983,27 +1980,8 @@ static bool frame_placement(float v[4], float pv[8]) {
     memset(v, 0, 4 * sizeof *v);
     memset(pv, 0, 8 * sizeof *pv);
     if (dw <= 0 || dh <= 0) return false;
-    static double wide_test = -1;
-    static long wide_from;
-    if (wide_test < 0) {
-        const char *e = getenv("ODYSSEY_WIDE_TEST");
-        wide_test = e ? atof(e) : 0;
-        wide_from = e && strchr(e, '@') ? atol(strchr(e, '@') + 1) : 0;
-    }
-    double win = (dw / dh) / (16.0 / 9.0);
-    extern void odyssey_wide_want(float k);
-    extern float odyssey_wide_shape(void);
-    if (wide_test > 0) odyssey_wide_want((long)total_frames >= wide_from ? (float)wide_test : 1.0f);
-    else {
-        int a = g_settings.aspect >= 0 && g_settings.aspect < ASPECT_COUNT ? g_settings.aspect : ASPECT_16_9;
-        double k = a == ASPECT_FILL ? (fabs(win - 1.0) > 0.005 ? win : 1.0) : ASPECT_K[a];
-        // (a fixed shape within 3% of the window's is the window's: 21:9 is 64:27 = 2.37, a 3840x1600 screen 2.40 - the
-        // picture was 3793 wide with bars at the sides, #93)
-        if (a != ASPECT_FILL && fabs(k / win - 1.0) < 0.03) k = fabs(win - 1.0) > 0.005 ? win : 1.0;
-        odyssey_wide_want((float)k);
-    }
     OutScale os;
-    output_scale(dw, dh, odyssey_wide_shape(), SDL_GetTicksNS() / 1e9, -1, &os);
+    output_scale(dw, dh, 1.0f, SDL_GetTicksNS() / 1e9, -1, &os);
     {   // (the mouse pointer in the game's menus: where the picture is - runtime/hle/input.c)
         extern void input_set_picture(double vx, double vy, double vw, double vh, double dw, double dh);
         input_set_picture(os.vx, os.vy, os.vw, os.vh, dw, dh);
@@ -2050,7 +2028,7 @@ static void frame_decide(NvnTexture *t, uint64_t present_at) {
     TexBackend *b = vk_tex(t, true);
     vk_end_pass();
     g_interp_present_frame = total_frames;
-    int interp_want = odyssey_native_120_enabled() ? INTERP_OFF : interp_wanted();
+    int interp_want = interp_wanted();
 #ifndef __APPLE__  // (the temporal upscalers: every Vulkan build)
     if (vk_temporal_enabled()) interp_want = INTERP_OFF;
 #endif
@@ -2139,125 +2117,6 @@ static void present_brake(uint64_t now, bool interp) {
     if (backoff > 120 && total_frames > last_brake + 1800) backoff = 120;
 }
 
-// The native frame rate's brake (frame rates above 60: odyssey_120.c's extra draws). Where the game's code and the
-// translation of its lists together take longer than a frame - the New Donk City power lines at 120 FPS: ~2,400 draws,
-// ~14 ms of the game's code and ~9 ms of translation, back to back (the game waits for each frame's translation:
-// nvnSyncWait) - the extra frames missed their time in bursts: 20-28 ms frames, 80-110 FPS, a stutter. When 12 of the
-// last 120 frames take over 1.5x their period, the game plays at 60 for 2 s - an even 60 instead of an uneven 80-110 -
-// longer each time in a row (up to 20 s), and 30 s without: short pauses again. Frames already at 60 (loads, scenes
-// without extra-draw preparation) aren't counted. ODYSSEY_FRAME_BRAKE=1: on (off by default: on the power line the
-// switches to 60 felt worse to the owner than the uneven frames).
-static _Atomic uint64_t native_brake_until_ns;
-bool vk_native_brake(void) { return plat_now_ns() < atomic_load(&native_brake_until_ns); }
-static void native_brake(uint64_t now) {
-    static int on = -1;
-    if (on < 0) { const char *e = getenv("ODYSSEY_FRAME_BRAKE"); on = e && *e && atoi(e) != 0; }  // (off: owner, 2026-11-17 - dropping to 60 felt worse than the stutter)
-    static uint64_t last, last_brake_ns;
-    static uint8_t slow[120];
-    static int n, nslow;
-    static uint64_t backoff_ns = 2000000000ull;
-    extern int odyssey_native_hz(void);
-    int hz = odyssey_native_hz();
-    uint64_t prev = last;
-    last = now;
-    if (!on || !prev || now <= prev || hz <= 60 || vk_native_brake()) return;
-    double d = (double)(now - prev), period = 1e9 / hz;
-    int k = n++ % 120;
-    bool late = d > period * 1.5;
-    nslow += late - slow[k];
-    slow[k] = late;
-    if (backoff_ns > 2000000000ull && now > last_brake_ns + 30000000000ull) backoff_ns = 2000000000ull;
-    if (nslow >= 12) {
-        atomic_store(&native_brake_until_ns, now + backoff_ns);
-        LOG("[frame-rate] %d of the last %d frames took over %.1f ms: %d FPS for %.0f s\n", nslow, n < 120 ? n : 120,
-            period * 1.5 / 1e6, 60, backoff_ns / 1e9);
-        last_brake_ns = now;
-        backoff_ns = backoff_ns * 2 > 20000000000ull ? 20000000000ull : backoff_ns * 2;
-        memset(slow, 0, sizeof slow);
-        n = nslow = 0;
-    }
-}
-
-// Adaptive frame rate (settings.ini adaptive_frame_rate = 1, or ODYSSEY_RATE_CONTROL=1; off by default): above 60, when
-// frames miss their time the game draws at the next lower step instead of unevenly - 240 -> 120 -> 60 on a 240 Hz
-// display - and goes back up when there is room again. The steps: the rates below the chosen one that the display's
-// refresh is a whole multiple of (each frame on screen equally long), and 60; ODYSSEY_RATE_TIERS=all: every rate
-// (a variable refresh display). Gameplay stays at 60 throughout (odyssey_120.c: a rate change starts a new cadence).
-//   down: the frame time's average (2% a frame, a frame counted as 3 periods at most) over 1.15 of the step's period
-//         - under 104 FPS of 120; at 1.08 it left 120 for 60 at an average of 110 FPS -, at most every 2 s
-//   up:   the game loop's own work (odyssey_120.c, without its waits) under 0.85 of the faster step's period, after 5 s
-//         at the step - 10, 20 .. 60 s when the last climb fell back within 10 s (the work measure doesn't see a busy
-//         GPU: this keeps it from going up and down), 5 s again after a minute without falling
-// Frames over 100 ms (loads, the window in the background) and frames the game draws at 60 for its own reasons
-// (loading, scenes without extra draws) aren't counted.
-_Atomic uint64_t g_native_work_ns;
-static _Atomic int rate_limit_hz;
-int vk_rate_limit(void) { return atomic_load_explicit(&rate_limit_hz, memory_order_relaxed); }
-static int rate_step(int from, int set, bool up) {
-    static const int all[] = {240, 180, 165, 144, 120, 100, 90, 80, 72, 60};
-    static int any = -1;
-    if (any < 0) { const char *e = getenv("ODYSSEY_RATE_TIERS"); any = e && !strcmp(e, "all"); }
-    int disp = g_display_hz, best = from;
-    for (int i = 0; i < (int)(sizeof all / sizeof all[0]); i++) {
-        int r = all[i];
-        if (r > set || !(r == 60 || r == set || any || !disp || disp % r == 0)) continue;
-        if (up ? r > from && (best == from || r < best) : r < from && (best == from || r > best)) best = r;
-    }
-    return best;
-}
-static void rate_control(uint64_t now) {
-    static int env = -1;
-    if (env < 0) { const char *e = getenv("ODYSSEY_RATE_CONTROL"); env = e && *e ? atoi(e) != 0 : 2; }
-    static uint64_t last, dwell_until, last_up_ns, last_down_ns, up_dwell = 5000000000ull;
-    static double avg_ms;
-    static int tier, set_seen, nlog;
-    uint64_t prev = last;
-    last = now;
-    int set = settings_game_hz();
-    if (!(env == 2 ? g_settings.adaptive_fps : env) || set <= 60) {
-        atomic_store(&rate_limit_hz, 0);
-        tier = set_seen = 0;
-        return;
-    }
-    if (set != set_seen) tier = set_seen = set, avg_ms = 0, dwell_until = now + 2000000000ull, atomic_store(&rate_limit_hz, 0);
-    extern int odyssey_native_hz(void);
-    if (!prev || now <= prev || now - prev > 100000000ull) return;
-    if (odyssey_native_hz() != tier) {  // (the game at its own 60 meanwhile: the average starts again after it)
-        avg_ms = 0;
-        if (dwell_until < now + 1000000000ull) dwell_until = now + 1000000000ull;
-        return;
-    }
-    // (a step above the display's refresh can't be shown faster than the display: judged by the display's period)
-    int disp = g_display_hz, shown = disp > 0 && tier > disp ? disp : tier;
-    double d = (double)(now - prev) / 1e6, period = 1000.0 / shown;
-    if (d > period * 3) d = period * 3;  // (one long frame - a hitch - isn't a rate the game can't hold)
-    avg_ms = avg_ms > 0 ? avg_ms + (d - avg_ms) * 0.02 : d;
-    if (now < dwell_until) return;
-    int to = tier;
-    double work_ms = (double)atomic_load(&g_native_work_ns) / 1e6;
-    if (avg_ms > period * 1.15) {
-        to = rate_step(tier, set, false);
-        if (to != tier) {
-            if (last_up_ns && now - last_up_ns < 10000000000ull) up_dwell = up_dwell * 2 > 60000000000ull ? 60000000000ull : up_dwell * 2;
-            last_down_ns = now;
-            dwell_until = now + 2000000000ull;
-        }
-    } else if (tier < set && now > last_down_ns + up_dwell) {
-        int up = rate_step(tier, set, true);
-        // (not to a step the display can't show any faster than this one)
-        if (up != tier && !(disp > 0 && tier >= disp) && work_ms > 0 && work_ms < 1000.0 / up * 0.85)
-            to = up, last_up_ns = now, dwell_until = now + 2000000000ull;
-    }
-    if (last_down_ns && now > last_down_ns + 60000000000ull) up_dwell = 5000000000ull;
-    if (to == tier) return;
-    if (nlog++ < 200)
-        LOG("[frame-rate] adaptive: %d -> %d FPS (frames %.1f ms on average, the game loop's work %.1f ms; chosen %d)\n", tier, to,
-            avg_ms, work_ms, set);
-    tier = to;
-    avg_ms = 0;
-    atomic_store(&rate_limit_hz, to < set ? to : 0);
-}
-
 static void backend_present_locked(NvnTexture *t, bool handed);
 void backend_present(NvnTexture *t) {
     plat_heap_check("present");
@@ -2284,9 +2143,7 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
     TexBackend *b = fd.b, *game_img = fd.game_img;
     b->presented = true;
     present_brake(present_ns, fd.game_w != NULL);
-    native_brake(present_ns);
     { extern void vk_stall_watch_start(void); vk_stall_watch_start(); }
-    rate_control(present_ns);
     static const float black[4] = {0, 0, 0, 1};
     uint64_t t0 = SDL_GetTicksNS();
     pcache_autosave();
@@ -2419,7 +2276,6 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
     } else if (!handed && !async_done) {  // (an async present submitted already)
         renderer_submit();
     }
-    odyssey_pose_render_frame(NULL);
     extern void vk_prof_frame(uint64_t frame, uint64_t present_ns);
     vk_prof_frame(total_frames, SDL_GetTicksNS() - t0);
     frames++;
@@ -2525,9 +2381,8 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
                 if (max_gap > minute_worst) minute_worst = max_gap;
                 if (!minute_t0) minute_t0 = now, minute_f0 = total_frames;
                 if (now - minute_t0 >= 60.0) {
-                    extern const char *odyssey_stage_name(void);
-                    LOG("[status] %.0f min: %s, %.1f FPS (lowest 2 s: %.1f), worst frame %.0f ms, memory %.1f GB in RAM, "
-                        "%.1f GB committed\n", now / 60.0, odyssey_stage_name(), (total_frames - minute_f0) / (now - minute_t0),
+                    LOG("[status] %.0f min: %.1f FPS (lowest 2 s: %.1f), worst frame %.0f ms, memory %.1f GB in RAM, "
+                        "%.1f GB committed\n", now / 60.0, (total_frames - minute_f0) / (now - minute_t0),
                         minute_low, minute_worst * 1000.0, plat_resident_bytes() / 1073741824.0, plat_private_bytes() / 1073741824.0);
                     minute_t0 = now, minute_f0 = total_frames, minute_low = 1e9, minute_worst = 0;
                 }
@@ -3065,7 +2920,6 @@ void backend_prepare_guest_heap(uint64_t size) {
 
 // ---- in-place reboot (runtime/main.c teardown; main thread, guest threads stopped)
 void backend_reset(void) {
-    odyssey_pose_render_frame(NULL);
     if (!g_vk.dev) return;
     vkDeviceWaitIdle(g_vk.dev);
     extern void vk_textures_reset(void);

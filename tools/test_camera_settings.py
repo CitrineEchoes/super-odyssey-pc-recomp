@@ -28,29 +28,23 @@ class CameraSettingsTests(unittest.TestCase):
     def test_old_combined_mouse_speed_initializes_both_axes(self):
         value = self.run_settings('mouse_sensitivity = 300\nmouse_invert_y = 1\n')
         self.assertEqual(value['mouse'], [300, 300, 0, 1])
-        self.assertEqual(value['stick'], [100, 100, 0, 0])
         self.assertEqual(value['motion'], 1)
 
     def test_new_axes_are_independent_in_either_key_order(self):
-        keys = ['mouse_sensitivity = 200', 'mouse_sensitivity_y = 50', 'mouse_invert_x = 1',
-                'stick_camera_x = 25', 'stick_camera_y = 400', 'stick_camera_invert_y = 1']
+        keys = ['mouse_sensitivity = 200', 'mouse_sensitivity_y = 50', 'mouse_invert_x = 1']
         for order in (keys, keys[::-1]):
             with self.subTest(order=order):
                 value = self.run_settings('\n'.join(order))
                 self.assertEqual(value['mouse'], [200, 50, 1, 0])
-                self.assertEqual(value['stick'], [25, 400, 0, 1])
                 self.assertEqual(value['motion'], 1)
 
     def test_invalid_ranges_are_bounded(self):
-        value = self.run_settings('mouse_sensitivity = 999\nmouse_sensitivity_y = -4\n'
-                                  'stick_camera_x = 0\nstick_camera_y = 1000\n')
+        value = self.run_settings('mouse_sensitivity = 999\nmouse_sensitivity_y = -4\n')
         self.assertEqual(value['mouse'][:2], [400, 25])
-        self.assertEqual(value['stick'][:2], [25, 400])
 
     def test_new_install_keeps_original_controls(self):
         value = self.run_settings(None)
         self.assertEqual(value['mouse'], [100, 100, 0, 0])
-        self.assertEqual(value['stick'], [100, 100, 0, 0])
 
 
 if __name__ == '__main__':

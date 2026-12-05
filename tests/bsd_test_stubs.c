@@ -44,33 +44,16 @@ void *plat_thread_start_reserved(void *(*fn)(void *), void *arg, uint64_t stack)
 void plat_thread_join(void *h) { (void)h; }
 #endif
 
-// (kernel.c's other links: the frame count, sampling, the VSync event, the renderer's heap and exit, and a code mod's
-// side of svc 0x73-0x75 and the memory map - nothing of it loads here)
+// (kernel.c's other links: the frame count, sampling, the VSync event, the renderer's heap and exit - nothing of it
+// loads here)
 volatile int g_fnprof;
 Module g_modules[5];
 int g_nmodules;
 uint64_t renderer_present_count(void) { return 0; }
 Module *loader_module(const char *name) { (void)name; return NULL; }
 int plat_protect(uint64_t addr, uint64_t size, int prot) { (void)addr, (void)size, (void)prot; return 0; }
-bool rtld_on(void) { return false; }
-bool rtld_alias_source(uint64_t addr, uint64_t size, uint64_t src) { (void)addr, (void)size, (void)src; return false; }
-bool rtld_alias_unmap(uint64_t addr, uint64_t size) { (void)addr, (void)size; return false; }
-int rtld_alias_count(void) { return 0; }
-bool rtld_alias_at(int i, uint64_t *addr, uint64_t *size, uint64_t *src) {
-    (void)i, (void)addr, (void)size, (void)src;
-    return false;
-}
-bool loader_rtld_image(uint64_t *base, uint64_t *size, uint64_t *text_off, uint64_t *text_size, uint64_t *ro_off,
-                       uint64_t *ro_size, uint64_t *data_off, uint64_t *data_size) {
-    (void)base, (void)size, (void)text_off, (void)text_size, (void)ro_off, (void)ro_size, (void)data_off, (void)data_size;
-    return false;
-}
 
 void sampler_main_thread(void *arg) { (void)arg; }
 uint32_t vi_vsync_handle(void) { return 0; }
 void backend_prepare_guest_heap(void) {}
 void vk_exit_now(void) { _Exit(3); }
-// (kernel.c's code-mod aliases: never reached without a code mod)
-bool plat_alias(uint64_t dst, uint64_t src, uint64_t size) { (void)dst, (void)src, (void)size; return false; }
-bool plat_unalias(uint64_t dst, uint64_t size) { (void)dst, (void)size; return false; }
-Module *loader_rtld_module(void) { return NULL; }
