@@ -480,13 +480,16 @@ class Module:
         return out
 
 
-# A module's hand-written changes, by its build id (the first 16 hex digits; none for Captain Toad 1.4):
+# A module's hand-written changes, by its build id (the first 16 hex digits):
 # PATCHES_BY_BUILD: address -> patch(gen, address), the C for that one instruction; HLE_BY_BUILD: address -> an HLE name
 # from hle_symbols.txt, for a build without symbol names; ORIGINAL_WRAPPERS_BY_BUILD: address -> a runtime function that
 # gets the lifted body as its original (wrap_original).
 PATCHES_BY_BUILD = {}
 HLE_BY_BUILD = {}
-ORIGINAL_WRAPPERS_BY_BUILD = {}
+ORIGINAL_WRAPPERS_BY_BUILD = {
+    # Captain Toad 1.4: DrcAssistDirector::calcJoyConDiffAngle - the mouse aims the gyro cursor (runtime/hle/captain_toad.c)
+    '8f75c9b8b7ff69d9': {0x7000128bd0: 'ct_drc_diff_angle'},
+}
 
 
 def wrap_original(entry, body, wrapper):

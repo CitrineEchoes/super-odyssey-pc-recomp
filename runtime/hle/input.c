@@ -325,6 +325,16 @@ bool input_pointer_visible(void) {
     if (lm && v != was) LOG("[input] game menu pointer %s\n", v ? "visible" : "hidden"), was = v;
     return v;
 }
+// Captain Toad's gyro cursor (the pointer of the TV mode: the controller's motion aims it, ZR shows it) with the keyboard
+// and mouse: where the mouse pointer is, in the picture (u right, v down, 0..1), while the keyboard / mouse is the device
+// used last (a key, a click, the wheel or a real move; a controller's button or stick hands it back to the gyro) and the
+// pointer has been in the picture. runtime/hle/captain_toad.c puts the game's cursor there.
+static _Atomic bool kbm_last;
+bool input_ct_mouse_cursor(float *u, float *v) {
+    if (!ct_touch_mode() || !atomic_load(&kbm_last) || !atomic_load(&pointer_in_picture_ns)) return false;
+    *u = (atomic_load(&pointer_lx) + 640) / 1280, *v = (360 - atomic_load(&pointer_ly)) / 720;
+    return true;
+}
 // A wheel notch (0 up, 1 down): one D-pad step in a menu, if the wheel isn't bound to anything
 static void menu_wheel_notch(int down) {
     if (mouse_code_bound(down ? BIND_WHEEL_DOWN : BIND_WHEEL_UP) || !in_game_menu()) return;
@@ -1051,6 +1061,41 @@ HLE_FUNC("_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19
     c->x[0] = (uint64_t)(n > 0 ? n : 1);
 }
 
+// The rest of the six-axis calls Captain Toad makes (al::NpadController and its gyro camera / cursor). Without these
+// they went to the hid service stub, which answered nothing: "at rest" read as false always.
+HLE_FUNC("_ZN2nn3hid17StopSixAxisSensorERKNS0_19SixAxisSensorHandleE", hid_sixaxis_stop) {
+    static int nlog;
+    if (nlog++ < 4) LOG("[input] six-axis sensor %#x stopped\n", *(uint32_t *)(uintptr_t)c->x[0]);
+}
+// IsSixAxisSensorAtRest(const SixAxisSensorHandle &) -> bool: the controller is still (no turn past the noise floor,
+// the accelerometer at about 1 G). No sensor, motion off or the menu open: at rest, as a controller lying on a table.
+HLE_FUNC("_ZN2nn3hid21IsSixAxisSensorAtRestERKNS0_19SixAxisSensorHandleE", hid_sixaxis_at_rest) {
+    uint32_t player = (*(uint32_t *)(uintptr_t)c->x[0] >> 8) & 0xff;
+    bool rest = true;
+    if (player == 0) {
+        pthread_mutex_lock(&motion_lock);
+        if (mot.on && mot.has_gyro && g_settings.motion && !menu_input_captured()) {
+            float g = mot.gyro[0] * mot.gyro[0] + mot.gyro[1] * mot.gyro[1] + mot.gyro[2] * mot.gyro[2];
+            float a = sqrtf(mot.accel[0] * mot.accel[0] + mot.accel[1] * mot.accel[1] + mot.accel[2] * mot.accel[2]);
+            rest = g < 0.01f * 0.01f && fabsf(a - 1.0f) < 0.1f;
+        }
+        pthread_mutex_unlock(&motion_lock);
+    }
+    c->x[0] = rest;
+}
+// GyroscopeZeroDriftMode (Loose 0, Standard 1, Tight 2): how hard the Switch pulls a slow drift back to zero. The
+// runtime's own filter (the noise floor and the learned offset) does that job whatever the game asks; the mode is
+// kept so the game reads back what it set.
+static _Atomic int zero_drift_mode = 1;
+HLE_FUNC("_ZN2nn3hid25GetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleE", hid_zero_drift_get) {
+    c->x[0] = (uint64_t)atomic_load(&zero_drift_mode);
+}
+HLE_FUNC("_ZN2nn3hid25SetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleERKNS0_22GyroscopeZeroDriftModeE",
+         hid_zero_drift_set) {
+    int m = *(int32_t *)(uintptr_t)c->x[1];
+    if (atomic_exchange(&zero_drift_mode, m) != m) LOG("[input] gyroscope zero drift mode %d\n", m);
+}
+
 // The active controller: the first one found, then whichever one a button was last pressed on (a second controller
 // takes over at its first press; its icons and motion follow)
 static void use_pad(SDL_Gamepad *p) {
@@ -1096,7 +1141,7 @@ void input_handle_event(const SDL_Event *e) {
         if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat &&
             !(e->key.scancode >= SDL_SCANCODE_LCTRL && e->key.scancode <= SDL_SCANCODE_RGUI) &&
             !(e->key.scancode >= SDL_SCANCODE_F1 && e->key.scancode <= SDL_SCANCODE_F12))
-            kbprompts_note_device(true), pointer_note_device(true);
+            kbprompts_note_device(true), pointer_note_device(true), atomic_store(&kbm_last, true);
         if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F9 && !e->key.repeat) g_debug_frame_request = 1;
         if (e->key.scancode < SDL_SCANCODE_COUNT) keys_down[e->key.scancode] = e->type == SDL_EVENT_KEY_DOWN;
         recompute_keyboard();
@@ -1143,6 +1188,7 @@ void input_handle_event(const SDL_Event *e) {
             use_pad(SDL_GetGamepadFromID(e->gbutton.which));
         kbprompts_note_device(false);
         pointer_note_device(true);
+        atomic_store(&kbm_last, false);
         // SDL's live state may already contain the release when its queued press is handled.
         if (pad && SDL_GetGamepadID(pad) == e->gbutton.which) {
             uint64_t buttons = 0;
@@ -1155,7 +1201,7 @@ void input_handle_event(const SDL_Event *e) {
         // Fall through to refresh the live state and sticks.
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: case SDL_EVENT_GAMEPAD_BUTTON_UP:
         if (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && abs(e->gaxis.value) > 16000)
-            kbprompts_note_device(false), pointer_note_device(true);
+            kbprompts_note_device(false), pointer_note_device(true), atomic_store(&kbm_last, false);
         recompute_pad();
         {   // the shake button (Controls: "Shake button"): held -> the game sees a shaken controller (hid_sixaxis_states)
             int b = g_settings.motion_shake_pad;
@@ -1184,7 +1230,7 @@ void input_handle_event(const SDL_Event *e) {
             // a real move (not a jitter, nor SDL putting the pointer back when it was freed): the mouse is in use
             if (fabsf(e->motion.xrel) + fabsf(e->motion.yrel) > 2 &&
                 plat_now_ns() - atomic_load(&pointer_mode_ns) > 150000000ull)
-                pointer_note_device(false);
+                pointer_note_device(false), atomic_store(&kbm_last, true);
         }
         if (mouse_held) {
             mouse_add(e->motion.xrel, e->motion.yrel);
@@ -1192,7 +1238,8 @@ void input_handle_event(const SDL_Event *e) {
         }
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:  // (bound like keys: input_bind.h)
-        if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) kbprompts_note_device(true), pointer_note_device(false);
+        if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+            kbprompts_note_device(true), pointer_note_device(false), atomic_store(&kbm_last, true);
         if (e->button.button >= SDL_BUTTON_LEFT && e->button.button <= SDL_BUTTON_X2) {
             keys_down[BIND_MOUSE_LEFT + e->button.button - SDL_BUTTON_LEFT] = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
             recompute_keyboard();
@@ -1207,6 +1254,7 @@ void input_handle_event(const SDL_Event *e) {
             recompute_keyboard();
             kbprompts_note_device(true);
             pointer_note_device(false);
+            atomic_store(&kbm_last, true);
         }
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -1234,6 +1282,7 @@ static _Atomic int32_t script_lx, script_ly, script_rx, script_ry;
 // "frame:sdlpad:<button>:frames" / "frame:sdlkey:<key>:frames" hold a controller button / key as real events (down
 //   at frame, up `frames` later): they reach menus and the on-screen keyboard first, as a player's would.
 // "frame:shot:<name>" saves the window (game + menus) to build/<name>.png.
+// "frame:sdlmove:<x>/<y>" moves the pointer to window point x, y (no click).
 // "frame:sdlclick:<x>/<y>:frames" moves the pointer to window point x, y and holds the left mouse button there (down at
 //   frame, up `frames` later) as real events - a player's click on the overlay menu (#108).
 // CTOAD_BIND_TEST="frame:pad|key:<input>:<host>,..." starts a rebind capture of <input> (bind_* name: a, zl,
@@ -1262,6 +1311,16 @@ static void test_push(uint64_t frame, unsigned long start, unsigned long len, co
     }
     if (!strcmp(dev, "sdlkey")) {
         if (frame == start || frame == start + len) push_key(SDL_GetScancodeFromName(arg), SDL_KMOD_NONE, frame == start);
+        return;
+    }
+    if (!strcmp(dev, "sdlmove")) {  // ("frame:sdlmove:<x>/<y>": the pointer moved to window point x, y - no click)
+        float x = 0, y = 0;
+        if (sscanf(arg, "%f/%f", &x, &y) != 2 || frame != start) return;
+        extern SDL_Window *ui_window(void);
+        e.type = SDL_EVENT_MOUSE_MOTION;
+        e.motion.which = TEST_DEVICE, e.motion.windowID = ui_window() ? SDL_GetWindowID(ui_window()) : 0;
+        e.motion.x = x, e.motion.y = y, e.motion.xrel = 8;
+        SDL_PushEvent(&e);
         return;
     }
     if (!strcmp(dev, "sdlclick")) {
@@ -1335,7 +1394,7 @@ static void host_test_frame(uint64_t frame) {
             char dev[12] = "", name[400] = "";
             if (sscanf(tok, "%lu:%11[a-z]:%399[^:]:%lu", &start, dev, name, &len) < 3) continue;
             if (!strcmp(dev, "type") || !strcmp(dev, "sdlpad") || !strcmp(dev, "sdlkey") || !strcmp(dev, "shot") ||
-                !strcmp(dev, "quit") || !strcmp(dev, "sdlclick")) {
+                !strcmp(dev, "quit") || !strcmp(dev, "sdlclick") || !strcmp(dev, "sdlmove")) {
                 test_push(frame, start, len, dev, name);
                 continue;
             }

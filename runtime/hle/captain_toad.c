@@ -103,6 +103,43 @@ static void season_appear(Cpu *c) {
     }
 }
 
+// The gyro cursor with the mouse. In the TV mode the game aims a cursor with the controller's motion (shown while ZR is
+// held): DrcAssistDirector::update calls calcJoyConDiffAngle, which turns the controller's pose into two angles (+0xa8
+// across, +0xac up; +0xb0 the roll), and puts the cursor at x = W (s/2 + across) / s, y = H (t/2 - up) / t (W x H the
+// layout display, s and t the angles the screen spans: main +0xd16b58 / +0xd16d60 for a pair of Joy-Cons or shared play,
+// else +0xd16d80 / +0xd16eb0). With the keyboard and mouse in use (input.c input_ct_mouse_cursor) the angles are the
+// ones that put the cursor under the mouse pointer instead; with a controller its motion aims, as on a Switch.
+// calcJoyConDiffAngle is called directly, not through a vtable: the generator wraps it (tools/gen.py
+// ORIGINAL_WRAPPERS_BY_BUILD), so this needs the game code generated since. CTOAD_CT_MOUSE_CURSOR=0: the gyro only.
+static uint64_t ct_main_base, fn_is_joy_dual, fn_shared_play;
+void ct_drc_diff_angle(Cpu *c, GuestFn original) {
+    extern bool input_ct_mouse_cursor(float *u, float *v);
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("CTOAD_CT_MOUSE_CURSOR");
+        on = (!e || atoi(e) != 0) && ct_main_base && fn_is_joy_dual && fn_shared_play;
+        LOG("[ct] gyro cursor: %s\n", on ? "the mouse aims it with the keyboard and mouse" : "the controller's motion only");
+    }
+    uint64_t self = c->x[0];
+    float u, v;
+    if (!on || !guest_ptr(self, 0xb4) || !input_ct_mouse_cursor(&u, &v)) { original(c); return; }
+    c->x[0] = 0xffffffffu;
+    guest_call(c, fn_is_joy_dual);
+    bool alt = c->x[0] & 1;
+    if (!alt) {
+        guest_call(c, fn_shared_play);
+        alt = c->x[0] & 1;
+    }
+    float s = *(const float *)(uintptr_t)(ct_main_base + (alt ? 0xd16b58 : 0xd16d80));
+    float t = *(const float *)(uintptr_t)(ct_main_base + (alt ? 0xd16d60 : 0xd16eb0));
+    float *f = (float *)(uintptr_t)(self + 0xa8);
+    f[0] = (u - 0.5f) * s, f[1] = (0.5f - v) * t, f[2] = 0;
+    static int lg = -1;
+    if (lg < 0) lg = getenv("CTOAD_LOG_CURSOR") != NULL;
+    static unsigned n;
+    if (lg && n++ % 30 == 0) LOG("[ct] mouse cursor at %.3f %.3f: angles %.2f %.2f (span %.2f x %.2f)\n", u, v, f[0], f[1], s, t);
+}
+
 // The settings Captain Toad's menu doesn't show (runtime/ui/menu.mm: Odyssey's own code, or effects found by how
 // Odyssey draws them) kept at the Switch's, whatever a settings file says: none of them is tested on this game.
 void ct_settings(void) {  // (also after the menu's Restore defaults)
@@ -157,6 +194,9 @@ void ct_boot(void) {
     }
     if (nrv && (original_stage_play = dispatch_lookup(nrv))) hle_override(nrv, stage_play, "Captain Toad: a level is played");
     LOG("[ct] hooks: level play %s\n", original_stage_play ? "on" : "off (StageScene's play nerve not found)");
+    if (m) ct_main_base = m->base;
+    fn_is_joy_dual = loader_find_symbol("_ZN2al16isPadTypeJoyDualEi");
+    fn_shared_play = loader_find_symbol("_ZN2kp18isEnableSharedPlayEv");
     const char *e = getenv("CTOAD_MOUSE_DIRECT");
     uint64_t upd = loader_find_symbol("_ZN25CameraPoserKinopioBrigade6updateEv");
     if ((!e || atoi(e) != 0) && upd && (original_brigade_update = dispatch_lookup(upd)))
