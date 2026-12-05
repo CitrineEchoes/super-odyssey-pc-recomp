@@ -191,6 +191,22 @@ static void deadzone(int32_t *x, int32_t *y, bool right) {
     *x = (int32_t)lroundf(fx * 32767), *y = (int32_t)lroundf(fy * 32767);
 }
 
+// Captain Toad: the touchpad touches at the gyro cursor (ZR) - pressed in, or tapped - unless its button is bound
+static _Atomic bool touchpad_clicked;          // the touchpad was pressed in during the current touch
+static _Atomic uint64_t touchpad_tap_until;    // a tap's ZR press lasts until then (plat_now_ns)
+#define TOUCHPAD_TAP_NS 200000000ull           // a touch shorter than this ...
+#define TOUCHPAD_TAP_MOVE 0.03f                // ... that moved less than this (of the touchpad's width / height) is a tap
+#define TOUCHPAD_TAP_PRESS_NS 80000000ull      // its press (as long as a wheel turn's)
+static bool touchpad_touches(void) {
+    if (!game_is_captain_toad() || !g_settings.touchpad_cursor || bind_action_owns_pad(SDL_GAMEPAD_BUTTON_TOUCHPAD)) return false;
+    for (int i = 0; i < BIND_PAD_COUNT; i++) if (g_bind_pad[i] == SDL_GAMEPAD_BUTTON_TOUCHPAD) return false;
+    return true;
+}
+static uint64_t touchpad_tap_buttons(void) {
+    uint64_t until = atomic_load(&touchpad_tap_until);
+    return until && plat_now_ns() < until ? 1ull << BIND_ZR : 0;
+}
+
 // Controller buttons (and the triggers as buttons) -> Switch buttons through g_bind_pad; the sticks stay the sticks.
 static void recompute_pad(void) {
     uint32_t host = test_pad;
@@ -206,11 +222,9 @@ static void recompute_pad(void) {
             !bind_action_owns_pad(g_bind_pad[i])) b |= 1ull << i;  // (an extra action's button isn't a game button)
     // (Captain Toad: pressing the touchpad in touches at the gyro cursor - ZR, the game's touch in the TV mode - unless
     // the touchpad button is bound to something)
-    if (game_is_captain_toad() && g_settings.touchpad_cursor && (host >> SDL_GAMEPAD_BUTTON_TOUCHPAD & 1) &&
-        !bind_action_owns_pad(SDL_GAMEPAD_BUTTON_TOUCHPAD)) {
-        bool bound = false;
-        for (int i = 0; i < BIND_PAD_COUNT; i++) bound |= g_bind_pad[i] == SDL_GAMEPAD_BUTTON_TOUCHPAD;
-        if (!bound) b |= 1ull << BIND_ZR;
+    if (host >> SDL_GAMEPAD_BUTTON_TOUCHPAD & 1) {
+        atomic_store(&touchpad_clicked, true);  // (this touch was a click: its lift is no tap too)
+        if (touchpad_touches()) b |= 1ull << BIND_ZR;
     }
     atomic_store(&pad_buttons, b);
     if (!pad || host_test) { pad_lx = test_lx, pad_ly = test_ly, pad_rx = pad_ry = 0; return; }
@@ -346,19 +360,35 @@ bool input_ct_mouse_cursor(float *u, float *v) {
 // The touchpad (a DualSense's, a DualShock 4's) moves Captain Toad's gyro cursor like a laptop's: the first finger's
 // movement on the active controller's first touchpad, in the touchpad's own units (0..1 across and down), summed
 // until captain_toad.c takes it. Using it makes the controller the device in use.
+// A tap - a short touch that hardly moved, without pressing the touchpad in - touches at the cursor too, like a
+// laptop's tap to click: ZR for TOUCHPAD_TAP_PRESS_NS (touchpad_tap_buttons).
 static _Atomic bool touchpad_down;
 static _Atomic int32_t touchpad_acc_x, touchpad_acc_y;  // (1/65536 of the touchpad)
 static float touchpad_last_x, touchpad_last_y;
+static float touchpad_start_x, touchpad_start_y, touchpad_moved;  // (the touch's start and its farthest distance from it)
+static uint64_t touchpad_start_ns;
 static void touchpad_event(const SDL_Event *e) {
     if (!g_settings.touchpad_cursor) { atomic_store(&touchpad_down, false); return; }  // (Controls: Touchpad moves the cursor)
     if (!pad || e->gtouchpad.which != SDL_GetGamepadID(pad) || e->gtouchpad.touchpad != 0 || e->gtouchpad.finger != 0) return;
     float x = e->gtouchpad.x, y = e->gtouchpad.y;
-    if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) { atomic_store(&touchpad_down, false); return; }
+    if (atomic_load(&touchpad_down))
+        touchpad_moved = fmaxf(touchpad_moved, fmaxf(fabsf(x - touchpad_start_x), fabsf(y - touchpad_start_y)));
+    if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) {
+        uint64_t now = plat_now_ns();
+        if (atomic_exchange(&touchpad_down, false) && !atomic_load(&touchpad_clicked) && touchpad_moved < TOUCHPAD_TAP_MOVE &&
+            now - touchpad_start_ns < TOUCHPAD_TAP_NS && touchpad_touches())
+            atomic_store(&touchpad_tap_until, now + TOUCHPAD_TAP_PRESS_NS);
+        return;
+    }
     if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION && atomic_load(&touchpad_down)) {
         atomic_fetch_add(&touchpad_acc_x, (int32_t)lroundf((x - touchpad_last_x) * 65536));
         atomic_fetch_add(&touchpad_acc_y, (int32_t)lroundf((y - touchpad_last_y) * 65536));
     }
-    if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN) atomic_store(&touchpad_down, true);
+    if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN) {
+        atomic_store(&touchpad_down, true);
+        touchpad_start_x = x, touchpad_start_y = y, touchpad_moved = 0, touchpad_start_ns = plat_now_ns();
+        atomic_store(&touchpad_clicked, pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_TOUCHPAD));
+    }
     touchpad_last_x = x, touchpad_last_y = y;
     atomic_store(&kbm_last, false);
     pointer_note_device(true);
@@ -1618,7 +1648,7 @@ void input_frame(uint64_t frame) {
 extern bool menu_input_captured(void);  // runtime/ui/menu.mm: overlay menu or name entry up (it has the keys / pad)
 
 // Buttons held right now (keyboard, gamepad, test script), independent of whether the game polls (movies).
-uint64_t input_buttons_now(void) { return (menu_input_captured() ? 0 : key_buttons | pad_buttons) | script_buttons; }
+uint64_t input_buttons_now(void) { return (menu_input_captured() ? 0 : key_buttons | pad_buttons | touchpad_tap_buttons()) | script_buttons; }
 
 static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }
 
@@ -1676,7 +1706,7 @@ static void fill_state(Cpu *c) {
         LOG("[input] watching controller object %llx\n", c->x[1] - 8);
     }
     bool menu = menu_input_captured();  // the overlay menu / name entry has the controls (typing there isn't for the game)
-    uint64_t b = (menu ? 0 : key_buttons | pad_buttons) | script_buttons;
+    uint64_t b = (menu ? 0 : key_buttons | pad_buttons | touchpad_tap_buttons()) | script_buttons;
     {   // injected Plus: held for ~10 presented frames (the game polls several times per frame)
         extern uint64_t renderer_present_count(void);
         static uint64_t until;
