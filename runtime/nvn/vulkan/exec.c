@@ -518,7 +518,7 @@ static void begin_cb(VkCommandBuffer *cb, bool *begun) { begin_cb_in(cb, begun, 
 static void gp_mark(VkCommandBuffer cb, const char *fmt, ...);
 static bool dq_enabled(void);
 static VkCommandBuffer vk_cmd_raw(void);
-// "Faster kingdom arrival" / arrival_barriers (settings.ini): a stage's lighting set-up as it appears draws a mip chain
+// "Faster arrival" / arrival_barriers (settings.ini): a stage's lighting set-up as it appears draws a mip chain
 // of a 3D texture / cube map one slice or face per pass (~1,100 passes of 32x32 or 128x128), and every pass began with a
 // full barrier - the GPU drained after each, ~0.03 ms each, most of that frame's ~40 ms. Passes into the same image's
 // same level, which read only the levels above it (resolve_feedback's level views), need no barrier between them: the
@@ -806,7 +806,7 @@ uint64_t renderer_fence_seq(void);
 // Linux (with early fences): the submission is ended right after such a write - after the dispatch, or at the end of the
 // draw's pass - so the GPU runs the write early and a fence's wait for it doesn't wait for the rest of the frame.
 static bool g_split_pending;
-// "Faster kingdom arrival" / arrival_submit (settings.ini): a frame with many passes is handed to the GPU in parts. A
+// "Faster arrival" / arrival_submit (settings.ini): a frame with many passes is handed to the GPU in parts. A
 // kingdom's first frame has ~1,300 passes (its lighting set-up) and ~4,900 draws: the GPU waited ~30-40 ms for all of
 // them to be recorded, then needed ~40 ms itself - one after the other. Ended every SPLIT_PASSES passes (normal frames
 // have ~90), the GPU runs the first parts while the rest is recorded (split_if_pending: at most 8 a frame, none while a
@@ -7512,7 +7512,7 @@ static bool views_overlap(TexBackend *b, const NvnTextureView *rv, bool has_rv, 
     if (ry >= b->layers) ry = b->layers - 1;
     return rl >= lv0 && rl < lv0 + nlv && ry >= ly0 && ry < ly0 + nly;
 }
-// "Faster kingdom arrival" / arrival_mip_views (settings.ini), CTOAD_ARRIVAL_MIP_VIEWS=0: off (see resolve_feedback)
+// "Faster arrival" / arrival_mip_views (settings.ini), CTOAD_ARRIVAL_MIP_VIEWS=0: off (see resolve_feedback)
 static bool arrival_mip_views(void) {
     static int env = -2;
     if (env == -2) { const char *e = getenv("CTOAD_ARRIVAL_MIP_VIEWS"); env = e ? atoi(e) != 0 : -1; }
@@ -7578,7 +7578,7 @@ static void resolve_feedback(Prog *pr) {
                 // The same for a 3D texture (one depth slice of level N written: the game's lighting volume, 32x32x32
                 // with 6 levels, ~870 draws as a kingdom appears) and a cube map (one face of level N: ~80) - each got
                 // a copy of level 0, slice / face 0 before, ~4 ms of that frame's GPU time and the wrong level read
-                // (settings "Faster kingdom arrival", arrival_mip_views; CTOAD_ARRIVAL_MIP_VIEWS=0: off)
+                // (settings "Faster arrival", arrival_mip_views; CTOAD_ARRIVAL_MIP_VIEWS=0: off)
                 int ttype = infos[sg]->tex[i].type;
                 bool shape_ok = (b && b->base_type == VK_IMAGE_VIEW_TYPE_2D && ttype == TEXTYPE_2D) ||
                                 (b && arrival_mip_views() &&

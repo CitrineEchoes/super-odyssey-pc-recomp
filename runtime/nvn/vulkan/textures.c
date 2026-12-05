@@ -1281,7 +1281,7 @@ void vk_tex_prefetch(void) {
     for (int i = 0; i < n; i++) {
         NvnTexture *t = c[i];
         if (tex_scalable(t) || renderer_format_is_depth(t->format) || !t->layout.fmt || !t->layout.fmt->bpb) {
-            // ("Faster kingdom arrival" / arrival_precreate) a render target or depth buffer the stage made: its image
+            // ("Faster arrival" / arrival_precreate) a render target or depth buffer the stage made: its image
             // made now, while it loads (nothing to upload) - they were made at the stage's first frame, ~6 ms of that
             // frame's recording (Mushroom Kingdom, 2026-11-20). CTOAD_ARRIVAL_PRECREATE=0: off.
             static int pre = -2;

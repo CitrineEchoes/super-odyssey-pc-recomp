@@ -1564,7 +1564,7 @@ static void tab_overlay(void) {
     opt_section("Performance overlay");
     opt_toggle("Performance overlay", &g_settings.performance_overlay, false,
                "Shows the frame rate and frame times with a graph, GPU / CPU / memory use, temperatures and power where "
-               "your PC reports them, the upscaler and resolution, and Mario's position. Hidden while this menu is open. "
+               "your PC reports them, and the upscaler and resolution. Hidden while this menu is open. "
                "Choose its parts below.");
     {
         static const char *const corners[OVERLAY_CORNER_COUNT] = {"Top right", "Top left", "Bottom right", "Bottom left"};
@@ -1627,7 +1627,7 @@ static void tab_performance(void) {
 #endif
     opt_section("Discord");
     opt_toggle("Discord activity", &g_settings.discord_presence, false,
-               "Shows Captain Toad PC Recomp, the kingdom you're in and the time played on your Discord profile, while "
+               "Shows Captain Toad PC Recomp and the time played on your Discord profile, while "
                "the Discord app is open on this computer. Off: nothing is shown. Changes at once.");
 #ifndef __APPLE__  // (Vulkan: nvn/vulkan/device.c vk_prepare_before_start)
     opt_section("Shaders");
@@ -1708,7 +1708,7 @@ static void tab_performance(void) {
 #endif
     opt_toggle("Only set up shaders seen before", &g_settings.shader_known_only, false,
                "On: when an area loads, only the shaders the game has drawn before (in any session) are prepared ahead; "
-               "the rest wait until they are first drawn. Frees CPU time after a kingdom loads (Steam Deck: about 5 FPS "
+               "the rest wait until they are first drawn. Frees CPU time after a level loads (Steam Deck: about 5 FPS "
                "more in busy places), but a new area can stutter a little the first time things appear. Off (default): "
                "everything an area loads is prepared ahead. Applies to areas loaded from now on.");
     opt_toggle("Preload area shaders (more RAM)", &g_settings.shader_preload, false,
@@ -1774,7 +1774,7 @@ static void tab_updates(float scale) {
         updater_check();
     if (s.can_install && (s.state == UPD_AVAILABLE || s.state == UPD_FAILED)) {
         snprintf(desc, sizeof desc, tr("Downloads %s from GitHub and puts it over this install's program files. Your game "
-                                       "files, saves, settings and mods stay. After the restart the game code is rebuilt "
+                                       "files, saves and settings stay. After the restart the game code is rebuilt "
                                        "for the new version if it needs to be (a few minutes, once)."), s.latest);
         if (opt_action("Download and install", "", desc)) updater_install();
     }
@@ -2049,7 +2049,7 @@ static void tab_about(void) {
 
     opt_section("Sticks");
     opt_int_slider("Left stick deadzone", &g_settings.stick_deadzone_l, 0, 50, 1, 5, "%d%%",
-                   "How far the left stick moves before it counts. Raise it if Mario moves on his own. The default is 5%.");
+                   "How far the left stick moves before it counts. Raise it if Toad moves on his own. The default is 5%.");
     opt_int_slider("Right stick deadzone", &g_settings.stick_deadzone_r, 0, 50, 1, 5, "%d%%",
                    "How far the right stick moves before it counts. Raise it if the camera or the map pointer moves on "
                    "its own (the map's pointer drifting away from what you select is a sign of it). The default is 5%.");
@@ -2072,13 +2072,13 @@ static void tab_about(void) {
         static const char *const names[] = {"Hold to walk", "Hold to run"};
         int i = g_settings.walk_mode ? 1 : 0;
         if (opt_choice("Walk modifier mode", &i, names, 2, 0,
-                       "Hold to walk: Mario walks at the Walk speed only while the Walk modifier is held. Hold to run: the "
+                       "Hold to walk: Toad walks at the Walk speed only while the Walk modifier is held. Hold to run: the "
                        "other way round - he always walks at that speed, and the Walk modifier lets him run at full speed. "
                        "Hold to run needs a key or button set in the Controls table, row Walk modifier."))
             g_settings.walk_mode = i;
     }
     opt_int_slider("Walk speed", &g_settings.walk_speed, 15, 90, 5, 30, "%d%%",
-                   "How fast Mario goes when he is limited to walking, as a share of a full push of the left stick. A key "
+                   "How fast Toad goes when he is limited to walking, as a share of a full push of the left stick. A key "
                    "is all or nothing, so this lets a keyboard walk in small steps; on a controller it limits the stick. "
                    "Set the key (Left Shift by default) or button in the Controls table, row Walk modifier.");
 
@@ -2256,7 +2256,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     if (prelaunch) tabs[ntabs++] = {"Prelaunch", -1, true};
     // (ids: the pages below; 5-7 were Link's Awakening's and stay unused, so CTOAD_MENU_TAB numbers keep meaning;
     // the old Video page is Display (0), Graphics (3) and Performance (4) now)
-    static const char *names[] = {"Display", "Audio", "Mods", "Graphics", "Performance", NULL, NULL, NULL, "Controls", "Quit",
+    static const char *names[] = {"Display", "Audio", NULL, "Graphics", "Performance", NULL, NULL, NULL, "Controls", "Quit",
                                   "Updates", "Language", "Overlay"};
     // Display, Graphics, Performance, Overlay, Audio, Controls, Language, Updates, Quit (2 was Mods)
     static const int order[] = {0, 3, 4, 12, 1, 8, 11, 10, 9};
