@@ -289,6 +289,21 @@ static bool in_game_menu(void) {
 // Captain Toad with the mouse camera on: the left button touches the touch screen at the pointer (input_ct_touch) and
 // dragging with the right button turns the camera (input_mouse_window); the pointer is shown while playing.
 static bool ct_touch_mode(void) { return game_is_captain_toad() && g_settings.mouse_camera; }
+// Captain Toad in first person (the minecart: captain_toad.c subjective_update marks each update of that camera): the
+// mouse is held without a button and turns the view, as in a shooter (input_mouse_window); its cursor is at the middle
+// of the picture, where the view looks (input_ct_mouse_cursor), and the left button is ZR - the game's touch at that
+// cursor, which throws the turnips (the touch screen doesn't: a touch there threw nothing) - not a touch.
+_Atomic uint64_t g_ct_first_person_ns;
+static bool ct_first_person(void) {
+    return ct_touch_mode() && plat_now_ns() - atomic_load(&g_ct_first_person_ns) < 200000000ull;
+}
+static bool ct_mouse_aims_first_person(void) { return atomic_load(&mouse_held) && ct_first_person(); }
+// The game's buttons Captain Toad's pointers add: a tap on the touchpad, the left button in first person (ZR)
+static uint64_t ct_pointer_buttons(void) {
+    uint64_t b = touchpad_tap_buttons();
+    if (ct_mouse_aims_first_person() && held_key(BIND_MOUSE_LEFT) && !mouse_code_bound(BIND_MOUSE_LEFT)) b |= 1ull << BIND_ZR;
+    return b;
+}
 // The pointer (prototype; the pointer hooks): in a menu the pointer is free and shown, and its place in
 // the game's layout coordinates (1280 x 720, the origin in the middle, y up - the space the game's layouts use) is
 // kept for the menus that know where their items are (the pointer hooks).
@@ -353,7 +368,9 @@ bool input_pointer_visible(void) {
 // pointer has been in the picture. runtime/hle/captain_toad.c puts the game's cursor there.
 static _Atomic bool kbm_last;
 bool input_ct_mouse_cursor(float *u, float *v) {
-    if (!ct_touch_mode() || !atomic_load(&kbm_last) || !atomic_load(&pointer_in_picture_ns)) return false;
+    if (!ct_touch_mode() || !atomic_load(&kbm_last)) return false;
+    if (ct_mouse_aims_first_person()) { *u = *v = 0.5f; return true; }  // (first person: the middle)
+    if (!atomic_load(&pointer_in_picture_ns)) return false;
     *u = (atomic_load(&pointer_lx) + 640) / 1280, *v = (360 - atomic_load(&pointer_ly)) / 720;
     return true;
 }
@@ -561,8 +578,11 @@ void input_mouse_window(SDL_Window *w) {
     input_p2_service(input_primary_id());
     bool want = w && g_settings.mouse_camera && !host_test && !menu_input_captured() && SDL_GetKeyboardFocus() == w &&
                 !in_game_menu();  // (in the game's menus the pointer is free: it points at their items)
-    // (Captain Toad: the pointer is free to touch with, and held - turning the camera - only while the right button is)
-    if (ct_touch_mode()) want = want && (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_RMASK) && !mouse_code_bound(BIND_MOUSE_RIGHT);
+    // (Captain Toad: the pointer is free to touch with, and held - turning the camera - only while the right button is;
+    // in first person always: ct_first_person)
+    if (ct_touch_mode())
+        want = want && (ct_first_person() ||
+                        ((SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_RMASK) && !mouse_code_bound(BIND_MOUSE_RIGHT)));
     if (want == SDL_GetWindowRelativeMouseMode(w)) { mouse_held = want; return; }
     static float held_x, held_y;  // (Captain Toad: where the pointer was when the drag began - it goes back there)
     if (want && ct_touch_mode()) SDL_GetMouseState(&held_x, &held_y);
@@ -805,12 +825,16 @@ static void motion_push(uint64_t now) {
 // Captain Toad's gyro cursor has something to aim it: the mouse (the keyboard and mouse used last) or the controller's
 // motion (its gyro, or the DSU server's, with Motion controls on) or its touchpad. captain_toad.c hides the cursor otherwise, so a
 // controller without a gyro doesn't leave one standing in the middle of the screen.
-bool input_ct_cursor_aimable(void) {
-    if (atomic_load(&kbm_last)) return true;
+// A gyro feeds the game: the controller's (or the DSU server's) with Motion controls on
+bool input_ct_gyro(void) {
     pthread_mutex_lock(&motion_lock);
     bool g = mot.on && mot.has_gyro;
     pthread_mutex_unlock(&motion_lock);
-    return (g && g_settings.motion) || (g_settings.touchpad_cursor && pad && SDL_GetNumGamepadTouchpads(pad) > 0);
+    return g && g_settings.motion;
+}
+bool input_ct_cursor_aimable(void) {
+    if (atomic_load(&kbm_last)) return true;
+    return input_ct_gyro() || (g_settings.touchpad_cursor && pad && SDL_GetNumGamepadTouchpads(pad) > 0);
 }
 
 void input_motion_settle(void) {
@@ -1314,7 +1338,10 @@ void input_handle_event(const SDL_Event *e) {
         }
         if (mouse_held) {
             mouse_add(e->motion.xrel, e->motion.yrel);
-            if (fabsf(e->motion.xrel) + fabsf(e->motion.yrel) > 2) kbprompts_note_device(true);  // (not a jitter)
+            if (fabsf(e->motion.xrel) + fabsf(e->motion.yrel) > 2) {  // (not a jitter)
+                kbprompts_note_device(true);
+                if (ct_first_person()) atomic_store(&kbm_last, true);  // (the mouse aims: the cursor in the middle)
+            }
         }
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:  // (bound like keys: input_bind.h)
@@ -1648,7 +1675,7 @@ void input_frame(uint64_t frame) {
 extern bool menu_input_captured(void);  // runtime/ui/menu.mm: overlay menu or name entry up (it has the keys / pad)
 
 // Buttons held right now (keyboard, gamepad, test script), independent of whether the game polls (movies).
-uint64_t input_buttons_now(void) { return (menu_input_captured() ? 0 : key_buttons | pad_buttons | touchpad_tap_buttons()) | script_buttons; }
+uint64_t input_buttons_now(void) { return (menu_input_captured() ? 0 : key_buttons | pad_buttons | ct_pointer_buttons()) | script_buttons; }
 
 static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }
 
@@ -1706,7 +1733,7 @@ static void fill_state(Cpu *c) {
         LOG("[input] watching controller object %llx\n", c->x[1] - 8);
     }
     bool menu = menu_input_captured();  // the overlay menu / name entry has the controls (typing there isn't for the game)
-    uint64_t b = (menu ? 0 : key_buttons | pad_buttons | touchpad_tap_buttons()) | script_buttons;
+    uint64_t b = (menu ? 0 : key_buttons | pad_buttons | ct_pointer_buttons()) | script_buttons;
     {   // injected Plus: held for ~10 presented frames (the game polls several times per frame)
         extern uint64_t renderer_present_count(void);
         static uint64_t until;
@@ -1785,7 +1812,7 @@ HLE_FUNC("_ZN2nn3hid19GetTouchScreenStateILm1EEEvPNS0_16TouchScreenStateIXT_EEE"
     if (!held) touch_on = false;
     else if (press && ct_touch_mode() && !menu_input_captured() && !mouse_code_bound(BIND_MOUSE_LEFT) &&
              (host_test || plat_now_ns() - atomic_load(&window_focus_ns) > 300000000ull) && !atomic_load(&pointer_outside) &&
-             atomic_load(&pointer_in_picture_ns)) {
+             atomic_load(&pointer_in_picture_ns) && !ct_mouse_aims_first_person()) {  // (first person: ZR instead)
         touch_on = true;
         touch_finger++;
     }

@@ -62,6 +62,64 @@ static void brigade_update(Cpu *c) {
     original_brigade_update(c);
 }
 
+// The mouse in first person (the minecart): the mouse, held without a button while this camera runs (input.c
+// ct_first_person: marked here each update), turns CameraPoserSubjective, whose
+// update (virtual) reads the right stick (kp::tryGetKinopioCameraInputStickDir) as a yaw speed that grows while held
+// (+0x170, -1 .. -3 degrees a frame) added to the yaw +0x158 (growing to the left, as the follow camera's), and a
+// pitch +0x15c (the game's: from the base +0x14c, the sum kept within +0xd0 .. +0xd4, growing downwards) that the
+// view's pitch +0x174 follows by at most 1.5 degrees a frame. Here each update takes the mouse's movement as degrees
+// (input.c input_mouse_direct, as the follow camera: speed, inversion and smoothing from Controls) and adds it to yaw
+// and pitch - to the view's pitch too, so it turns at once - with the game's minecart "reverse vertical" option
+// (al::CameraFlagCtrl +4, the poser's +0x88 -> +0x18) as for the stick. The gyro (gyro_cameras) turns the view on top.
+static GuestFn original_subjective_update;
+static void subjective_update(Cpu *c) {
+    extern _Atomic uint64_t g_ct_first_person_ns;
+    atomic_store(&g_ct_first_person_ns, plat_now_ns());
+    uint64_t self = c->x[0];
+    extern bool input_mouse_direct(float *dh, float *dv);
+    float dh, dv;
+    if (guest_ptr(self, 0x180) && input_mouse_direct(&dh, &dv) && (dh || dv)) {
+        float *f = (float *)(uintptr_t)self;  // (index = offset / 4)
+        uint64_t holder = *(uint64_t *)(uintptr_t)(self + 0x88), flags = guest_ptr(holder, 0x20) ? *(uint64_t *)(uintptr_t)(holder + 0x18) : 0;
+        if (guest_ptr(flags, 5) && ((const uint8_t *)(uintptr_t)flags)[4]) dv = -dv;
+        float yaw = fmodf(f[0x158 / 4] + dh, 360.0f);
+        f[0x158 / 4] = yaw < 0 ? yaw + 360.0f : yaw;
+        float base = f[0x14c / 4], lo = f[0xd0 / 4] - base, hi = f[0xd4 / 4] - base, pitch = f[0x15c / 4];
+        float t = pitch + dv;
+        if (dv < 0 && t < lo) t = pitch < lo ? pitch : lo;  // (never further out than it already is)
+        if (dv > 0 && t > hi) t = pitch > hi ? pitch : hi;
+        f[0x15c / 4] = t, f[0x174 / 4] += t - pitch;
+        static int lg = -1;
+        if (lg < 0) lg = getenv("CTOAD_LOG_CAMERA") != NULL;
+        static unsigned n;
+        if (lg && n++ % 10 == 0)
+            LOG("[ct-camera] first person: mouse %.2f %.2f: yaw %.2f, pitch %.2f (view %.2f, range %.1f..%.1f)\n", dh, dv,
+                f[0x158 / 4], f[0x15c / 4], f[0x174 / 4], lo, hi);
+    }
+    original_subjective_update(c);
+}
+
+// The minecart aims with the gyro. The game turns its gyro cameras on in the handheld mode only (StageScene::control
+// sets the camera flags each frame - al::CameraFlagCtrl +2 "gyro", the level's camera, and +3 "subjective gyro", the
+// first-person views: the minecart's - both off unless al::isPadTypeHandheld). Here the game is always docked (the TV
+// mode: services/am.c, owner 2026-12-05), so with a gyro (input.c input_ct_gyro: Motion controls on) the first-person
+// one is turned on again, after control and before the play nerve updates the cameras: the minecart's view follows
+// the controller's turns, as on a Switch held in the hands. The level's camera stays as the game has it, off (owner's
+// choice: turning a level with the gyro is uncomfortable; the gyro aims the cursor there). The flags: StageScene +0x90
+// (LiveActorKit) +0x28 +0x48. CTOAD_CT_GYRO_CAMERA=0: the minecart aims with the stick only.
+static void gyro_cameras(uint64_t scene) {
+    extern bool input_ct_gyro(void);
+    static int on_env = -1;
+    if (on_env < 0) { const char *e = getenv("CTOAD_CT_GYRO_CAMERA"); on_env = !e || atoi(e) != 0; }
+    uint64_t k, d, f;
+    if (!on_env || !guest_ptr(scene, 0x98) || !guest_ptr(k = *(uint64_t *)(uintptr_t)(scene + 0x90), 0x30) ||
+        !guest_ptr(d = *(uint64_t *)(uintptr_t)(k + 0x28), 0x50) || !guest_ptr(f = *(uint64_t *)(uintptr_t)(d + 0x48), 4)) return;
+    bool on = input_ct_gyro();
+    static int was = -1;
+    if (on != was) was = on, LOG("[ct] minecart's first-person view: %s\n", on ? "the gyro aims it" : "the stick only (no gyro)");
+    if (on) ((uint8_t *)(uintptr_t)f)[3] = 1;
+}
+
 // Playing a level (StageScene::exePlay, its nerve's step, every frame while a level is played - not in the pause menu,
 // the course select or the title): what tells the mouse it's in play rather than in a menu (input.c in_game_menu) -
 // the pointer touches, the right button drags the camera. (The camera's update isn't that signal: the game runs it
@@ -89,6 +147,10 @@ static void stage_play(Cpu *c) {
     }
     static bool once;
     if (!once) once = true, LOG("[ct] a level is played (StageScene::exePlay)\n");
+    {   // (the minecart aims with the gyro: gyro_cameras)
+        uint64_t scene = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0;
+        gyro_cameras(scene);
+    }
     original_stage_play(c);
 }
 
@@ -277,4 +339,9 @@ void ct_boot(void) {
         hle_override(upd, brigade_update, "Captain Toad camera: the mouse turns it directly");
     else
         LOG("[ct] mouse camera hook off (%s)\n", e && !atoi(e) ? "CTOAD_MOUSE_DIRECT=0" : "CameraPoserKinopioBrigade::update not found");
+    uint64_t sub = loader_find_symbol("_ZN21CameraPoserSubjective6updateEv");
+    if ((!e || atoi(e) != 0) && sub && (original_subjective_update = dispatch_lookup(sub)))
+        hle_override(sub, subjective_update, "Captain Toad first-person camera: the mouse turns it directly");
+    else
+        LOG("[ct] first-person mouse camera hook off\n");
 }
