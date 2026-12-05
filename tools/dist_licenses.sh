@@ -47,7 +47,7 @@ Captain Toad PC Recomp - third-party components in this release and their licenc
 Captain Toad PC Recomp itself: MIT License (LICENSE next to the program). It contains no Nintendo code, game files,
 assets or fonts; the game code is built on your PC from your own copy of the game.
 
-Program (SuperOdysseyRecomp.exe and the DLLs next to it)
+Program (CaptainToadRecomp.exe and the DLLs next to it)
 - SDL 3 (zlib licence) - SDL3-zlib.txt - https://libsdl.org
 - FFmpeg 9.0.2, an LGPL-only build (avcodec, avformat, avutil, swscale; linked dynamically) - FFmpeg-LGPL-2.1.txt.
   Source: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz, built unmodified with the configuration in
@@ -80,7 +80,7 @@ Upscaler runtimes (unmodified, as the vendors ship them and signed by them; each
 Setup's tools (used once, on your PC, to build the game code from your own game files)
 - zig/ - Zig 0.17.0 (MIT) - Zig-MIT.txt - https://ziglang.org - with LLVM / Clang / LLD (Apache 2.0 with LLVM
   exception) and MinGW-w64 headers
-- odysseygen/ - the game code generator (MIT, this project's tools/gen.py, in odysseygen/tools) run by CPython 3.12,
+- ctoadgen/ - the game code generator (MIT, this project's tools/gen.py, in ctoadgen/tools) run by CPython 3.12,
   python.org's interpreter as it comes, signed by the Python Software Foundation (PSF licence) - Python-PSF.txt; with
   Capstone (BSD) - Capstone-BSD.txt; Unicorn 2.1.4 (GPL 2.0) - GPL-2.0.txt, source:
   https://github.com/unicorn-engine/unicorn/tree/2.1.4; python-lz4 (BSD) - python-lz4-BSD.txt

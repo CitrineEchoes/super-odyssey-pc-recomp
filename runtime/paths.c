@@ -152,10 +152,10 @@ void rt_paths_init(void) {
         if (s) *s = 0;
     }
     char root[1024];
-    const char *env = getenv("ODYSSEY_DATA_ROOT");
+    const char *env = getenv("CTOAD_DATA_ROOT");
     if (env && *env) snprintf(root, sizeof root, "%s", env);
     else if (is_dir("extracted")) snprintf(root, sizeof root, "%s", g_start), g_dev = true;  // dev / portable: as before
-    else if (g_exe_dir[0] && is_dir_in(g_exe_dir, ".." SEP "extracted"))  // build/SuperOdysseyRecomp.exe from a shortcut
+    else if (g_exe_dir[0] && is_dir_in(g_exe_dir, ".." SEP "extracted"))  // build/CaptainToadRecomp.exe from a shortcut
         snprintf(root, sizeof root, "%s" SEP "..", g_exe_dir), g_dev = true;
     else {
         const char *rl = getenv("RECOMPLAUNCHER_DATA");
@@ -221,7 +221,7 @@ bool rt_resource(const char *name, const char *dev_rel, char *out, size_t n) {
     }
     if (dev_rel) {
         snprintf(c[2], sizeof c[2], "%s" SEP "%s", g_start, dev_rel);
-        snprintf(c[3], sizeof c[3], "%s" SEP ".." SEP "%s", g_exe_dir, dev_rel);  // build/SuperOdysseyRecomp -> repo root
+        snprintf(c[3], sizeof c[3], "%s" SEP ".." SEP "%s", g_exe_dir, dev_rel);  // build/CaptainToadRecomp -> repo root
     }
     for (int i = 0; i < 4; i++)
         if (c[i][0] && exists(c[i])) return (size_t)snprintf(out, n, "%s", c[i]) < n;  // (as is: a venv python must stay a link)

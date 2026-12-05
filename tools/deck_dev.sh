@@ -8,7 +8,7 @@
 #   tools/deck_dev.sh full            sync + the full AppImage (needed after generator changes, and once at first)
 #
 # Extra bench settings pass through the environment, e.g. FULL=1 USER_INI=/home/deck/sopr/bench/user.ini HANDHELD=1,
-# and GAME_ENV=ODYSSEY_X=1,ODYSSEY_Y=2 for any other game setting. LAUNCH=steam: through the Steam shortcut to
+# and GAME_ENV=CTOAD_X=1,CTOAD_Y=2 for any other game setting. LAUNCH=steam: through the Steam shortcut to
 # tools/linux/deck/play-dev.sh, i.e. in Gaming Mode as the owner plays it (add the shortcut once: see play-dev.sh).
 # The Deck's address: DECK in tools/release.local.sh (git-ignored), e.g. DECK=deck@192.168.1.82.
 set -euo pipefail
@@ -55,7 +55,7 @@ if [ "$MODE" = bench ]; then
         sleep 10
         [ "$($SSH "$DECK" "grep -c DONE ~/sopr/bench/$NAME/run.log 2>/dev/null" || true)" = 1 ] && break
     done
-    $SSH "$DECK" "L=/run/media/deck/SN01T/sopr-fonttest/SuperOdysseyRecomp.log; cp \$L ~/sopr/bench/$NAME/game.log;
+    $SSH "$DECK" "L=/run/media/deck/SN01T/sopr-fonttest/CaptainToadRecomp.log; cp \$L ~/sopr/bench/$NAME/game.log;
         grep -ac '^\*\*\*\|FATAL' \$L | sed 's/^/errors: /';
         grep -a '^\[vk\] t=' \$L | sed -E 's/.*frame ([0-9]+) ([0-9.]+) fps max ([0-9]+)ms.*/f\1 \2 fps, worst \3 ms/' | tail -15"
 fi

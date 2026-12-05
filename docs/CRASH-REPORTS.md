@@ -39,7 +39,7 @@ reason and the report's path.
 Both: at the next start the start page shows once, even when "Show this screen
 at every start" is off, with a **THE GAME CRASHED LAST TIME** card: the reason,
 **Copy report text**, **Show report file**, Dismiss. Scripted runs
-(`ODYSSEY_NO_CONFIG=1`, `--play`) skip it. Later, **Copy last crash report** and
+(`CTOAD_NO_CONFIG=1`, `--play`) skip it. Later, **Copy last crash report** and
 **Show last crash report file** stay in the Quit page.
 
 Files are `report-<UTC>-<process>-<sequence>.txt` under `reports/` beside the
@@ -57,12 +57,12 @@ last ~40 KB, and says that the file has all of it.
 
 ## Forced crashes (tests)
 
-`ODYSSEY_TEST_CRASH=<kind>` stops the game `ODYSSEY_TEST_CRASH_AFTER` seconds
+`CTOAD_TEST_CRASH=<kind>` stops the game `CTOAD_TEST_CRASH_AFTER` seconds
 (default 20) after start with the same error lines as the real crash: `vram`,
 `ram`, `devlost`, `illegal` (a real illegal instruction), `fatal`, `segv`,
 `ram-segv` (a real access violation with memory reported low,
-`ODYSSEY_TEST_MEMORY_LOW`), `missing-file` (the RomFS image opened under a name
-that isn't there, services/fs.c). `ODYSSEY_TEST_CRASH_DIALOG=copy|show|close`
+`CTOAD_TEST_MEMORY_LOW`), `missing-file` (the RomFS image opened under a name
+that isn't there, services/fs.c). `CTOAD_TEST_CRASH_DIALOG=copy|show|close`
 presses that dialog button without showing it (the dialog's text goes to the
 log). The game only writes a report when it logs to a file, i.e. started without
 a console (e.g. PowerShell `Start-Process`).

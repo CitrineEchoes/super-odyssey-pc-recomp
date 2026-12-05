@@ -109,7 +109,7 @@ static bool add_extensions(const VkExtensionProperties *have, uint32_t available
 
 void vk_dlss_probe_instance(const char **ext, uint32_t *count, uint32_t capacity) {
     // Discover the optional driver path at start, including when the selected mode is Off.
-    const char *override = getenv("ODYSSEY_DLSS");  // tests can disable the driver path
+    const char *override = getenv("CTOAD_DLSS");  // tests can disable the driver path
     forced_off = override && !strcmp(override, "0");
     if (forced_off) return;
 #ifndef _WIN32
@@ -127,8 +127,8 @@ void vk_dlss_probe_instance(const char **ext, uint32_t *count, uint32_t capacity
         return;
     }
     wcscat(path, L"\\_nvngx.dll");
-    // (ODYSSEY_DLSS_STALE_PATH=1, tests: as if the registry named a removed driver folder - the fallback below)
-    ngx.library = getenv("ODYSSEY_DLSS_STALE_PATH") ? (SetLastError(126), NULL)
+    // (CTOAD_DLSS_STALE_PATH=1, tests: as if the registry named a removed driver folder - the fallback below)
+    ngx.library = getenv("CTOAD_DLSS_STALE_PATH") ? (SetLastError(126), NULL)
                                                    : LoadLibraryExW(path, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!ngx.library) {
         LOG("[dlss] cannot load driver NGX core (Windows error %lu)\n", (unsigned long)GetLastError());
@@ -201,7 +201,7 @@ void vk_dlss_probe_device(const VkExtensionProperties *have, uint32_t available,
     }
 }
 
-// The DLSS feature is made on its own thread (ODYSSEY_DLSS_ASYNC_CREATE=0: in the frame, as before). NGX's CreateFeature
+// The DLSS feature is made on its own thread (CTOAD_DLSS_ASYNC_CREATE=0: in the frame, as before). NGX's CreateFeature
 // takes ~35 ms of CPU for each feature (not only the first: a throwaway one at start-up didn't make the next quicker),
 // and the first gameplay frame waited for it in its present: Cap Kingdom appearing held a frame. Until it is ready,
 // a frame or two of the fade-in are shown without DLSS (the ordinary path).
@@ -355,7 +355,7 @@ float vk_dlss_surface_lod_bias(const TexBackend *depth) {
     // Choose texture detail for the reconstructed pixel size, rather than the
     // coarser input pixel size. DLAA and non-upscaled output need no adjustment.
     static int off = -1;
-    if (off < 0) off = getenv("ODYSSEY_TEMPORAL_NO_BIAS") != NULL;  // (tests)
+    if (off < 0) off = getenv("CTOAD_TEMPORAL_NO_BIAS") != NULL;  // (tests)
     if (off) return 0;
     return dlss.w < dlss.ow ? log2f((float)dlss.w / dlss.ow) : 0;
 }
@@ -371,7 +371,7 @@ void vk_dlss_viewport_jitter(const TexBackend *depth, uint64_t frame, float offs
     // length from the actual input/output ratio rather than the preset name.
     if (!temporal_dimensions_supported(depth->width, depth->height, dlss.target_w, dlss.target_h)) return;
     static int nojit = -1;
-    if (nojit < 0) nojit = getenv("ODYSSEY_TEMPORAL_NO_JITTER") != NULL;  // (tests)
+    if (nojit < 0) nojit = getenv("CTOAD_TEMPORAL_NO_JITTER") != NULL;  // (tests)
     if (nojit) return;
     double scale = fmin((double)depth->width / dlss.target_w, (double)depth->height / dlss.target_h);
     unsigned phases = (unsigned)ceil(8.0 / (scale * scale));
@@ -382,7 +382,7 @@ void vk_dlss_viewport_jitter(const TexBackend *depth, uint64_t frame, float offs
     offset[1] = dlss.jitter[1] = halton(sample, 3) - 0.5f;
 }
 
-// ODYSSEY_DLSS_TIMING=1: timestamp the motion pass and DLSS together without waiting for a frame.
+// CTOAD_DLSS_TIMING=1: timestamp the motion pass and DLSS together without waiting for a frame.
 #define DLSS_TIMING_SLOTS 8
 static struct {
     VkQueryPool pool;
@@ -394,7 +394,7 @@ static struct {
 static int timing_begin(VkCommandBuffer cb, uint64_t frame) {
     if (!timing.attempted) {
         timing.attempted = true;
-        if (getenv("ODYSSEY_DLSS_TIMING")) {
+        if (getenv("CTOAD_DLSS_TIMING")) {
             VkQueryPoolCreateInfo info = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
                 .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 * DLSS_TIMING_SLOTS};
             if (vkCreateQueryPool(g_vk.dev, &info, NULL, &timing.pool) != VK_SUCCESS) timing.pool = VK_NULL_HANDLE;
@@ -421,7 +421,7 @@ static int timing_begin(VkCommandBuffer cb, uint64_t frame) {
 
 void vk_dlss_set_camera(const DlssCamera *camera) {
     static bool logged;
-    if (!logged && getenv("ODYSSEY_DLSS_HISTORY_TRACE")) { LOG("[dlss-history] first camera received\n"); logged = true; }
+    if (!logged && getenv("CTOAD_DLSS_HISTORY_TRACE")) { LOG("[dlss-history] first camera received\n"); logged = true; }
     dlss.camera = *camera;
     dlss.camera_ready = true;
     vk_gtao_set_projection(camera->projection);  // (ambient occlusion: gtao.c)
@@ -506,7 +506,7 @@ void vk_dlss_capture_depth(const TexBackend *depth, uint64_t frame) {
     bool jittered = dlss.jitter_frame == frame && dlss.jitter_depth == depth->image;
     dlss.scene_jitter[0] = jittered ? dlss.jitter[0] : 0;
     dlss.scene_jitter[1] = jittered ? dlss.jitter[1] : 0;
-    if (getenv("ODYSSEY_DLSS_HISTORY_TRACE") && frame % 120 == 0)
+    if (getenv("CTOAD_DLSS_HISTORY_TRACE") && frame % 120 == 0)
         LOG("[dlss-jitter] frame %llu raster %.4f %.4f input %ux%u\n",
             (unsigned long long)frame, dlss.scene_jitter[0], dlss.scene_jitter[1], depth->width, depth->height);
     dlss.scene = dlss.camera;
@@ -669,7 +669,7 @@ static VkImageView evaluate(VkCommandBuffer cb, const TexBackend *color, VkImage
         unsigned model = preset == DLSS_PRESET_DEFAULT ? (mode == DLSS_PERFORMANCE ? 13 : 11) : models[preset];
         set_uint(p, hints[mode], model);
         static int async = -1;
-        if (async < 0) async = !getenv("ODYSSEY_DLSS_ASYNC_CREATE") || atoi(getenv("ODYSSEY_DLSS_ASYNC_CREATE"));
+        if (async < 0) async = !getenv("CTOAD_DLSS_ASYNC_CREATE") || atoi(getenv("CTOAD_DLSS_ASYNC_CREATE"));
         if (async) {
             int state = atomic_load(&mk.state);
             bool same = mk.w == dlss.w && mk.h == dlss.h && mk.ow == ow && mk.oh == oh && mk.mode == mode && mk.model == model;
@@ -713,7 +713,7 @@ static VkImageView evaluate(VkCommandBuffer cb, const TexBackend *color, VkImage
     reset = reset || direction < 0.92 || !reprojection(matrix);
     static int history_trace = -1;
     static unsigned history_samples, history_resets, history_images, history_gaps;
-    if (history_trace < 0) history_trace = getenv("ODYSSEY_DLSS_HISTORY_TRACE") != NULL;
+    if (history_trace < 0) history_trace = getenv("CTOAD_DLSS_HISTORY_TRACE") != NULL;
     if (history_trace) {
         history_samples++;
         history_resets += reset;
@@ -829,7 +829,7 @@ static VkImageView evaluate(VkCommandBuffer cb, const TexBackend *color, VkImage
 
 static bool can_evaluate(const TexBackend *color, uint32_t ow, uint32_t oh, uint64_t frame) {
     static uint64_t next_trace;
-    if (getenv("ODYSSEY_DLSS_HISTORY_TRACE") && frame >= next_trace) {
+    if (getenv("CTOAD_DLSS_HISTORY_TRACE") && frame >= next_trace) {
         LOG("[dlss-state] frame %llu enabled %d camera %d scene %d scene-frame %llu colour %ux%u depth %ux%u output %ux%u\n",
             (unsigned long long)frame, vk_temporal_enabled(), dlss.camera_ready, dlss.scene_ready, (unsigned long long)dlss.frame,
             color->width, color->height, dlss.w, dlss.h, ow, oh);

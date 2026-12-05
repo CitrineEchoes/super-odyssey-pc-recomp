@@ -11,7 +11,7 @@
 #include "../settings.h"
 #include "../rt.h"
 
-static SDL_Gamepad *cappy;
+static SDL_Gamepad *p2;
 static atomic_uint connected, requested;
 static atomic_bool request_pending;
 static atomic_bool assigned;
@@ -23,11 +23,11 @@ static SDL_GUID reconnect_guid;
 static bool reconnect;
 static atomic_uint rumble_low, rumble_high;
 static atomic_bool rumble_pending;
-extern void input_cappy_style_changed(void);
-extern void input_cappy_test_primary(uint32_t id);
+extern void input_p2_style_changed(void);
+extern void input_p2_test_primary(uint32_t id);
 extern uint64_t renderer_present_count(void);
 static atomic_uint test_ids[2];
-bool input_cappy_test_device(uint32_t id) { return id && (id == test_ids[0] || id == test_ids[1]); }
+bool input_p2_test_device(uint32_t id) { return id && (id == test_ids[0] || id == test_ids[1]); }
 
 // Opt-in gameplay fixture: process-local virtual pads, never a physical device.
 // P2 moves at frames 4000-4300; disconnect/reconnect at 5500/5700.
@@ -36,7 +36,7 @@ static void test_frame(void) {
     static SDL_Joystick *joystick;
     static SDL_VirtualJoystickDesc desc;
     static int enabled = -1;
-    if (enabled < 0) enabled = getenv("ODYSSEY_CAPPY_TEST") != NULL;
+    if (enabled < 0) enabled = getenv("CTOAD_P2_TEST") != NULL;
     if (!enabled) return;
     if (!initialized) {
         initialized = true;
@@ -45,15 +45,15 @@ static void test_frame(void) {
         desc.vendor_id = 0x1209; desc.product_id = 1;
         desc.naxes = 6; desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
         desc.axis_mask = 0x3f; desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
-        desc.name = "Private test Mario";
+        desc.name = "Private test player 1";
         test_ids[0] = SDL_AttachVirtualJoystick(&desc);
         if (test_ids[0]) SDL_OpenGamepad(test_ids[0]);
-        input_cappy_test_primary(test_ids[0]);
-        desc.product_id = 2; desc.name = "Private test Cappy";
+        input_p2_test_primary(test_ids[0]);
+        desc.product_id = 2; desc.name = "Private test player 2";
         test_ids[1] = SDL_AttachVirtualJoystick(&desc);
         joystick = SDL_OpenJoystick(test_ids[1]);
-        input_cappy_assign(test_ids[1]);
-        LOG("[cappy-test] virtual controllers %u/%u\n", (unsigned)test_ids[0], (unsigned)test_ids[1]);
+        input_p2_assign(test_ids[1]);
+        LOG("[p2-test] virtual controllers %u/%u\n", (unsigned)test_ids[0], (unsigned)test_ids[1]);
     }
     uint64_t frame = renderer_present_count();
     if (!removed && frame >= 5500) {
@@ -61,19 +61,19 @@ static void test_frame(void) {
         if (joystick) SDL_CloseJoystick(joystick);
         joystick = NULL;
         SDL_DetachVirtualJoystick(test_ids[1]);
-        LOG("[cappy-test] secondary disconnected, primary %u\n", input_primary_id());
+        LOG("[p2-test] secondary disconnected, primary %u\n", input_primary_id());
     }
     if (!restored && frame >= 5700) {
         restored = true;
         test_ids[1] = SDL_AttachVirtualJoystick(&desc);
         joystick = SDL_OpenJoystick(test_ids[1]);
-        LOG("[cappy-test] secondary reattached as %u, primary %u\n", (unsigned)test_ids[1], input_primary_id());
+        LOG("[p2-test] secondary reattached as %u, primary %u\n", (unsigned)test_ids[1], input_primary_id());
     }
     if (joystick) {
-        bool camera_test = getenv("ODYSSEY_CAPPY_CAMERA_TEST") != NULL;
+        bool camera_test = getenv("CTOAD_P2_CAMERA_TEST") != NULL;
         if (camera_test) {
-            SDL_Gamepad *mario = SDL_GetGamepadFromID(test_ids[0]);
-            SDL_Joystick *main_stick = mario ? SDL_GetGamepadJoystick(mario) : NULL;
+            SDL_Gamepad *p1 = SDL_GetGamepadFromID(test_ids[0]);
+            SDL_Joystick *main_stick = p1 ? SDL_GetGamepadJoystick(p1) : NULL;
             if (main_stick) SDL_SetJoystickVirtualAxis(main_stick, SDL_GAMEPAD_AXIS_RIGHTX,
                 frame >= 4500 && frame < 4700 ? 20000 : frame >= 3800 && frame < 5000 ? 500 : 0);
             SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHTX,
@@ -88,17 +88,17 @@ static void test_frame(void) {
     }
 }
 
-uint32_t input_cappy_id(void) { return atomic_load(&connected); }
-bool input_cappy_assigned(void) { return atomic_load(&assigned); }
-int input_cappy_family(void) {
+uint32_t input_p2_id(void) { return atomic_load(&connected); }
+bool input_p2_assigned(void) { return atomic_load(&assigned); }
+int input_p2_family(void) {
     static int forced = -2;
     if (forced == -2) {
-        const char *test = getenv("ODYSSEY_CAPPY_PAD_TYPE");
+        const char *test = getenv("CTOAD_P2_PAD_TYPE");
         forced = !test ? -1 : !strcmp(test, "playstation") ? 2 : !strcmp(test, "xbox") ? 1 : 0;
     }
     return forced < 0 ? atomic_load(&family) : forced;
 }
-void input_cappy_assign(uint32_t id) { atomic_store(&requested, id); atomic_store(&request_pending, true); }
+void input_p2_assign(uint32_t id) { atomic_store(&requested, id); atomic_store(&request_pending, true); }
 
 static void clear_sample(void) {
     atomic_store(&buttons, 0);
@@ -109,14 +109,14 @@ static void clear_sample(void) {
 static void disconnect(void) {
     atomic_store(&connected, 0);
     clear_sample();
-    if (cappy) { SDL_RumbleGamepad(cappy, 0, 0, 0); SDL_CloseGamepad(cappy); cappy = NULL; }
-    input_cappy_style_changed();
+    if (p2) { SDL_RumbleGamepad(p2, 0, 0, 0); SDL_CloseGamepad(p2); p2 = NULL; }
+    input_p2_style_changed();
 }
 
 static void connect_pad(SDL_JoystickID id) {
     SDL_Gamepad *p = SDL_OpenGamepad(id);
     if (!p) return;
-    cappy = p;
+    p2 = p;
     atomic_store(&family, input_controller_family(p));
     clear_sample();
     reconnect_guid = SDL_GetGamepadGUIDForID(id);
@@ -127,31 +127,31 @@ static void connect_pad(SDL_JoystickID id) {
     atomic_store(&assigned, true);
     atomic_store(&connected, id);
     SDL_SetGamepadPlayerIndex(p, 1);
-    LOG("[cappy] controller assigned: %s (SDL %u)\n", SDL_GetGamepadName(p), id);
-    input_cappy_style_changed();
+    LOG("[p2] controller assigned: %s (SDL %u)\n", SDL_GetGamepadName(p), id);
+    input_p2_style_changed();
 }
 
 static void read_pad(void) {
-    if (!cappy) return;
+    if (!p2) return;
     uint32_t host = 0;
     for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
-        if (SDL_GetGamepadButton(cappy, (SDL_GamepadButton)i)) host |= 1u << i;
-    if (SDL_GetGamepadAxis(cappy, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000) host |= 1u << PADB_LTRIGGER;
-    if (SDL_GetGamepadAxis(cappy, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) host |= 1u << PADB_RTRIGGER;
+        if (SDL_GetGamepadButton(p2, (SDL_GamepadButton)i)) host |= 1u << i;
+    if (SDL_GetGamepadAxis(p2, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000) host |= 1u << PADB_LTRIGGER;
+    if (SDL_GetGamepadAxis(p2, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) host |= 1u << PADB_RTRIGGER;
     uint64_t b = 0;
     for (int i = 0; i < BIND_PAD_COUNT; i++)
         if (g_bind_pad[i] >= 0 && g_bind_pad[i] < PADB_HOST_COUNT && (host >> g_bind_pad[i] & 1)) b |= 1ull << i;
     atomic_store(&buttons, b);
     for (int pair = 0; pair < 2; pair++) {
-        float x = SDL_GetGamepadAxis(cappy, (SDL_GamepadAxis)(pair * 2)) / 32767.0f;
-        float y = -SDL_GetGamepadAxis(cappy, (SDL_GamepadAxis)(pair * 2 + 1)) / 32767.0f;
+        float x = SDL_GetGamepadAxis(p2, (SDL_GamepadAxis)(pair * 2)) / 32767.0f;
+        float y = -SDL_GetGamepadAxis(p2, (SDL_GamepadAxis)(pair * 2 + 1)) / 32767.0f;
         stick_shape(&x, &y, pair == 1);
         atomic_store(&axes[pair * 2], (int)lroundf(fmaxf(-1, fminf(x, 1)) * 32767));
         atomic_store(&axes[pair * 2 + 1], (int)lroundf(fmaxf(-1, fminf(y, 1)) * 32767));
     }
 }
 
-void input_cappy_service(uint32_t primary) {
+void input_p2_service(uint32_t primary) {
     test_frame();
     if (atomic_exchange(&request_pending, false)) {
         uint32_t id = atomic_load(&requested);
@@ -162,8 +162,8 @@ void input_cappy_service(uint32_t primary) {
             if (id) connect_pad(id);
         }
     }
-    if (cappy && !SDL_GamepadConnected(cappy)) disconnect();
-    if (!cappy && reconnect) {
+    if (p2 && !SDL_GamepadConnected(p2)) disconnect();
+    if (!p2 && reconnect) {
         int n = 0;
         SDL_JoystickID *ids = SDL_GetGamepads(&n);
         SDL_JoystickID match = 0;
@@ -183,11 +183,11 @@ void input_cappy_service(uint32_t primary) {
         if (match) connect_pad(match);
     }
     read_pad();
-    if (cappy && atomic_exchange(&rumble_pending, false))
-        SDL_RumbleGamepad(cappy, (Uint16)atomic_load(&rumble_low), (Uint16)atomic_load(&rumble_high), 250);
+    if (p2 && atomic_exchange(&rumble_pending, false))
+        SDL_RumbleGamepad(p2, (Uint16)atomic_load(&rumble_low), (Uint16)atomic_load(&rumble_high), 250);
 }
 
-bool input_cappy_event(const SDL_Event *e) {
+bool input_p2_event(const SDL_Event *e) {
     uint32_t id = atomic_load(&connected);
     if (!id) return false;
     bool ours = (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e->type == SDL_EVENT_GAMEPAD_BUTTON_UP) ? e->gbutton.which == id :
@@ -197,8 +197,8 @@ bool input_cappy_event(const SDL_Event *e) {
 }
 
 
-bool input_cappy_state(void *state, bool menu) {
-    if (!input_cappy_id()) return false;
+bool input_p2_state(void *state, bool menu) {
+    if (!input_p2_id()) return false;
     uint8_t *s = state;
     uint64_t b = menu ? 0 : atomic_load(&buttons);
     for (int i = 0; i < 4; i++) {
@@ -216,16 +216,16 @@ bool input_cappy_state(void *state, bool menu) {
     memcpy(s + 8, &b, 8);
     uint32_t attr = 1;
     memcpy(s + 32, &attr, 4);
-    if (getenv("ODYSSEY_CAPPY_TRACE")) {
+    if (getenv("CTOAD_P2_TRACE")) {
         static uint64_t last;
-        if (b != last) LOG("[cappy] HID buttons %#llx, left %d %d, menu %d\n", (unsigned long long)b,
+        if (b != last) LOG("[p2] HID buttons %#llx, left %d %d, menu %d\n", (unsigned long long)b,
             menu ? 0 : atomic_load(&axes[0]), menu ? 0 : atomic_load(&axes[1]), menu);
         last = b;
     }
     return true;
 }
 
-void input_cappy_rumble(float low, float high) {
+void input_p2_rumble(float low, float high) {
     atomic_store(&rumble_low, (unsigned)lroundf(fminf(fmaxf(low, 0), 1) * 65535));
     atomic_store(&rumble_high, (unsigned)lroundf(fminf(fmaxf(high, 0), 1) * 65535));
     atomic_store(&rumble_pending, true);

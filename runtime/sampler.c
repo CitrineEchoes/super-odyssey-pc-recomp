@@ -1,8 +1,8 @@
 // Sampling profiler of the game thread (Linux; a debugging tool, off unless asked for):
-//   ODYSSEY_SAMPLE_AT=<frame> ODYSSEY_SAMPLE_FRAMES=<n> (default 600)
+//   CTOAD_SAMPLE_AT=<frame> CTOAD_SAMPLE_FRAMES=<n> (default 600)
 // From that presented frame on, for n frames, the thread that presents (the game's main thread) is interrupted about
 // 2000 times a second (SIGPROF from a timer thread) and where it was is recorded. Then build/samples.txt lists
-// "count module+offset" (most first): the module is the program, the game code library (odyssey_game.so) or a system
+// "count module+offset" (most first): the module is the program, the game code library (ctoad_game.so) or a system
 // library, the offset an address in that file - names come from its symbols afterwards (nm), as the game code's are
 // hidden from dladdr. Where the time goes per frame, in the game's own code or in the runtime around it.
 #if defined(__linux__) && !defined(_GNU_SOURCE)
@@ -30,7 +30,7 @@
 #include "rt.h"
 
 #define MAXS (1 << 20)
-// ODYSSEY_SAMPLE_STACK=1: each sample with its callers (glibc backtrace from the signal handler - the unwind tables;
+// CTOAD_SAMPLE_STACK=1: each sample with its callers (glibc backtrace from the signal handler - the unwind tables;
 // warmed up once before sampling. A debugging tool: not strictly signal-safe)
 #define STK 14
 static int g_stack;
@@ -101,7 +101,7 @@ static pid_t busiest_thread(void) {
     return best;
 }
 
-// ODYSSEY_SAMPLE_THREAD_NAME=<prefix>: the thread whose name (/proc/.../comm: "g83 c0 p45" for guest thread 83,
+// CTOAD_SAMPLE_THREAD_NAME=<prefix>: the thread whose name (/proc/.../comm: "g83 c0 p45" for guest thread 83,
 // "render", ...) starts with it, instead of the busiest one (0: none found)
 static pid_t thread_by_name(const char *prefix) {
     char path[64];
@@ -124,7 +124,7 @@ static void *ticker(void *a) {
     (void)a;
     pid_t pid = getpid();
     pid_t presenter = g_tid;
-    const char *want = getenv("ODYSSEY_SAMPLE_THREAD_NAME");
+    const char *want = getenv("CTOAD_SAMPLE_THREAD_NAME");
     // ("present": the thread that presents - the game's main thread - by its id, not a name)
     pid_t named = want && !strcmp(want, "present") ? presenter : want && *want ? thread_by_name(want) : 0;
     g_tid = named ? named : busiest_thread();
@@ -206,15 +206,15 @@ static void dump(void) {
 void sampler_frame(uint64_t frame) {
     static long at = -2, frames;
     if (at == -2) {
-        const char *e = getenv("ODYSSEY_SAMPLE_AT");
+        const char *e = getenv("CTOAD_SAMPLE_AT");
         at = e ? atol(e) : -1;
-        frames = getenv("ODYSSEY_SAMPLE_FRAMES") ? atol(getenv("ODYSSEY_SAMPLE_FRAMES")) : 600;
+        frames = getenv("CTOAD_SAMPLE_FRAMES") ? atol(getenv("CTOAD_SAMPLE_FRAMES")) : 600;
     }
     if (at < 0) return;
     if ((long)frame == at && !g_on) {
         g_pcs = malloc(sizeof *g_pcs * MAXS);
         if (!g_pcs) { at = -1; return; }
-        if (getenv("ODYSSEY_SAMPLE_STACK") && (g_stk = calloc(MAXS, sizeof *g_stk))) {
+        if (getenv("CTOAD_SAMPLE_STACK") && (g_stk = calloc(MAXS, sizeof *g_stk))) {
             void *warm[4];
             backtrace(warm, 4);  // (loads the unwinder now, not inside a signal handler)
             g_stack = 1;
@@ -238,7 +238,7 @@ void sampler_frame(uint64_t frame) {
 }
 #elif defined(_WIN32)
 // Windows: the thread is suspended about 2000 times a second and its stack walked (RtlVirtualUnwind, 6 frames); each
-// sample is written as "module+offset <- module+offset ..." and the same stacks counted. ODYSSEY_SAMPLE_THREAD=render:
+// sample is written as "module+offset <- module+offset ..." and the same stacks counted. CTOAD_SAMPLE_THREAD=render:
 // the render thread (runtime/nvn/rqueue.c) instead of the game thread that presents.
 #include <windows.h>
 #include <tlhelp32.h>
@@ -250,9 +250,9 @@ void sampler_frame(uint64_t frame) {
 
 #define DEPTH 16
 #define MAXS (1 << 19)
-typedef struct { uintptr_t tid, pc[DEPTH]; int64_t qpc; } Stack;  // (tid: ODYSSEY_SAMPLE_THREAD=all; qpc: when)
+typedef struct { uintptr_t tid, pc[DEPTH]; int64_t qpc; } Stack;  // (tid: CTOAD_SAMPLE_THREAD=all; qpc: when)
 #define STACK_KEY (sizeof(uintptr_t) * (1 + DEPTH))  // (what makes two samples the same: tid and pcs, not the time)
-// ODYSSEY_SAMPLE_SLOW=<ms>: only the samples taken during frames that took longer (the game thread's presents) are
+// CTOAD_SAMPLE_SLOW=<ms>: only the samples taken during frames that took longer (the game thread's presents) are
 // written, frame by frame - the stutters of a long sampled stretch of play, not its average
 static double g_slow_ms;
 #define MAXF (1 << 18)
@@ -263,7 +263,7 @@ static Stack *g_st;
 static volatile LONG g_n;
 static volatile int g_on;
 static HANDLE g_thread, g_render, g_main;
-// ODYSSEY_SAMPLE_THREAD=main: the game's main thread (its logic and scene code: kernel.c), with ODYSSEY_SAMPLE_SLOW a
+// CTOAD_SAMPLE_THREAD=main: the game's main thread (its logic and scene code: kernel.c), with CTOAD_SAMPLE_SLOW a
 // whole session long - the samples go round a ring and only those of the slow frames are kept (g_st)
 #define RING (1 << 18)  // (=all: ~100 threads at 250 a second each - ~10 s of them; ~38 MB while sampling)
 static Stack *g_ring;
@@ -441,7 +441,7 @@ void sampler_flush(void) {
     dump();
 }
 
-// ---- stall watchdog (Windows): ODYSSEY_STALL_MS=<ms>
+// ---- stall watchdog (Windows): CTOAD_STALL_MS=<ms>
 // A thread looks every millisecond at when the game last presented. When no present came for longer than that, it
 // takes a few snapshots of every thread's stack (each suspended briefly, 4 ms apart) while the stall lasts, and once
 // presents resume writes them to the log, symbolized, per thread: what each was doing during a real stutter. Nothing
@@ -558,7 +558,7 @@ static DWORD WINAPI stall_watch(void *a) {
                 for (int d = 0; d < 12 && g_stall[k].pc[sidx][d]; d++) {
                     char b[300];
                     name(g_stall[k].pc[sidx][d], b, sizeof b);
-                    if (!strncmp(b, "f_", 2) || !strncmp(b, "SuperOdysseyRecomp", 18)) ours = true;
+                    if (!strncmp(b, "f_", 2) || !strncmp(b, "CaptainToadRecomp", 18)) ours = true;
                     if (len < (int)sizeof line - 2) len += snprintf(line + len, sizeof line - len, " %s", b);
                 }
                 if (ours) LOG("%s\n", line);
@@ -581,14 +581,14 @@ void sampler_frame(uint64_t frame) {
         static double stall_ms;
         if (!started) {
             started = 1;
-            stall_ms = getenv("ODYSSEY_STALL_MS") ? atof(getenv("ODYSSEY_STALL_MS")) : 0;
+            stall_ms = getenv("CTOAD_STALL_MS") ? atof(getenv("CTOAD_STALL_MS")) : 0;
             if (stall_ms > 0) CloseHandle(CreateThread(NULL, 0, stall_watch, &stall_ms, 0, NULL));
         }
     }
     if (at == -2) {
-        const char *e = getenv("ODYSSEY_SAMPLE_AT");
+        const char *e = getenv("CTOAD_SAMPLE_AT");
         at = e ? atol(e) : -1;
-        frames = getenv("ODYSSEY_SAMPLE_FRAMES") ? atol(getenv("ODYSSEY_SAMPLE_FRAMES")) : 600;
+        frames = getenv("CTOAD_SAMPLE_FRAMES") ? atol(getenv("CTOAD_SAMPLE_FRAMES")) : 600;
     }
     if (at < 0) return;
     if (g_on && g_nf < MAXF) {
@@ -602,10 +602,10 @@ void sampler_frame(uint64_t frame) {
         }
     }
     if ((long)frame == at && !g_on) {
-        g_slow_ms = getenv("ODYSSEY_SAMPLE_SLOW") ? atof(getenv("ODYSSEY_SAMPLE_SLOW")) : 0;
+        g_slow_ms = getenv("CTOAD_SAMPLE_SLOW") ? atof(getenv("CTOAD_SAMPLE_SLOW")) : 0;
         g_st = malloc(sizeof *g_st * MAXS);
         if (!g_st) { at = -1; return; }
-        const char *w = getenv("ODYSSEY_SAMPLE_THREAD");
+        const char *w = getenv("CTOAD_SAMPLE_THREAD");
         if (w && !strcmp(w, "render") && g_render) g_thread = g_render;
         else if (w && !strcmp(w, "main") && g_main) {
             g_thread = g_main;
@@ -621,7 +621,7 @@ void sampler_frame(uint64_t frame) {
             }
             CloseHandle(snap);
             g_thread = g_all[0];
-            // (with ODYSSEY_SAMPLE_SLOW, as =main: a whole session long, only the slow frames' samples kept)
+            // (with CTOAD_SAMPLE_SLOW, as =main: a whole session long, only the slow frames' samples kept)
             if (g_slow_ms > 0 && (g_ring = calloc(RING, sizeof *g_ring))) g_ring_on = 1;
         }
         else DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_thread, 0, FALSE, DUPLICATE_SAME_ACCESS);

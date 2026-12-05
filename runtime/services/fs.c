@@ -230,7 +230,7 @@ static void storage(Service *s, IpcReq *req, IpcResp *resp) {
             static const char *last;
             if (path && path != last) {
                 last = path;
-                if (getenv("ODYSSEY_LOG_FILES")) LOG("[fs] read %s\n", path);
+                if (getenv("CTOAD_LOG_FILES")) LOG("[fs] read %s\n", path);
             }
         }
         static uint64_t reads, bytes;
@@ -248,8 +248,8 @@ static void storage(Service *s, IpcReq *req, IpcResp *resp) {
 static Service *open_romfs_storage(void) {
     if (romfs_fd < 0) {
         char path[1024];
-        // extracted/romfs.bin (ODYSSEY_TEST_CRASH=missing-file, tests of the crash report: a name that isn't there)
-        const char *test = getenv("ODYSSEY_TEST_CRASH");
+        // extracted/romfs.bin (CTOAD_TEST_CRASH=missing-file, tests of the crash report: a name that isn't there)
+        const char *test = getenv("CTOAD_TEST_CRASH");
         snprintf(path, sizeof path, "%s%s.bin", g_romfs_dir, test && !strcmp(test, "missing-file") ? "-missing" : "");
         romfs_fd = open(path, O_RDONLY);
         if (romfs_fd < 0) FATAL("cannot open %s (the game files: README.md)\n", path);
@@ -513,7 +513,7 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
 
 static Service *open_host_fs(const char *sub) {
     HostFs *fs = calloc(1, sizeof *fs);
-    if (getenv("ODYSSEY_SAVE_DIR")) g_save_dir = getenv("ODYSSEY_SAVE_DIR");  // test runs use a scratch copy
+    if (getenv("CTOAD_SAVE_DIR")) g_save_dir = getenv("CTOAD_SAVE_DIR");  // test runs use a scratch copy
     snprintf(fs->root, sizeof fs->root, "%s/%s", g_save_dir, sub);
     char cmd[1200];
     snprintf(cmd, sizeof cmd, "%s", fs->root);

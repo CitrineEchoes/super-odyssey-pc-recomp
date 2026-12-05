@@ -89,7 +89,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_cb(VkDebugUtilsMessageSeverityFlagBi
                        seen, (unsigned long long)renderer_present_count(), d->pMessage);
     return VK_FALSE;
 }
-// (ODYSSEY_VK_VALIDATION) a name for an object, so the layer's messages say which one
+// (CTOAD_VK_VALIDATION) a name for an object, so the layer's messages say which one
 void vk_debug_name(VkObjectType type, uint64_t handle, const char *name) {
     static PFN_vkSetDebugUtilsObjectNameEXT f;
     if (!messenger || !handle) return;
@@ -99,7 +99,7 @@ void vk_debug_name(VkObjectType type, uint64_t handle, const char *name) {
                                         .objectHandle = handle, .pObjectName = name};
     f(g_vk.dev, &ni);
 }
-// (ODYSSEY_VK_VALIDATION) every distinct message so far and how often - at the quit, and every 60 s
+// (CTOAD_VK_VALIDATION) every distinct message so far and how often - at the quit, and every 60 s
 void vk_validation_summary(void) {
     if (!messenger) return;
     LOG("[vk] validation: %d distinct messages\n", val_n);
@@ -109,7 +109,7 @@ void vk_validation_summary(void) {
 
 static bool has_ext(VkExtensionProperties *e, uint32_t n, const char *name);
 
-// ODYSSEY_VK_VALIDATION=1: Khronos validation layer (MSYS2 package vulkan-validation-layers)
+// CTOAD_VK_VALIDATION=1: Khronos validation layer (MSYS2 package vulkan-validation-layers)
 static void create_instance(void) {
     Uint32 n_sdl = 0;
     const char *const *sdl_ext = SDL_Vulkan_GetInstanceExtensions(&n_sdl);
@@ -120,7 +120,7 @@ static void create_instance(void) {
     vk_dlss_probe_instance(ext, &n_ext, SDL_arraysize(ext) - 1);
     vk_xess_instance_extensions(ext, &n_ext, SDL_arraysize(ext) - 1);
 #endif
-    bool validate = getenv("ODYSSEY_VK_VALIDATION") != NULL;
+    bool validate = getenv("CTOAD_VK_VALIDATION") != NULL;
     if (validate) ext[n_ext++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
     {   // HDR output (settings hdr): the HDR10 colour space for the window, where the driver has it
         uint32_t ne = 0;
@@ -132,8 +132,8 @@ static void create_instance(void) {
         free(ie);
     }
     const char *layers[] = {"VK_LAYER_KHRONOS_validation"};
-    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "SuperOdysseyRecomp",
-                             .pEngineName = "SuperOdysseyRecomp", .apiVersion = VK_API_VERSION_1_3};
+    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "CaptainToadRecomp",
+                             .pEngineName = "CaptainToadRecomp", .apiVersion = VK_API_VERSION_1_3};
     VkInstanceCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app,
                                .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext,
                                .enabledLayerCount = validate ? 1 : 0, .ppEnabledLayerNames = layers};
@@ -143,7 +143,7 @@ static void create_instance(void) {
     // extensions - another card chosen in Graphics card, on a PC that also has an NVIDIA one, stopped the game at start:
     // "Required device extension VK_NV_optical_flow unsupported", create_dev failed -7)
     // (asked only when Streamline would be set up: sl_glue.cpp vk_sl_init's own condition - DLSS frame generation or Reflex)
-    const char *sl_env = getenv("ODYSSEY_SL");
+    const char *sl_env = getenv("CTOAD_SL");
     bool sl_wanted = sl_env && *sl_env ? atoi(sl_env) != 0 : g_settings.frame_gen == FG_DLSS || g_settings.low_latency != 0;
     if (plat_configure_mode()) sl_wanted = false;  // (the configuration program draws no game frames)
     if (!g_vk.headless && sl_wanted && chosen_gpu_is_nvidia() && vk_sl_init()) {  // (NVIDIA Streamline: its proxy sets up what DLSS-G / Reflex need)
@@ -186,10 +186,10 @@ static void *vk_dlss_probe_thread(void *arg) { (void)arg; vk_dlss_probe_run(); r
 #endif
 
 // Which graphics card: the menu's choice by its name (settings gpu), else discrete first, then integrated;
-// ODYSSEY_GPU=<index> overrides both. Vulkan 1.3 only. Also used for the shader preparation's identity (prep_identity).
+// CTOAD_GPU=<index> overrides both. Vulkan 1.3 only. Also used for the shader preparation's identity (prep_identity).
 static int gpu_score(uint32_t i, const VkPhysicalDeviceProperties *p) {
     if (p->apiVersion < VK_API_VERSION_1_3) return -1;
-    const char *env = getenv("ODYSSEY_GPU");
+    const char *env = getenv("CTOAD_GPU");
     if (env && *env) { if (atoi(env) == (int)i) return 100; }
     else if (g_settings.gpu[0] && !strcmp(g_settings.gpu, p->deviceName)) return 100;
     return p->deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 : p->deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
@@ -273,13 +273,13 @@ static void pick_device(void) {
 #ifndef _WIN32
     // RADV on Rembrandt (Radeon 660M / 680M, Mesa 26.0.5; #139): the GPU reset at the opening's first 3D frame ("the
     // context is innocent") with pipeline libraries on and textures' ASTC decoded on the GPU; with both off it plays
-    // (0.9.0 to 1.0.5). Both off there by default (as ODYSSEY_NO_GPL=1 ODYSSEY_ASTC_CPU=1; set in the environment, so the
-    // shader preparation's own processes get them too). ODYSSEY_GPU_QUIRKS=0: not applied (tests).
+    // (0.9.0 to 1.0.5). Both off there by default (as CTOAD_NO_GPL=1 CTOAD_ASTC_CPU=1; set in the environment, so the
+    // shader preparation's own processes get them too). CTOAD_GPU_QUIRKS=0: not applied (tests).
     {
-        const char *q = getenv("ODYSSEY_GPU_QUIRKS");
+        const char *q = getenv("CTOAD_GPU_QUIRKS");
         if (driver.driverID == VK_DRIVER_ID_MESA_RADV && strstr(g_vk.props.deviceName, "REMBRANDT") && !(q && !atoi(q))) {
-            setenv("ODYSSEY_NO_GPL", "1", 0);
-            setenv("ODYSSEY_ASTC_CPU", "1", 0);
+            setenv("CTOAD_NO_GPL", "1", 0);
+            setenv("CTOAD_ASTC_CPU", "1", 0);
             LOG("[vk] RADV on Rembrandt: pipeline libraries off, ASTC decoded on the CPU (GPU resets otherwise, #139)\n");
         }
     }
@@ -294,11 +294,11 @@ static void pick_device(void) {
         vkGetPhysicalDeviceSurfaceSupportKHR(g_vk.phys, i, g_vk.surface, &present);
         if ((qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && (qp[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && present) { g_vk.qfam = i; break; }
     }
-    // (Linux: a compute-only family for exec.c's compute queue; ODYSSEY_VK_COMPUTE_QUEUE=0: none)
+    // (Linux: a compute-only family for exec.c's compute queue; CTOAD_VK_COMPUTE_QUEUE=0: none)
     g_vk.cqfam = UINT32_MAX;
 #ifdef __linux__
     {
-        const char *e = getenv("ODYSSEY_VK_COMPUTE_QUEUE");
+        const char *e = getenv("CTOAD_VK_COMPUTE_QUEUE");
         if (!e || !*e || atoi(e))
             for (uint32_t i = 0; i < nq; i++)
                 if ((qp[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && !(qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && qp[i].timestampValidBits) {
@@ -347,10 +347,10 @@ static void pick_device(void) {
 // Wooded): a new player 6.0 -> 9.1 GB in RAM with binaries, 4.6 -> 6.1 GB without; returning 9.3 -> 11.9 vs 5.1 ->
 // 5.7 GB; the preparation as fast (51 s) and the stutter no worse (frames over 50 ms 9 vs 8, worst 408 vs 252 ms).
 // Without binaries the preparation fills the pipeline cache (cache/vk_pipelines.bin), as on GPUs that have none.
-// ODYSSEY_PBIN=1: on, ODYSSEY_NO_PBIN=1: off, on any GPU. (In prep_identity: a change prepares the shaders again.)
+// CTOAD_PBIN=1: on, CTOAD_NO_PBIN=1: off, on any GPU. (In prep_identity: a change prepares the shaders again.)
 static bool pbin_wanted(uint32_t vendor) {
-    if (getenv("ODYSSEY_NO_PBIN")) return false;
-    const char *e = getenv("ODYSSEY_PBIN");
+    if (getenv("CTOAD_NO_PBIN")) return false;
+    const char *e = getenv("CTOAD_PBIN");
     if (e && *e) return atoi(e) != 0;
     return vendor != 0x10de;
 }
@@ -406,7 +406,7 @@ static void create_device(void) {
     if (g_vk.host_import) ext[n_ext++] = VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME;
     VkPhysicalDeviceMapMemoryPlacedFeaturesEXT placed = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT};
 #ifdef __linux__
-    const char *placed_env = getenv("ODYSSEY_VK_PLACED_HEAP");
+    const char *placed_env = getenv("CTOAD_VK_PLACED_HEAP");
     if ((!placed_env || atoi(placed_env)) && has_ext(ep, ne, VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME) &&
         has_ext(ep, ne, VK_KHR_MAP_MEMORY_2_EXTENSION_NAME)) {
         VkPhysicalDeviceFeatures2 f = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &placed};
@@ -427,20 +427,20 @@ static void create_device(void) {
     bool fault = has_ext(ep, ne, VK_EXT_DEVICE_FAULT_EXTENSION_NAME);  // device-lost diagnostics (vk_device_fault_report)
     if (fault) ext[n_ext++] = VK_EXT_DEVICE_FAULT_EXTENSION_NAME;
     g_fault_ext = fault;
-    // ODYSSEY_VK_CHECKPOINTS=1 (NVIDIA): a marker before every draw / dispatch; on device loss the last ones the GPU
+    // CTOAD_VK_CHECKPOINTS=1 (NVIDIA): a marker before every draw / dispatch; on device loss the last ones the GPU
     // reached name the culprit (exec.c vk_checkpoint, vk_checkpoints_report)
-    g_vk.checkpoints = getenv("ODYSSEY_VK_CHECKPOINTS") && has_ext(ep, ne, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
+    g_vk.checkpoints = getenv("CTOAD_VK_CHECKPOINTS") && has_ext(ep, ne, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
     if (g_vk.checkpoints) ext[n_ext++] = VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME;
-    else if (getenv("ODYSSEY_VK_CHECKPOINTS")) LOG("[vk] no VK_NV_device_diagnostic_checkpoints\n");
+    else if (getenv("CTOAD_VK_CHECKPOINTS")) LOG("[vk] no VK_NV_device_diagnostic_checkpoints\n");
     // Pipeline libraries: the driver compiles a program's shaders once, a new combination of vertex layout, targets and
     // blending only links them (well under a millisecond instead of the 20-200 ms of a whole pipeline: the hitches when
-    // something new shows up). Only with fast linking. ODYSSEY_NO_GPL=1: whole pipelines as before.
+    // something new shows up). Only with fast linking. CTOAD_NO_GPL=1: whole pipelines as before.
     VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT gplp = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT};
     VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT gplf = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT};
     if (has_ext(ep, ne, VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME) && has_ext(ep, ne, VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME) &&
-        !getenv("ODYSSEY_NO_GPL")) {
+        !getenv("CTOAD_NO_GPL")) {
         VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &gplp};
         vkGetPhysicalDeviceProperties2(g_vk.phys, &p2);
         VkPhysicalDeviceFeatures2 f2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &gplf};
@@ -451,7 +451,7 @@ static void create_device(void) {
         ext[n_ext++] = VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME;
         ext[n_ext++] = VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME;
     }
-    LOG("[vk] pipeline libraries: %s\n", g_vk.gpl ? "on" : getenv("ODYSSEY_NO_GPL") ? "off (ODYSSEY_NO_GPL)" : "not supported");
+    LOG("[vk] pipeline libraries: %s\n", g_vk.gpl ? "on" : getenv("CTOAD_NO_GPL") ? "off (CTOAD_NO_GPL)" : "not supported");
     // maintenance5: a point drawn by a vertex shader that writes no point size is one pixel (undefined without it; Odyssey
     // draws a few point lists that way - the validation layer flagged them)
     VkPhysicalDeviceMaintenance5FeaturesKHR m5 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR};
@@ -462,7 +462,7 @@ static void create_device(void) {
         if (m5.maintenance5) ext[n_ext++] = VK_KHR_MAINTENANCE_5_EXTENSION_NAME;
     }
     // Pipeline binaries: a compiled shader library saved as data of our own, and created from that data in a later run
-    // or in another process - no compile (exec.c lib_binary_*). ODYSSEY_NO_PBIN=1: off.
+    // or in another process - no compile (exec.c lib_binary_*). CTOAD_NO_PBIN=1: off.
     VkPhysicalDevicePipelineBinaryFeaturesKHR pbf = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR};
     if (g_vk.gpl && m5.maintenance5 && has_ext(ep, ne, VK_KHR_PIPELINE_BINARY_EXTENSION_NAME) && pbin_wanted(g_vk.props.vendorID)) {
         VkPhysicalDeviceFeatures2 f2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &pbf};
@@ -569,11 +569,11 @@ static void create_device(void) {
     // time a pipeline uses it - the game's sun shadow map, at the first gameplay frame: the legacy driver (UHD 620,
     // Vulkan 1.3.215: #122) and the current one too (0.9.0 had it off on the legacy one only: #148, same address).
     // Left off on every Intel Windows driver: the shadow map clips casters past its range instead, as before 0.3.1.
-    // ODYSSEY_DEPTH_CLAMP=1 / =0 still forces it on / off (exec.c).
+    // CTOAD_DEPTH_CLAMP=1 / =0 still forces it on / off (exec.c).
     // (#163, #199: with it left off in our pipelines only, 1.0.0 and 1.0.2 still crashed at the same address - in
     // vkCmdBeginRendering of the game's first shadow-map pass, right after its nvnCommandBufferSetDepthClamp - on the
     // legacy driver; the device's feature was still enabled. Now not enabled either.)
-    if (g_vk.props.vendorID == 0x8086 && !getenv("ODYSSEY_DEPTH_CLAMP")) {
+    if (g_vk.props.vendorID == 0x8086 && !getenv("CTOAD_DEPTH_CLAMP")) {
         g_vk.features_depth_clamp = false;
         b->depthClamp = VK_FALSE;
         LOG("[vk] depth clamp: off on this Intel driver (Vulkan %u.%u.%u; Intel's Windows drivers crash with it)\n",
@@ -637,9 +637,9 @@ static void create_device(void) {
     VmaAllocatorCreateInfo ai = {.physicalDevice = g_vk.phys, .device = g_vk.dev, .instance = g_vk.inst,
                                  .vulkanApiVersion = VK_API_VERSION_1_3};
     // Low memory: 64 MB blocks instead of VMA's 256 MB - less of them left empty (Wooded Kingdom, 1.4.1, an integrated
-    // GPU at 1280x720: 1760 MB of blocks for 1483 MB of images and buffers). ODYSSEY_VK_BLOCK_MB=<n> for tests.
+    // GPU at 1280x720: 1760 MB of blocks for 1483 MB of images and buffers). CTOAD_VK_BLOCK_MB=<n> for tests.
     {
-        const char *e = getenv("ODYSSEY_VK_BLOCK_MB");
+        const char *e = getenv("CTOAD_VK_BLOCK_MB");
         uint64_t mb = e && *e ? (uint64_t)atoi(e) : settings_low_memory() ? 64 : 0;
         if (mb) ai.preferredLargeHeapBlockSize = mb << 20;
     }
@@ -667,7 +667,7 @@ static void create_device(void) {
     // empty one: it saves pipeline binaries only)
     size_t sz = 0;
     void *data = NULL;
-    FILE *fp = g_vk.headless || getenv("ODYSSEY_NO_PCACHE_LOAD") ? NULL : fopen("cache/vk_pipelines.bin", "rb");  // (the switch: tests)
+    FILE *fp = g_vk.headless || getenv("CTOAD_NO_PCACHE_LOAD") ? NULL : fopen("cache/vk_pipelines.bin", "rb");  // (the switch: tests)
     if (fp) {
         fseek(fp, 0, SEEK_END);
         sz = (size_t)ftell(fp);
@@ -712,7 +712,7 @@ static pthread_mutex_t pcache_save_lock = PTHREAD_MUTEX_INITIALIZER;  // (the ex
 // (vk_prepare_install: the preparation's processes write the file meanwhile - this process's copy is merged in after)
 static _Atomic bool pcache_preparing;
 void vk_pipeline_cache_save(void) {
-    if (getenv("ODYSSEY_NO_PCACHE_LOAD") || pcache_preparing) return;  // (a test without it loaded: its file isn't replaced by this run's part)
+    if (getenv("CTOAD_NO_PCACHE_LOAD") || pcache_preparing) return;  // (a test without it loaded: its file isn't replaced by this run's part)
     pthread_mutex_lock(&pcache_save_lock);
     size_t sz = 0;
     void *data = NULL;
@@ -763,7 +763,7 @@ static void *autosave_thread(void *a) {
 }
 static void pcache_autosave(void) {
     static int on = -1;
-    if (on < 0) on = !getenv("ODYSSEY_NO_AUTOSAVE");
+    if (on < 0) on = !getenv("CTOAD_NO_AUTOSAVE");
     if (!on) return;
     static uint64_t last;
     uint64_t now = plat_now_ns(), every = 30000000000ull;
@@ -922,8 +922,8 @@ static VkPresentModeKHR present_mode(void) {
     // Adaptive FIFO_RELAXED, Off IMMEDIATE (the default). Fast and Off never make the game wait for the display: it
     // paces itself (vi.c's emulated 60 Hz vsync). With FIFO every submission queues behind the one waiting for a
     // window image, so a throttled / captured / busy compositor slows the whole game (4-21 fps with the GPU mostly
-    // idle; mailbox: 60). ODYSSEY_VK_PRESENT=fifo|mailbox|relaxed|immediate overrides it (tests).
-    const char *e = getenv("ODYSSEY_VK_PRESENT");
+    // idle; mailbox: 60). CTOAD_VK_PRESENT=fifo|mailbox|relaxed|immediate overrides it (tests).
+    const char *e = getenv("CTOAD_VK_PRESENT");
     static const VkPresentModeKHR by_setting[VSYNC_COUNT] = {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR,
                                                              VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_FIFO_RELAXED_KHR};
     VkPresentModeKHR want = e ? (!strcmp(e, "mailbox") ? VK_PRESENT_MODE_MAILBOX_KHR
@@ -1019,7 +1019,7 @@ static void create_swapchain(void) {
         g_vk.sc_hdr = got;
     }
     uint32_t count = caps.minImageCount + 1;
-    if (getenv("ODYSSEY_VK_IMAGES") && atoi(getenv("ODYSSEY_VK_IMAGES")) > 0) count = (uint32_t)atoi(getenv("ODYSSEY_VK_IMAGES"));  // (tests)
+    if (getenv("CTOAD_VK_IMAGES") && atoi(getenv("CTOAD_VK_IMAGES")) > 0) count = (uint32_t)atoi(getenv("CTOAD_VK_IMAGES"));  // (tests)
     if (count < caps.minImageCount) count = caps.minImageCount;
     if (caps.maxImageCount && count > caps.maxImageCount) count = caps.maxImageCount;
     if (count > 8) count = 8;
@@ -1162,7 +1162,7 @@ bool vk_frame_begin(const float clear[4]) {
     }
     if (!g_vk.swapchain) { present_unlock(); return false; }
     static int trace = -1;
-    if (trace < 0) trace = getenv("ODYSSEY_VK_TRACE") != NULL;
+    if (trace < 0) trace = getenv("CTOAD_VK_TRACE") != NULL;
     if (trace) LOG("[vk] frame begin %dx%d (swapchain %ux%u)\n", w, h, g_vk.sc_extent.width, g_vk.sc_extent.height);
     slot = (slot + 1) % FRAMES;
     if (!acquire_sem[slot]) acquire_sem[slot] = binary_semaphore();
@@ -1335,10 +1335,10 @@ void vk_frame_end(const char *shot_path) {
 
 void vk_save_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
     SDL_Surface *s = SDL_CreateSurfaceFrom((int)w, (int)h, SDL_PIXELFORMAT_ABGR8888, (void *)rgba, (int)w * 4);
-    // ODYSSEY_SHOT_FAST=1 (tests): uncompressed BMP data under the same name - a PNG took ~165 ms and a series of shots
+    // CTOAD_SHOT_FAST=1 (tests): uncompressed BMP data under the same name - a PNG took ~165 ms and a series of shots
     // ran the game at 3 fps, where it behaves differently (no compute dispatches); image readers sniff the format
     static int fast = -1;
-    if (fast < 0) fast = getenv("ODYSSEY_SHOT_FAST") != NULL;
+    if (fast < 0) fast = getenv("CTOAD_SHOT_FAST") != NULL;
     if (!s || !(fast ? SDL_SaveBMP(s, path) : SDL_SavePNG(s, path))) LOG("[vk] saving %s failed: %s\n", path, SDL_GetError());
     else LOG("[vk] saved %s (%ux%u)\n", path, w, h);
     SDL_DestroySurface(s);
@@ -1411,7 +1411,7 @@ static float display_hz(void) {
 // render lock) or the swapchain to remake, a present goes the usual way (present_full). An image older than the latest
 // present is dropped (never a step back: the game thread presents itself again when interpolation stops or skips a
 // frame). Order: 2 x the game's frame for its own image, one less for the in-between before it.
-// ODYSSEY_LOG_PRESENTS=1: each present, how late it was and how long it waited for the locks (ms; "slow": the usual way).
+// CTOAD_LOG_PRESENTS=1: each present, how late it was and how long it waited for the locks (ms; "slow": the usual way).
 typedef struct { TexBackend *img; uint64_t at, order; const char *what; } PJob;
 static PJob pjobs[8];
 static int npjobs;
@@ -1666,12 +1666,12 @@ static bool present_fast(TexBackend *w) {
         vkCmdEndRendering(cb);
     }
     VkImageLayout lay = stats ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    // ODYSSEY_WINDOW_SHOT=<frame>[:<n>] (tests): what the first n presents from that frame on put into the window ->
+    // CTOAD_WINDOW_SHOT=<frame>[:<n>] (tests): what the first n presents from that frame on put into the window ->
     // build/window.png (n > 1: build/window_<i>.png), as a direct present does (backend_present_locked)
     static long ws_at = -1, ws_n;
     static int ws_i;
     if (ws_at < 0) {
-        const char *ev = getenv("ODYSSEY_WINDOW_SHOT");
+        const char *ev = getenv("CTOAD_WINDOW_SHOT");
         ws_at = ev ? atol(ev) : 0;
         ws_n = ev && strchr(ev, ':') ? atol(strchr(ev, ':') + 1) : 1;
     }
@@ -1716,8 +1716,8 @@ static bool present_fast(TexBackend *w) {
     vk_queue_unlock();
     vk_pacing_presented(pidv, sent && (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR));
     VK_CHECK(sr);
-    static int log_gpu = -1;  // ODYSSEY_LOG_PRESENT_GPU=1: when its copy finished on the GPU, in the [display] log
-    if (log_gpu < 0) log_gpu = getenv("ODYSSEY_LOG_PRESENT_GPU") != NULL;
+    static int log_gpu = -1;  // CTOAD_LOG_PRESENT_GPU=1: when its copy finished on the GPU, in the [display] log
+    if (log_gpu < 0) log_gpu = getenv("CTOAD_LOG_PRESENT_GPU") != NULL;
     if (log_gpu && pidv) {
         vkWaitForFences(g_vk.dev, 1, &fast_fence[k], VK_TRUE, UINT64_MAX);
         vk_pacing_gpu_done(pidv, plat_now_ns());
@@ -1730,16 +1730,16 @@ static bool present_fast(TexBackend *w) {
         char path[1024];
         if (req[0]) snprintf(path, sizeof path, "%s", req);
         else if (ws_n > 1) snprintf(path, sizeof path, "build/window_%02d.png", ws_i);
-        else snprintf(path, sizeof path, "%s", getenv("ODYSSEY_WINDOW_SHOT_PATH") ? getenv("ODYSSEY_WINDOW_SHOT_PATH") : "build/window.png");
+        else snprintf(path, sizeof path, "%s", getenv("CTOAD_WINDOW_SHOT_PATH") ? getenv("CTOAD_WINDOW_SHOT_PATH") : "build/window.png");
         vk_save_png(path, px, e.width, e.height);
         vmaDestroyBuffer(g_vk.vma, sbuf, smem);
         if (req[0]) return true;
-        if (++ws_i == ws_n && getenv("ODYSSEY_EXIT_AFTER_SHOT")) { extern void sampler_flush(void); sampler_flush(); SL_TEST_EXIT(); fflush(stderr); _exit(0); }
+        if (++ws_i == ws_n && getenv("CTOAD_EXIT_AFTER_SHOT")) { extern void sampler_flush(void); sampler_flush(); SL_TEST_EXIT(); fflush(stderr); _exit(0); }
     }
     return true;
 }
 
-extern __thread const char *g_lock_role;  // (exec.c: ODYSSEY_LOG_LOCKS)
+extern __thread const char *g_lock_role;  // (exec.c: CTOAD_LOG_LOCKS)
 static void *presenter_thread(void *arg) {
     (void)arg;
     g_lock_role = "presenter";
@@ -1765,7 +1765,7 @@ static void *presenter_thread(void *arg) {
             present_unlock();
             vk_render_unlock();
         }
-        if ((fast || slow) && getenv("ODYSSEY_LOG_PRESENTS")) {
+        if ((fast || slow) && getenv("CTOAD_LOG_PRESENTS")) {
             uint64_t t2 = plat_now_ns();
             LOG("[present] %.3f %s late %.2f lock %.2f%s\n", t2 / 1e6, j.what, ((int64_t)t2 - (int64_t)j.at) / 1e6, (t1 - t0) / 1e6,
                 slow ? " slow" : "");
@@ -1841,9 +1841,9 @@ static void *interp_thread(void *arg) {
     int nd = 0;
     uint64_t last_log = 0, njobs = 0, nskipped = 0;
     double done_sum = 0;
-    // ODYSSEY_INTERP_SHOT=<frame>[:<n>] (tests, videos): the in-betweens before frames frame .. frame + n - 1 ->
-    // build/frames/frame_<n>_mid.png (numbered as ODYSSEY_SHOT_AT numbers the frame it precedes); none is left out then
-    const char *se = getenv("ODYSSEY_INTERP_SHOT");
+    // CTOAD_INTERP_SHOT=<frame>[:<n>] (tests, videos): the in-betweens before frames frame .. frame + n - 1 ->
+    // build/frames/frame_<n>_mid.png (numbered as CTOAD_SHOT_AT numbers the frame it precedes); none is left out then
+    const char *se = getenv("CTOAD_INTERP_SHOT");
     long shot = se ? atol(se) : 0, shot_n = se && strchr(se, ':') ? atol(strchr(se, ':') + 1) : 1;
     for (;;) {
         pthread_mutex_lock(&ij_mx);
@@ -1862,13 +1862,13 @@ static void *interp_thread(void *arg) {
             if (blend && !waited && interp_replays_allowed(j.frame, total_frames) && interp_prepare(0.5f) && interp_replay_lock()) {
                 extern uint32_t g_interp_replay_epoch;
                 g_interp_replay_epoch = j.epoch;
-                // ODYSSEY_INTERP_DEBUG=<n> (research): the replay making the in-between before frame n runs as a debug
-                // frame - its draws logged ([draw]), with ODYSSEY_PROBE the texel's changes ([probe])
+                // CTOAD_INTERP_DEBUG=<n> (research): the replay making the in-between before frame n runs as a debug
+                // frame - its draws logged ([draw]), with CTOAD_PROBE the texel's changes ([probe])
                 static long dbg_replay = -2;
-                if (dbg_replay == -2) { const char *e = getenv("ODYSSEY_INTERP_DEBUG"); dbg_replay = e ? atol(e) : -1; }
+                if (dbg_replay == -2) { const char *e = getenv("CTOAD_INTERP_DEBUG"); dbg_replay = e ? atol(e) : -1; }
                 extern bool g_debug_frame;
                 bool dbg = dbg_replay >= 0 && (long)j.frame + 1 == dbg_replay;
-                bool dbg_was = g_debug_frame;  // (the game's next frame may be one: ODYSSEY_DEBUG_FRAME)
+                bool dbg_was = g_debug_frame;  // (the game's next frame may be one: CTOAD_DEBUG_FRAME)
                 if (dbg) g_debug_frame = true, LOG("===== replay debug (in-between before %ld) =====\n", dbg_replay);
                 renderer_interp_replay();
                 if (dbg) g_debug_frame = dbg_was, LOG("===== replay debug end =====\n");
@@ -1910,7 +1910,7 @@ static void *interp_thread(void *arg) {
         interp_frame_rotate();
         interp_log_stats();
         uint64_t now = plat_now_ns();
-        if (getenv("ODYSSEY_INTERP_LOG") && now - last_log > 2000000000ull && njobs) {
+        if (getenv("CTOAD_INTERP_LOG") && now - last_log > 2000000000ull && njobs) {
             LOG("[interp-thread] replays done %.1f ms after (- before) the game's present was due; in-betweens shown %.1f ms after it; "
                 "the game waited %.2f ms a frame for replays; %llu left out for it\n", done_sum / njobs / 1e6, delay / 1e6,
                 atomic_exchange(&g_interp_waited_ns, 0) / 1e6 / (double)njobs, (unsigned long long)nskipped);
@@ -1963,7 +1963,7 @@ static struct {
     float v[4], pv[8];     // where in the window (runtime/nvn/output_scale.c), the present pass's parameters
     TexBackend *b;         // the presented texture's image
     TexBackend *game_w;    // with in-betweens: the game's image composed for the window - the interpolation thread presents it
-    TexBackend *game_img;  // (screenshots: ODYSSEY_SHOT_AT, ODYSSEY_SCREENSHOT_EVERY) a copy of the game's image - b gets the in-between
+    TexBackend *game_img;  // (screenshots: CTOAD_SHOT_AT, CTOAD_SCREENSHOT_EVERY) a copy of the game's image - b gets the in-between
 } fd;
 static double game_period = 16.67e6;  // the game's frame period (present to present, smoothed): the images' spacing
 static uint64_t brake_until;          // the brake (present_brake): no in-betweens before this frame
@@ -1999,9 +1999,9 @@ static bool frame_placement(float v[4], float pv[8]) {
         // its quarter-size targets at 133.3 lines: the game's lighting passes sampled them off - dark smears over
         // the ground, half-black buildings (owner's Steam Deck report, 2026-11-16). Whole quarters (532 lines) fixed
         // that but not the ground mist (a white dome over Cap Kingdom's snow at 532 and 536 lines, right at 540 -
-        // as at 16:9's 480 and 75%'s 600). ODYSSEY_TEMPORAL_SNAP_H=<lines> for tests.
+        // as at 16:9's 480 and 75%'s 600). CTOAD_TEMPORAL_SNAP_H=<lines> for tests.
         static double snap_h = 0;
-        if (!snap_h) snap_h = getenv("ODYSSEY_TEMPORAL_SNAP_H") ? atof(getenv("ODYSSEY_TEMPORAL_SNAP_H")) : 60;
+        if (!snap_h) snap_h = getenv("CTOAD_TEMPORAL_SNAP_H") ? atof(getenv("CTOAD_TEMPORAL_SNAP_H")) : 60;
         double rw = fmax(16, floor(os.vw * dlss_scale / 16 + 0.5) * 16), rh = fmax(snap_h, floor(os.vh * dlss_scale / snap_h + 0.5) * snap_h);
         os.sx = rw / GAME_W;
         os.sy = rh / GAME_H;
@@ -2022,7 +2022,7 @@ static bool frame_placement(float v[4], float pv[8]) {
 }
 
 // (render lock) Frame interpolation (runtime/nvn/interp.c): the frame logged while its lists ran is closed and handed to
-// the interpolation thread (above) - with its image when it makes in-betweens; ODYSSEY_INTERP=measure only matches it
+// the interpolation thread (above) - with its image when it makes in-betweens; CTOAD_INTERP=measure only matches it
 // (stats). present_at: when its present is due (host ns).
 static void frame_decide(NvnTexture *t, uint64_t present_at) {
     TexBackend *b = vk_tex(t, true);
@@ -2033,8 +2033,8 @@ static void frame_decide(NvnTexture *t, uint64_t present_at) {
     if (vk_temporal_enabled()) interp_want = INTERP_OFF;
 #endif
     if (interp_want == INTERP_ON && total_frames < brake_until) interp_want = INTERP_OFF;
-    // (in-betweens need a display at 90 Hz or more - ODYSSEY_INTERP=on: any; below, not even the logging)
-    bool hz_ok = display_hz() >= 90 || getenv("ODYSSEY_INTERP");
+    // (in-betweens need a display at 90 Hz or more - CTOAD_INTERP=on: any; below, not even the logging)
+    bool hz_ok = display_hz() >= 90 || getenv("CTOAD_INTERP");
     if (interp_want == INTERP_ON && !hz_ok) {
         static bool said;
         if (!said) { said = true; LOG("[interp] the display runs at %.0f Hz: no in-betweens (they need 90 Hz or more)\n", display_hz()); }
@@ -2043,7 +2043,7 @@ static void frame_decide(NvnTexture *t, uint64_t present_at) {
     InterpFrame *closed = interp_frame_close(interp_want != INTERP_OFF, total_frames);
     extern bool renderer_take_frame_incomplete(void);
     fd.skip = renderer_take_frame_incomplete();  // (a full-screen pass still building: the window keeps the last frame)
-    if (fd.skip && getenv("ODYSSEY_LOG_SHADER_TIME"))
+    if (fd.skip && getenv("CTOAD_LOG_SHADER_TIME"))
         LOG("[shtime] frame %llu not shown (a full-screen pass is building)\n", (unsigned long long)total_frames);
     fd.placed = frame_placement(fd.v, fd.pv);
     fd.b = b;
@@ -2055,7 +2055,7 @@ static void frame_decide(NvnTexture *t, uint64_t present_at) {
         static int wi;
         TexBackend *w = &wins[wi = (wi + 1) % 3];
         if (compose(w, b, fd.v, fd.pv)) {
-            if (getenv("ODYSSEY_SHOT_AT") || getenv("ODYSSEY_SCREENSHOT_EVERY")) {
+            if (getenv("CTOAD_SHOT_AT") || getenv("CTOAD_SCREENSHOT_EVERY")) {
                 hold_make(b, &hold[wi]);
                 image_copy(b, &hold[wi]);
                 fd.game_img = &hold[wi];
@@ -2096,8 +2096,8 @@ static void present_brake(uint64_t now, bool interp) {
     if (last && now > last) {
         double d = (double)(now - last);
         game_period += ((d < 8e6 ? 8e6 : d > 50e6 ? 50e6 : d) - game_period) * 0.05;
-        static int shots = -1;  // (ODYSSEY_INTERP_SHOT: saving images makes frames late - no brake for the series)
-        if (shots < 0) shots = getenv("ODYSSEY_INTERP_SHOT") != NULL;
+        static int shots = -1;  // (CTOAD_INTERP_SHOT: saving images makes frames late - no brake for the series)
+        if (shots < 0) shots = getenv("CTOAD_INTERP_SHOT") != NULL;
         if (interp && !shots) {
             int k = n++ % 120;
             nslow += (d > 18e6) - slow[k];
@@ -2126,12 +2126,12 @@ void backend_present(NvnTexture *t) {
     if (!handed) vk_render_lock();
     backend_present_locked(t, handed);
     if (!handed) { extern void vk_tex_prefetch(void); vk_tex_prefetch(); }
-    if (!handed) vk_astc_gpu_check_run();  // (ODYSSEY_ASTC_CHECK only)
+    if (!handed) vk_astc_gpu_check_run();  // (CTOAD_ASTC_CHECK only)
     if (!handed) vk_render_unlock();
 }
 static void backend_present_locked(NvnTexture *t, bool handed) {
     extern void debug_tex_trace(const char *what);
-    if (!handed) debug_tex_trace("present");  // (ODYSSEY_TEX_TRACE: exec.c)
+    if (!handed) debug_tex_trace("present");  // (CTOAD_TEX_TRACE: exec.c)
     g_last_presented = t;
     uint64_t present_ns = plat_now_ns();
     if (!handed) {
@@ -2150,10 +2150,10 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
     float v[4], pv[8];
     memcpy(v, fd.v, sizeof v);
     memcpy(pv, fd.pv, sizeof pv);
-    {   // ODYSSEY_TEST_REMAKE_AT=<frame>[,<frame>...] (tests): the swapchain remade there, as a VSync change does;
-        // ODYSSEY_TEST_FG_OFF_AT=<frame>: frame generation turned off there (the setting), on again 300 frames later
+    {   // CTOAD_TEST_REMAKE_AT=<frame>[,<frame>...] (tests): the swapchain remade there, as a VSync change does;
+        // CTOAD_TEST_FG_OFF_AT=<frame>: frame generation turned off there (the setting), on again 300 frames later
         static const char *ra = (const char *)1, *fo = (const char *)1;
-        if (ra == (const char *)1) ra = getenv("ODYSSEY_TEST_REMAKE_AT"), fo = getenv("ODYSSEY_TEST_FG_OFF_AT");
+        if (ra == (const char *)1) ra = getenv("CTOAD_TEST_REMAKE_AT"), fo = getenv("CTOAD_TEST_FG_OFF_AT");
         for (const char *p = ra; p && *p;) {
             long at = strtol(p, (char **)&p, 10);
             if (at == (long)total_frames) { LOG("[test] swapchain remake at frame %ld\n", at); g_need_recreate = true; }
@@ -2165,11 +2165,11 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
             g_need_recreate = true;
         }
     }
-    static long menu_at = -1;  // ODYSSEY_MENU_AT=<frame> (tests): the menu opens there
-    if (menu_at < 0) menu_at = getenv("ODYSSEY_MENU_AT") ? atol(getenv("ODYSSEY_MENU_AT")) : 0;
+    static long menu_at = -1;  // CTOAD_MENU_AT=<frame> (tests): the menu opens there
+    if (menu_at < 0) menu_at = getenv("CTOAD_MENU_AT") ? atol(getenv("CTOAD_MENU_AT")) : 0;
     if (menu_at && (long)total_frames + 1 == menu_at) { extern void menu_test_open(void); menu_test_open(); }
     bool have = false, async_done = false;
-    // The present on the presenter thread (ODYSSEY_ASYNC_PRESENT=1/0; on by default on Linux): the window's picture is
+    // The present on the presenter thread (CTOAD_ASYNC_PRESENT=1/0; on by default on Linux): the window's picture is
     // composed here into an image of its own and submitted, and the presenter thread acquires a window image, copies it
     // in (with the FPS counter / performance overlay) and presents it - off the render thread. On the Steam Deck the
     // acquire and the present took ~4.5 ms each there (waits in the window system, not the GPU): ~9 ms of every frame
@@ -2177,13 +2177,13 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
     // menu open (its input and fonts go with the render lock) or a debug frame (F9): the direct way below.
     static int async_present = -1;
     if (async_present < 0) {
-        const char *e = getenv("ODYSSEY_ASYNC_PRESENT");
+        const char *e = getenv("CTOAD_ASYNC_PRESENT");
 #ifdef __linux__
         async_present = !e || atoi(e) != 0;
 #else
         async_present = e && atoi(e) != 0;
 #endif
-        if (async_present) LOG("[vk] presents on their own thread (ODYSSEY_ASYNC_PRESENT=0: on the render thread)\n");
+        if (async_present) LOG("[vk] presents on their own thread (CTOAD_ASYNC_PRESENT=0: on the render thread)\n");
     }
     extern bool g_debug_frame;
     if (async_present && !handed && !fd.game_w && !fd.skip && fd.placed && menu_overlay_lockfree() && !g_debug_frame) {
@@ -2220,7 +2220,7 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         }
         g_picture_aspect = v[3] > 0 ? v[2] / v[3] : 0;
         memcpy(g_picture_place, v, sizeof g_picture_place);
-        {   // the settings menu's live picture (branch menu-odyssey-look): the game's picture - as placed in the window,
+        {   // the settings menu's live picture: the game's picture - as placed in the window,
             // without the window's bars - smaller, filling the rectangle the menu leaves open in its shape (16:9, or
             // 21:9 with Aspect ratio Fill on an ultrawide screen)
             extern bool menu_live_picture_px(float r[4]);
@@ -2244,7 +2244,7 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         vk_queue_unlock();
         static long win_shot = -1, shot_count = 1, shot_index;
         if (win_shot < 0) {
-            const char *spec = getenv("ODYSSEY_WINDOW_SHOT");
+            const char *spec = getenv("CTOAD_WINDOW_SHOT");
             win_shot = 0;
             if (spec) sscanf(spec, "%ld:%ld", &win_shot, &shot_count);
         }
@@ -2252,7 +2252,7 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         char shot_path[1024];
         if (shot) {
             if (shot_count == 1) snprintf(shot_path, sizeof shot_path, "%s",
-                getenv("ODYSSEY_WINDOW_SHOT_PATH") ? getenv("ODYSSEY_WINDOW_SHOT_PATH") : "build/window.png");
+                getenv("CTOAD_WINDOW_SHOT_PATH") ? getenv("CTOAD_WINDOW_SHOT_PATH") : "build/window.png");
             else snprintf(shot_path, sizeof shot_path, "build/window_%02ld.png", shot_index);
             shot_index++;
         }
@@ -2271,8 +2271,8 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         }
         g_present_order = 2 * (total_frames + 1);  // (the present lock: vk_frame_begin's, until vk_frame_end)
         vk_frame_end(shot ? shot_path : NULL);
-        if (getenv("ODYSSEY_LOG_PRESENTS")) LOG("[present] %.3f game image (direct)\n", plat_now_ns() / 1e6);
-        if (shot && shot_index == shot_count && getenv("ODYSSEY_EXIT_AFTER_SHOT")) { extern void sampler_flush(void); sampler_flush(); SL_TEST_EXIT(); fflush(stderr); _exit(0); }
+        if (getenv("CTOAD_LOG_PRESENTS")) LOG("[present] %.3f game image (direct)\n", plat_now_ns() / 1e6);
+        if (shot && shot_index == shot_count && getenv("CTOAD_EXIT_AFTER_SHOT")) { extern void sampler_flush(void); sampler_flush(); SL_TEST_EXIT(); fflush(stderr); _exit(0); }
     } else if (!handed && !async_done) {  // (an async present submitted already)
         renderer_submit();
     }
@@ -2287,30 +2287,30 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
     extern void input_frame(uint64_t frame);
     input_frame(total_frames);
     static long slow_ms = -1;
-    if (slow_ms < 0) slow_ms = getenv("ODYSSEY_SLOW_FRAME_MS") ? atol(getenv("ODYSSEY_SLOW_FRAME_MS")) : 0;
-    static long slow_until = -1;  // ODYSSEY_SLOW_FRAME_UNTIL=<frame>: the stall ends there (frame pacing recovery tests)
-    if (slow_until < 0) slow_until = getenv("ODYSSEY_SLOW_FRAME_UNTIL") ? atol(getenv("ODYSSEY_SLOW_FRAME_UNTIL")) : 0;
+    if (slow_ms < 0) slow_ms = getenv("CTOAD_SLOW_FRAME_MS") ? atol(getenv("CTOAD_SLOW_FRAME_MS")) : 0;
+    static long slow_until = -1;  // CTOAD_SLOW_FRAME_UNTIL=<frame>: the stall ends there (frame pacing recovery tests)
+    if (slow_until < 0) slow_until = getenv("CTOAD_SLOW_FRAME_UNTIL") ? atol(getenv("CTOAD_SLOW_FRAME_UNTIL")) : 0;
     if (slow_ms > 0 && total_frames > 2600 && (!slow_until || (long)total_frames < slow_until)) SDL_Delay((Uint32)slow_ms);
     extern void fnprof_frame(uint64_t frame);
     fnprof_frame(total_frames);
-    extern void reboot_test_frame(uint64_t frame);  // runtime/main.c (ODYSSEY_REBOOT_AT)
+    extern void reboot_test_frame(uint64_t frame);  // runtime/main.c (CTOAD_REBOOT_AT)
     reboot_test_frame(total_frames);
     static long shot_every = -1;
-    if (shot_every < 0) { const char *e = getenv("ODYSSEY_SCREENSHOT_EVERY"); shot_every = e ? atol(e) : 0; }
+    if (shot_every < 0) { const char *e = getenv("CTOAD_SCREENSHOT_EVERY"); shot_every = e ? atol(e) : 0; }
     extern bool g_debug_frame;
     static long debug_at = -1;
-    if (debug_at < 0) { const char *e = getenv("ODYSSEY_DEBUG_FRAME"); debug_at = e ? atol(e) : 0; }
+    if (debug_at < 0) { const char *e = getenv("CTOAD_DEBUG_FRAME"); debug_at = e ? atol(e) : 0; }
     extern volatile int g_debug_frame_request;
     if (g_debug_frame_request) { g_debug_frame_request = 0; debug_at = (long)total_frames + 1; }
-    // ODYSSEY_DEBUG_FRAMES=<n> (with ODYSSEY_DEBUG_FRAME / F9): dump n consecutive frames (build/pass_<frame>_NNN.png)
+    // CTOAD_DEBUG_FRAMES=<n> (with CTOAD_DEBUG_FRAME / F9): dump n consecutive frames (build/pass_<frame>_NNN.png)
     static long debug_n = -1;
-    if (debug_n < 0) { const char *e = getenv("ODYSSEY_DEBUG_FRAMES"); debug_n = e && atol(e) > 1 ? atol(e) : 1; }
+    if (debug_n < 0) { const char *e = getenv("CTOAD_DEBUG_FRAMES"); debug_n = e && atol(e) > 1 ? atol(e) : 1; }
     g_debug_frame = debug_at && total_frames >= (uint64_t)debug_at && total_frames < (uint64_t)debug_at + (uint64_t)debug_n;
-    {   // ODYSSEY_GPUPROF_AT=<frame>[,<frame>...]: GPU time per pass of those frames ("[gpuprof]" in the log)
+    {   // CTOAD_GPUPROF_AT=<frame>[,<frame>...]: GPU time per pass of those frames ("[gpuprof]" in the log)
         extern bool g_gpuprof_frame;
         extern void vk_gpuprof_report(void);
         if (g_gpuprof_frame) { g_gpuprof_frame = false; vk_gpuprof_report(); }
-        const char *e = getenv("ODYSSEY_GPUPROF_AT");
+        const char *e = getenv("CTOAD_GPUPROF_AT");
         for (const char *p = e; p && *p;) {
             long at = strtol(p, (char **)&p, 10);
             if (at == (long)total_frames) { g_gpuprof_frame = true; break; }
@@ -2318,13 +2318,13 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         }
     }
     if (g_debug_frame) LOG("===== debug frame %llu =====\n", (unsigned long long)total_frames);
-    {   // ODYSSEY_SHOT_AT=<frame>,<frame>,... (ascending): the game image at those frames -> build/frames/frame_N.png
+    {   // CTOAD_SHOT_AT=<frame>,<frame>,... (ascending): the game image at those frames -> build/frames/frame_N.png
         static const char *next;
         static int init;
-        if (!init) { init = 1; next = getenv("ODYSSEY_SHOT_AT"); if (next) mkdir("build/frames", 0755); }
+        if (!init) { init = 1; next = getenv("CTOAD_SHOT_AT"); if (next) mkdir("build/frames", 0755); }
         while (next && *next) {
             long at = strtol(next, (char **)&next, 10);
-            if ((long)total_frames < at) { while (next > getenv("ODYSSEY_SHOT_AT") && next[-1] != ',') next--; break; }
+            if ((long)total_frames < at) { while (next > getenv("CTOAD_SHOT_AT") && next[-1] != ',') next--; break; }
             if ((long)total_frames == at) {
                 char path[256];
                 snprintf(path, sizeof path, "build/frames/frame_%05llu.png", (unsigned long long)total_frames);
@@ -2336,7 +2336,7 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         }
     }
     static long shot_from = -1;
-    if (shot_from < 0) { const char *e = getenv("ODYSSEY_SCREENSHOT_FROM"); shot_from = e ? atol(e) : 0; }
+    if (shot_from < 0) { const char *e = getenv("CTOAD_SCREENSHOT_FROM"); shot_from = e ? atol(e) : 0; }
     if (shot_every && total_frames % shot_every == 0 && (long)total_frames >= shot_from) {
         char path[256];
         if (shot_from) mkdir("build/frames", 0755);
@@ -2345,16 +2345,16 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         vk_render_lock();  // (a frame the interpolation thread presents comes here without it)
         renderer_save_texture_tex(game_img ? game_img : b, path);
         vk_render_unlock();
-        // a series (SCREENSHOT_FROM) runs on until ODYSSEY_WINDOW_SHOT exits
-        if (getenv("ODYSSEY_EXIT_AFTER_SHOT") && !shot_from) { extern void sampler_flush(void); sampler_flush(); SL_TEST_EXIT(); fflush(stderr); _exit(0); }
+        // a series (SCREENSHOT_FROM) runs on until CTOAD_WINDOW_SHOT exits
+        if (getenv("CTOAD_EXIT_AFTER_SHOT") && !shot_from) { extern void sampler_flush(void); sampler_flush(); SL_TEST_EXIT(); fflush(stderr); _exit(0); }
     }
     double now = SDL_GetTicks() / 1000.0;
     static double fps_iv = -1, prev_present, max_gap;
-    if (fps_iv < 0) fps_iv = getenv("ODYSSEY_FPS_INTERVAL") ? atof(getenv("ODYSSEY_FPS_INTERVAL")) : 2.0;
+    if (fps_iv < 0) fps_iv = getenv("CTOAD_FPS_INTERVAL") ? atof(getenv("CTOAD_FPS_INTERVAL")) : 2.0;
     if (prev_present > 0 && now - prev_present > max_gap) max_gap = now - prev_present;
-    {   // ODYSSEY_LOG_SLOW_FRAMES=<ms>: each present gap longer than that (hitches; next to [shtime] lines)
+    {   // CTOAD_LOG_SLOW_FRAMES=<ms>: each present gap longer than that (hitches; next to [shtime] lines)
         static double slow = -2;
-        if (slow == -2) slow = getenv("ODYSSEY_LOG_SLOW_FRAMES") ? atof(getenv("ODYSSEY_LOG_SLOW_FRAMES")) : -1;
+        if (slow == -2) slow = getenv("CTOAD_LOG_SLOW_FRAMES") ? atof(getenv("CTOAD_LOG_SLOW_FRAMES")) : -1;
         if (slow >= 0 && prev_present > 0 && (now - prev_present) * 1000.0 >= slow)
             LOG("[slow] frame %llu: %.0f ms since the last present\n", (unsigned long long)total_frames, (now - prev_present) * 1000.0);
     }
@@ -2406,10 +2406,10 @@ void vk_exec_init(void);
 // teardown (driver / validation-layer threads can stall it for minutes while the game's threads still run).
 static void quick_exit_handler(void) {
     static int trace = -1;
-    if (trace < 0) trace = getenv("ODYSSEY_VK_TRACE") != NULL;
+    if (trace < 0) trace = getenv("CTOAD_VK_TRACE") != NULL;
     { extern void sampler_flush(void); sampler_flush(); }  // (a sampling session still going: written out)
     { extern void vk_census_report(void); if (!g_vk.headless) vk_census_report(); }
-    vk_validation_summary();  // (ODYSSEY_VK_VALIDATION: the distinct messages)
+    vk_validation_summary();  // (CTOAD_VK_VALIDATION: the distinct messages)
     if (trace) LOG("[vk] exit: waiting for the GPU\n");
     if (g_vk.dev) {
         vk_queue_lock();
@@ -2451,14 +2451,14 @@ void ui_window_init(void) {
     if (!plat_configure_mode()) updater_auto_check();  // (in the background; the menu's Updates page shows it)
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) FATAL("SDL_Init: %s\n", SDL_GetError());
     int win_w = 1280, win_h = plat_configure_mode() ? 800 : 720;
-    if (getenv("ODYSSEY_WINDOW")) sscanf(getenv("ODYSSEY_WINDOW"), "%dx%d", &win_w, &win_h);
+    if (getenv("CTOAD_WINDOW")) sscanf(getenv("CTOAD_WINDOW"), "%dx%d", &win_w, &win_h);
     SDL_WindowFlags wflags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    if (getenv("ODYSSEY_HIDDEN")) wflags |= SDL_WINDOW_HIDDEN;
+    if (getenv("CTOAD_HIDDEN")) wflags |= SDL_WINDOW_HIDDEN;
     {   // scripted test runs (user input ignored: runtime/hle/input.c input_user_blocked) open without taking the
         // keyboard focus from whatever the player is doing
-        const char *v = getenv("ODYSSEY_NO_USER_INPUT");
-        bool scripted = v ? atoi(v) != 0 : (getenv("ODYSSEY_INPUT") || getenv("ODYSSEY_DOORJUMP_TEST") || getenv("ODYSSEY_PLACE") ||
-                                            getenv("ODYSSEY_HOST_INPUT") || getenv("ODYSSEY_BIND_TEST"));
+        const char *v = getenv("CTOAD_NO_USER_INPUT");
+        bool scripted = v ? atoi(v) != 0 : (getenv("CTOAD_INPUT") || getenv("CTOAD_DOORJUMP_TEST") || getenv("CTOAD_PLACE") ||
+                                            getenv("CTOAD_HOST_INPUT") || getenv("CTOAD_BIND_TEST"));
         if (scripted) SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
     }
     window = SDL_CreateWindow(RT_APP_NAME, win_w, win_h, wflags);
@@ -2466,7 +2466,7 @@ void ui_window_init(void) {
     rt_window_icon(window);
     // the Fullscreen setting applies from the first frame on; test windows stay windows
     // (the configuration program: a window of its own, whatever the game's window setting)
-    if (!getenv("ODYSSEY_WINDOW") && !getenv("ODYSSEY_HIDDEN") && !plat_configure_mode()) menu_apply_window_requests(window);
+    if (!getenv("CTOAD_WINDOW") && !getenv("CTOAD_HIDDEN") && !plat_configure_mode()) menu_apply_window_requests(window);
     create_instance();
     bool surface = false;
 #ifdef _WIN32
@@ -2484,13 +2484,13 @@ void ui_window_init(void) {
 #ifdef _WIN32
     {   // NVIDIA NGX's start (the DLSS check) takes ~1.7 s of every start (RTX 4090, 2026-11-16): on a thread of its own,
         // the game starts meanwhile - DLSS becomes available when it is done (vk_temporal_enabled reads its flag).
-        // ODYSSEY_DLSS_PROBE_SYNC=1: before the game, as before.
+        // CTOAD_DLSS_PROBE_SYNC=1: before the game, as before.
         static pthread_t probe;
-        if (getenv("ODYSSEY_DLSS_PROBE_SYNC") || pthread_create(&probe, NULL, vk_dlss_probe_thread, NULL))
+        if (getenv("CTOAD_DLSS_PROBE_SYNC") || pthread_create(&probe, NULL, vk_dlss_probe_thread, NULL))
             vk_dlss_probe_run();
         else pthread_detach(probe);
     }
-    vk_astc_gpu_selftest();  // (ODYSSEY_ASTC_SELFTEST only: the GPU and CPU ASTC decoders on random blocks)
+    vk_astc_gpu_selftest();  // (CTOAD_ASTC_SELFTEST only: the GPU and CPU ASTC decoders on random blocks)
     extern void vk_fsr3_init(void);
     vk_fsr3_init();
 #endif
@@ -2503,8 +2503,8 @@ void ui_window_init(void) {
         // restart_after_prep) - a warm-up here was for nothing, and on Windows this process waits for the new one with
         // all it built: #206, a second "Captain Toad PC Recomp" holding 3.2 GB beside the game (1,042 pipelines and
         // 757 libraries, 51 s of compiles before the page showed). It waits for vk_prepare_before_start: run there
-        // if the game goes on in this process (Later, or no restart). ODYSSEY_PREWARM_BEFORE_PREP=1: at once, as before.
-        if (prep_due_at_start && !getenv("ODYSSEY_PREWARM_BEFORE_PREP")) {
+        // if the game goes on in this process (Later, or no restart). CTOAD_PREWARM_BEFORE_PREP=1: at once, as before.
+        if (prep_due_at_start && !getenv("CTOAD_PREWARM_BEFORE_PREP")) {
             prewarm_held = true;
             LOG("[vk] warm-up held: a shader preparation is due (it runs if the game goes on in this process)\n");
         } else vk_pipeline_prewarm(!recovering_pipeline_cache);
@@ -2535,8 +2535,8 @@ static int prep_run(SDL_Renderer *r, uint64_t t0, const char *pass, const char *
                                      phase == 2 ? "Compiling pipelines" : "Compiling shaders";
             extern void prep_window_draw(SDL_Renderer *r, const char *phase, int done, int total, float sec);
             prep_window_draw(r, phase_text, done, total, sec);  // (the menu's look and font: runtime/ui/prep_window.mm)
-            static const char *shot = (const char *)1;  // (test, ODYSSEY_PREP_SHOT=<file>: the window as a BMP, once)
-            if (shot == (const char *)1) shot = getenv("ODYSSEY_PREP_SHOT");
+            static const char *shot = (const char *)1;  // (test, CTOAD_PREP_SHOT=<file>: the window as a BMP, once)
+            if (shot == (const char *)1) shot = getenv("CTOAD_PREP_SHOT");
             if (shot && done > 0) {
                 SDL_Surface *s = SDL_RenderReadPixels(r, NULL);
                 bool saved = s && SDL_SaveBMP(s, shot);
@@ -2567,7 +2567,7 @@ void vk_prepare_request(bool on) {
 }
 
 // Do a full pass on a fresh profile. On later starts the existing cache is reused, even after an interrupted
-// preparation or a new executable. ODYSSEY_PRECOMPILE=1 opts into a full pass once per executable; the menu's
+// preparation or a new executable. CTOAD_PRECOMPILE=1 opts into a full pass once per executable; the menu's
 // Compile shaders (cache/prepare.request) into one at the next start, whatever was done before.
 // Whether this start has a full preparation due (vk_prepare_before_start's checks, without doing it): the configuration
 // page (runtime/ui/setup.mm) asks the player then and runs it on its own page, with a progress bar.
@@ -2633,7 +2633,7 @@ static void prep_mark_write(const char *key) {
 // The settings' shader variants (exec.c variants_load: the release's list and the ones this install's play recorded):
 // which list the last preparation made (VARIANTS_MARK). A prepared install whose list has changed since - an update
 // with a longer list, or a setting the player turned on that asked for a version not made yet - gets a short pass of
-// those only at its next start (ODYSSEY_PREP_VARIANTS_ONLY for the pass's process), not the full one.
+// those only at its next start (CTOAD_PREP_VARIANTS_ONLY for the pass's process), not the full one.
 // The programs' shadow-map / line-mode libraries (exec.c FillRec) have a mark of their own (FILLS_MARK), and the short
 // pass makes only the list that changed: with one mark for both, the first shadow-map list (an update from 1.0.6) had
 // the Steam Deck remake all 599 variants too - 85 s before the game started.
@@ -2664,10 +2664,10 @@ static void prep_env_set(const char *name, bool on) {
 #endif
 }
 static void prep_variants_env(bool on) {
-    prep_env_set("ODYSSEY_PREP_VARIANTS_ONLY", on);
+    prep_env_set("CTOAD_PREP_VARIANTS_ONLY", on);
     // (the short pass: the list that hasn't changed is left out - exec.c precompile_collect)
-    prep_env_set("ODYSSEY_PREP_SKIP_VARIANTS", on && g_prep_skip_variants);
-    prep_env_set("ODYSSEY_PREP_SKIP_FILLS", on && g_prep_skip_fills);
+    prep_env_set("CTOAD_PREP_SKIP_VARIANTS", on && g_prep_skip_variants);
+    prep_env_set("CTOAD_PREP_SKIP_FILLS", on && g_prep_skip_fills);
 }
 static bool prepare_due(bool log, char key[64]) {
     key[0] = 0;
@@ -2676,10 +2676,10 @@ static bool prepare_due(bool log, char key[64]) {
     // (each way of not preparing says so when asked to log: a Recomp Launcher player's 0.5.1 log, 2026-11-20, had it
     // due at the start page and never run, with no line saying why - ~1,000 shader builds while playing)
     if (g_prepare_skipped) { if (log) LOG("[prep] not this start: put off (Later)\n"); return false; }
-    const char *e = getenv("ODYSSEY_PREPARE");
-    if (e && !atoi(e)) { if (log) LOG("[prep] not this start: ODYSSEY_PREPARE=%s\n", e); return false; }
-    const char *pe = getenv("ODYSSEY_PRECOMPILE");
-    if (pe && !atoi(pe)) { if (log) LOG("[prep] not this start: ODYSSEY_PRECOMPILE=%s\n", pe); return false; }
+    const char *e = getenv("CTOAD_PREPARE");
+    if (e && !atoi(e)) { if (log) LOG("[prep] not this start: CTOAD_PREPARE=%s\n", e); return false; }
+    const char *pe = getenv("CTOAD_PRECOMPILE");
+    if (pe && !atoi(pe)) { if (log) LOG("[prep] not this start: CTOAD_PRECOMPILE=%s\n", pe); return false; }
     struct stat st;
     // A recovery boot runs with fresh driver caches. The cache guard clears the completion marker so the
     // next normal boot prepares the shaders again.
@@ -2687,7 +2687,7 @@ static bool prepare_due(bool log, char key[64]) {
     bool requested = vk_prepare_requested();
     bool cached = vk_spirv_cache_available();
     // (PREPARED_MARK: a full pass finished, or was closed by the player - written below. A cache without it was
-    // only filled while playing, e.g. a test run with ODYSSEY_PREPARE=0: the full pass still runs once.)
+    // only filled while playing, e.g. a test run with CTOAD_PREPARE=0: the full pass still runs once.)
     bool prepared = stat(PREPARED_MARK, &st) == 0;
     bool stale = false;
     if (cached && prepared && !pe && !requested) {
@@ -2710,7 +2710,7 @@ static bool prepare_due(bool log, char key[64]) {
         if (same) {
             uint64_t vh = vk_variants_hash(), fh = vk_fills_hash();
             bool vchg = vh && vh != mark_read(VARIANTS_MARK), fchg = fh && fh != mark_read(FILLS_MARK);
-            g_prep_variants_only = (vchg || fchg) && !getenv("ODYSSEY_PREP_NO_VARIANTS");
+            g_prep_variants_only = (vchg || fchg) && !getenv("CTOAD_PREP_NO_VARIANTS");
             g_prep_skip_variants = !vchg, g_prep_skip_fills = !fchg;
             if (g_prep_variants_only) {
                 if (log) LOG("[prep] shader cache found; %s changed: a short pass of those\n",
@@ -2774,7 +2774,7 @@ static void prepare_before_start(void) {
     remove("cache/prepare.progress");
     uint64_t t0 = plat_now_ns();
     LOG("[prep] precompiling the game's shaders\n");
-    SDL_Window *w = SDL_Init(SDL_INIT_VIDEO) ? SDL_CreateWindow(RT_APP_NAME, 640, 210, getenv("ODYSSEY_HIDDEN") ? SDL_WINDOW_HIDDEN : 0) : NULL;
+    SDL_Window *w = SDL_Init(SDL_INIT_VIDEO) ? SDL_CreateWindow(RT_APP_NAME, 640, 210, getenv("CTOAD_HIDDEN") ? SDL_WINDOW_HIDDEN : 0) : NULL;
     SDL_Renderer *r = w ? SDL_CreateRenderer(w, "software") : NULL;
     if (w) rt_window_icon(w);
     int code = 0;
@@ -2841,7 +2841,7 @@ int vk_prepare_install(void (*progress)(int phase, int done, int total), volatil
     // autosave.
     pcache_preparing = true;
     int code = vk_prepare_install_passes(exe, progress, cancel);
-    if (!getenv("ODYSSEY_PREP_NO_TAKE")) {
+    if (!getenv("CTOAD_PREP_NO_TAKE")) {
         pthread_mutex_lock(&pcache_save_lock);  // (an autosave on its thread waits for the merge)
         vk_prepare_take_cache();
         pthread_mutex_unlock(&pcache_save_lock);
@@ -2908,8 +2908,8 @@ void backend_init(void) {
 // Called at the first SetHeapSize, before the game can use its heap. Waiting
 // here lets the UI finish device creation without relocating live guest data.
 void backend_prepare_guest_heap(uint64_t size) {
-    const char *e = getenv("ODYSSEY_VK_PLACED_HEAP");
-    const char *off = getenv("ODYSSEY_VK_NO_GMEM");
+    const char *e = getenv("CTOAD_VK_PLACED_HEAP");
+    const char *off = getenv("CTOAD_VK_NO_GMEM");
     if ((e && !atoi(e)) || !size || (off && atoi(off))) return;
     backend_init();
     extern bool vk_prepare_placed_heap(void);
@@ -2968,10 +2968,10 @@ int ui_run(void) {
         menu_apply_window_requests(window);
         extern void input_mouse_window(SDL_Window *w);
         input_mouse_window(window);  // (the mouse camera: the pointer held while the game has it)
-        {   // ODYSSEY_RESIZE_TEST=<frame>:<w>x<h>[,<frame>:<w>x<h>...] (tests): the window changes size at those frames
+        {   // CTOAD_RESIZE_TEST=<frame>:<w>x<h>[,<frame>:<w>x<h>...] (tests): the window changes size at those frames
             static const char *next;
             static bool init;
-            if (!init) { init = true; next = getenv("ODYSSEY_RESIZE_TEST"); }
+            if (!init) { init = true; next = getenv("CTOAD_RESIZE_TEST"); }
             long at;
             int w, h, n = 0;
             if (next && *next && sscanf(next, "%ld:%dx%d%n", &at, &w, &h, &n) == 3 && (long)total_frames >= at) {

@@ -20,7 +20,7 @@
 
 static mach_timebase_info_data_t tb;
 
-// Started from Finder there is no terminal: stdout / stderr go to SuperOdysseyRecomp.log in the data folder
+// Started from Finder there is no terminal: stdout / stderr go to CaptainToadRecomp.log in the data folder
 // (~/Library/Application Support/<bundle id>, runtime/paths.h; rt_paths_init runs later, so the same rule is applied
 // here). Processes started by this one (the re-exec for a fresh address layout) append to the same log.
 #include <sys/stat.h>
@@ -31,7 +31,7 @@ const char *plat_log_path(void) { return g_log_path; }
 static void log_to_file_without_terminal(void) {
     if (isatty(STDERR_FILENO)) return;
     char dir[900], path[1024];
-    const char *env = getenv("ODYSSEY_DATA_ROOT"), *home = getenv("HOME");
+    const char *env = getenv("CTOAD_DATA_ROOT"), *home = getenv("HOME");
     struct stat st;
     if (env && *env) snprintf(dir, sizeof dir, "%s", env);
     else if (stat("extracted", &st) == 0 && S_ISDIR(st.st_mode)) return;  // dev mode: wherever stderr goes already
@@ -40,13 +40,13 @@ static void log_to_file_without_terminal(void) {
         if (*c == '/') { *c = 0; mkdir(dir, 0755); *c = '/'; }
     mkdir(dir, 0755);
     snprintf(path, sizeof path, "%s/%s.log", dir, plat_log_name());
-    bool append = getenv("ODYSSEY_LOG_APPEND") != NULL;
+    bool append = getenv("CTOAD_LOG_APPEND") != NULL;
     if (!freopen(path, append ? "a" : "w", stderr)) return;
     snprintf(g_log_path, sizeof g_log_path, "%s", path);
     fflush(stdout);
     g_parent_stdout = dup(STDOUT_FILENO);  // (plat_parent_line: RecompLauncher reads the setup step's lines there)
     dup2(STDERR_FILENO, STDOUT_FILENO);
-    setenv("ODYSSEY_LOG_APPEND", "1", 1);
+    setenv("CTOAD_LOG_APPEND", "1", 1);
 }
 
 void plat_parent_line(const char *line) {

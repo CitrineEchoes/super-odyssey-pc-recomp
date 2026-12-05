@@ -1,9 +1,9 @@
-// The ssl trace stub (runtime/services/ssl.c, ODYSSEY_SSL_TRACE): ISslService, ISslContext and ISslConnection driven
+// The ssl trace stub (runtime/services/ssl.c, CTOAD_SSL_TRACE): ISslService, ISslContext and ISslConnection driven
 // directly - the objects, the options / host name / ALPN list the game sets, the handshake's named error - and, with
 // the switch off, exactly the generic stub's answer. `make test-ssl-trace`.
 //
 // ssl.c reads its switch once per process (a static), so the off check runs first, in a forked child, before this
-// process turns the trace on: the child's first call reads ODYSSEY_SSL_TRACE unset and its answer is compared with
+// process turns the trace on: the child's first call reads CTOAD_SSL_TRACE unset and its answer is compared with
 // runtime/ipc.c's ipc_stub_handler itself. No game files, no network, no guest thread.
 #include <stdarg.h>
 #include <stdbool.h>
@@ -292,7 +292,7 @@ int main(void) {
     printf("note: the trace-off check needs fork(); skipped on Windows\n");
 #else
     // The off check first, in a child: ssl.c's switch is read once, and this process is about to turn it on.
-    unsetenv("ODYSSEY_SSL_TRACE");
+    unsetenv("CTOAD_SSL_TRACE");
     pid_t pid = fork();
     if (pid == 0) _exit(child_stub_check());
     if (pid > 0) {
@@ -304,7 +304,7 @@ int main(void) {
         check(0, "fork for the trace-off check");
     }
 #endif
-    setenv("ODYSSEY_SSL_TRACE", "1", 1);
+    setenv("CTOAD_SSL_TRACE", "1", 1);
     test_trace();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

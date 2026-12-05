@@ -1,6 +1,6 @@
 # Captain Toad PC Recomp build
 # Windows: MSYS2 UCRT64 (see docs/BUILD-windows.md), clang + Vulkan renderer: `make gen`, then `make -j16`.
-# Linux: clang + Vulkan renderer; macOS: Homebrew clang/SDL3/FFmpeg, Metal renderer (both untested with Odyssey).
+# Linux: clang + Vulkan renderer; macOS: Homebrew clang/SDL3/FFmpeg, Metal renderer (both untested with Captain Toad).
 UNAME := $(shell uname -s)
 comma := ,
 ifneq ($(filter MINGW% MSYS% CYGWIN% Windows_NT,$(UNAME) $(OS)),)
@@ -64,7 +64,7 @@ IMGUI_OBJ := $(B)/imgui/imgui.o $(B)/imgui/imgui_draw.o $(B)/imgui/imgui_tables.
 ifeq ($(PLATFORM),macos)
 SDL      := $(or $(DEPS),/opt/homebrew/opt/sdl3)
 FFMPEG   := $(or $(DEPS),/opt/homebrew/opt/ffmpeg)
-EXE      := $(B)/SuperOdysseyRecomp
+EXE      := $(B)/CaptainToadRecomp
 DEPINC   := -I$(SDL)/include -I$(FFMPEG)/include
 LDFLAGS  := -L$(SDL)/lib -lSDL3 -Wl,-rpath,$(SDL)/lib -L$(FFMPEG)/lib -lavformat -lavcodec -lavutil -lswscale -Wl,-rpath,$(FFMPEG)/lib \
             -framework CoreFoundation -framework Foundation -framework Metal -framework MetalFX -framework QuartzCore -framework AppKit -framework ImageIO -framework CoreGraphics -framework UniformTypeIdentifiers
@@ -72,11 +72,11 @@ BACKEND_SRC := $(wildcard runtime/nvn/*.m)
 BACKEND_OBJ := $(patsubst runtime/%.m,$(B)/rt/%.o,$(BACKEND_SRC))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_metal.o
 UIFLAGS  := -fobjc-arc
-GAMELIB  := $(B)/odyssey_game.dylib
+GAMELIB  := $(B)/ctoad_game.dylib
 GAMELIB_LDFLAGS := -dynamiclib -undefined dynamic_lookup  # (the runtime functions it calls: the app's own)
 GAMELIB_SHARED := -shared -Wl,-undefined,dynamic_lookup  # (the same, for the setup page's build: runtime/gamebuild.c)
 else ifeq ($(PLATFORM),linux)
-EXE      := $(B)/SuperOdysseyRecomp
+EXE      := $(B)/CaptainToadRecomp
 DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 ifeq ($(ARCH),x86_64)
 GENARCH  ?= -march=x86-64-v3  # as on Windows: AVX2 + FMA for the lifted FP/SIMD code (checked at startup)
@@ -91,28 +91,28 @@ BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++  # the .mm UI sources are plain C++ apart from __APPLE__ blocks
-GAMELIB  := $(B)/odyssey_game.so
+GAMELIB  := $(B)/ctoad_game.so
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld  # (the runtime functions it calls: the app's own, -rdynamic)
 GAMELIB_SHARED := -shared -fuse-ld=lld
 else
-EXE      := $(B)/SuperOdysseyRecomp.exe
+EXE      := $(B)/CaptainToadRecomp.exe
 DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 OSFLAGS  := -D_FILE_OFFSET_BITS=64 -D_POSIX_THREAD_SAFE_FUNCTIONS -D_CRT_RAND_S -DWIN32_LEAN_AND_MEAN -DNOMINMAX
 GENARCH  ?= -march=x86-64-v3  # AVX2 + FMA for the lifted FP/SIMD code (simd.h); override for older CPUs
 GENFLAGS += -D_FILE_OFFSET_BITS=64 $(GENARCH)
 LDFLAGS  := -fuse-ld=lld -Wl,--stack,16777216 $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil -lswscale \
             -lvulkan-1 -lwinmm -lole32 -lruntimeobject -lshell32 -lcomdlg32 -luuid -lshaderc_shared -l:libzstd.a -lpdh -lbcrypt -lwinhttp -lwintrust -lcrypt32 -lws2_32 \
-            $(if $(CONSOLE),,-Wl$(comma)--subsystem$(comma)windows)  # no console window (log -> SuperOdysseyRecomp.log); CONSOLE=1: one
+            $(if $(CONSOLE),,-Wl$(comma)--subsystem$(comma)windows)  # no console window (log -> CaptainToadRecomp.log); CONSOLE=1: one
 BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/*.cpp)
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 BACKEND_OBJ += $(B)/rt/platform/windows_rc.o  # the .exe's icon (Explorer, taskbar)
 WINDRES  ?= windres
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++ $(OSFLAGS)  # the .mm UI sources are plain C++ apart from __APPLE__ blocks
-GAMELIB  := $(B)/odyssey_game.dll
+GAMELIB  := $(B)/ctoad_game.dll
 # the runtime functions it calls: exported by the .exe, linked through its import library
-LDFLAGS  += -Wl,--export-all-symbols -Wl,--out-implib,$(B)/SuperOdysseyRecomp.dll.a
-GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(B)/SuperOdysseyRecomp.dll.a
+LDFLAGS  += -Wl,--export-all-symbols -Wl,--out-implib,$(B)/CaptainToadRecomp.dll.a
+GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(B)/CaptainToadRecomp.dll.a
 GAMELIB_SHARED := -shared -fuse-ld=lld  # (+ the import library: runtime/gamebuild.c)
 endif
 
@@ -250,7 +250,7 @@ $(BSD_TEST): $(BSD_TEST_SRC) runtime/hle.h runtime/ipc.h runtime/kernel.h runtim
 .PHONY: test-bsd
 test-bsd: $(BSD_TEST)
 	$(BSD_TEST)
-# ssl's IPC trace (runtime/services/ssl.c, ODYSSEY_SSL_TRACE): tests/ssl_trace_test.c drives ISslService, ISslContext
+# ssl's IPC trace (runtime/services/ssl.c, CTOAD_SSL_TRACE): tests/ssl_trace_test.c drives ISslService, ISslContext
 # and ISslConnection directly - the objects, what the commands set, the trace stub's handshake error, and (in a forked
 # child, because the switch is read once) the generic stub's answer with the trace off. No game files, no network.
 SSL_TRACE_TEST := $(B)/test_ssl_trace$(if $(filter windows,$(PLATFORM)),.exe)
@@ -287,7 +287,7 @@ endif
 
 # The account nickname setting (runtime/settings.c settings_player_name; the menu's Mods tab, Player name):
 # tests/settings_player_name_test.c includes settings.c itself (its read-once values started over between checks) -
-# the 32-byte UTF-8 cut, ODYSSEY_PLAYER_NAME > the setting > Link, the ini line's round trip. Writes in a temporary folder.
+# the 32-byte UTF-8 cut, CTOAD_PLAYER_NAME > the setting > Link, the ini line's round trip. Writes in a temporary folder.
 SETTINGS_NAME_TEST := $(B)/test_settings_player_name$(if $(filter windows,$(PLATFORM)),.exe)
 $(SETTINGS_NAME_TEST): tests/settings_player_name_test.c runtime/settings.c runtime/settings.h runtime/input_bind.h runtime/platform.h
 	@mkdir -p $(dir $@)
@@ -395,16 +395,16 @@ $(B)/rt/platform/windows_rc.o: runtime/platform/windows.rc runtime/platform/app.
 	$(WINDRES) -I docs/icon -O coff $< -o $@
 
 # Windows: Captain Toad Configuration.exe - the settings without the game (runtime/platform/configure_launcher.c starts
-# the exe with --configure). Built as SuperOdysseyConfiguration.exe (make and spaces), shipped under its real name.
+# the exe with --configure). Built as CaptainToadConfiguration.exe (make and spaces), shipped under its real name.
 $(B)/rt/platform/configure_rc.o: runtime/platform/configure.rc runtime/platform/app.manifest docs/icon/icon.ico
 	@mkdir -p $(dir $@)
 	$(WINDRES) -I docs/icon -O coff $< -o $@
-$(B)/SuperOdysseyConfiguration.exe: runtime/platform/configure_launcher.c $(B)/rt/platform/configure_rc.o
+$(B)/CaptainToadConfiguration.exe: runtime/platform/configure_launcher.c $(B)/rt/platform/configure_rc.o
 	$(CC) -O2 -municode -mwindows -fuse-ld=lld -o $@ $^
-configure-exe: $(B)/SuperOdysseyConfiguration.exe
+configure-exe: $(B)/CaptainToadConfiguration.exe
 
 # Windows: the DLLs the exe loads (MSYS2 UCRT64's SDL3, FFmpeg, shaderc and what they pull in) copied next to it, so
-# SuperOdysseyRecomp.exe starts from Explorer or a shortcut without MSYS2 on the PATH. vulkan-1.dll is the system's.
+# CaptainToadRecomp.exe starts from Explorer or a shortcut without MSYS2 on the PATH. vulkan-1.dll is the system's.
 dlls: $(EXE)
 	ldd $(EXE) | awk '/ucrt64/ && !/vulkan-1/ {print $$3}' | sort -u | xargs -I{} cp -u {} $(dir $(EXE))
 
@@ -432,20 +432,20 @@ endif
 deps-windows:
 	tools/build_deps_windows.sh
 
-# The game code generator as a standalone helper (tools/odysseygen.spec, PyInstaller, its own venv build/gen-venv):
-# build/helper/odysseygen/, shipped as odysseygen/ next to the exe (macOS: in the .app's Resources). PyInstaller only
+# The game code generator as a standalone helper (tools/ctoadgen.spec, PyInstaller, its own venv build/gen-venv):
+# build/helper/ctoadgen/, shipped as ctoadgen/ next to the exe (macOS: in the .app's Resources). PyInstaller only
 # builds for the OS it runs on (Linux: tools/linux/gen_helper.sh in the AppImage's build container).
 # Windows: Python's own signed interpreter with the generator's sources and packages (tools/pyembed.py: a PyInstaller
-# bundle was taken for a trojan by Windows Defender); macOS, Linux: frozen with PyInstaller (tools/odysseygen.spec).
+# bundle was taken for a trojan by Windows Defender); macOS, Linux: frozen with PyInstaller (tools/ctoadgen.spec).
 ifeq ($(PLATFORM),windows)
 gen-helper: build/gen-venv/.ok
-	$(GEN_VPY) tools/pyembed.py build/helper/odysseygen
-	@du -sh build/helper/odysseygen
+	$(GEN_VPY) tools/pyembed.py build/helper/ctoadgen
+	@du -sh build/helper/ctoadgen
 else
 gen-helper: build/gen-venv/.ok
 	$(GEN_VPY) -m PyInstaller --noconfirm --clean --log-level WARN --distpath build/helper --workpath build/pyinstaller \
-	    tools/odysseygen.spec
-	@du -sh build/helper/odysseygen
+	    tools/ctoadgen.spec
+	@du -sh build/helper/ctoadgen
 endif
 build/gen-venv/.ok:
 	$(PY312) -m venv build/gen-venv
@@ -462,8 +462,8 @@ deps:
 	MACOS_MIN=$(APP_MIN) tools/build_deps_macos.sh
 app:
 	@[ -f build/deps/lib/libSDL3.0.dylib ] || { echo "make deps first"; exit 1; }
-	$(MAKE) B=$(APP_B) MACOS_MIN=$(APP_MIN) DEPS=$(CURDIR)/build/deps $(APP_B)/SuperOdysseyRecomp
-	MACOS_MIN=$(APP_MIN) tools/bundle_macos.sh $(APP_B)/SuperOdysseyRecomp
+	$(MAKE) B=$(APP_B) MACOS_MIN=$(APP_MIN) DEPS=$(CURDIR)/build/deps $(APP_B)/CaptainToadRecomp
+	MACOS_MIN=$(APP_MIN) tools/bundle_macos.sh $(APP_B)/CaptainToadRecomp
 dmg: app
 	tools/make_dmg.sh
 appimage:
@@ -472,28 +472,28 @@ appimage:
 dist:
 	@[ "$(VERSION)" = "$(RC_VERSION)" ] || { echo "runtime/version.h ($(VERSION)) and windows.rc ($(RC_VERSION)) differ"; exit 1; }
 	@[ -f build/deps-win/lib/libavcodec.dll.a ] || { echo "make deps-windows first (LGPL FFmpeg)"; exit 1; }
-	@[ -d build/helper/odysseygen ] || { echo "make gen-helper first (the game code generator)"; exit 1; }
+	@[ -d build/helper/ctoadgen ] || { echo "make gen-helper first (the game code generator)"; exit 1; }
 	@[ -x build/zig/zig.exe ] || { echo "tools/fetch_zig.sh first (the compiler)"; exit 1; }
 	@[ -f build/upscalers/libxess.dll ] || { echo "tools/fetch_upscalers.sh first (DLSS, FSR, XeSS runtimes)"; exit 1; }
-	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win $(WIN_B)/SuperOdysseyRecomp.exe
-	! nm $(WIN_B)/SuperOdysseyRecomp.exe | grep ' f_70' >/dev/null  # (no game code inside)
-	$(GEN_VPY) tools/check_cpu_baseline.py $(WIN_B)/SuperOdysseyRecomp.exe --dispatched "$$($(CC) -print-file-name=libzstd.a)"  # (runs on AVX without AVX2: docs/CPU-BASELINE.md)
+	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win $(WIN_B)/CaptainToadRecomp.exe
+	! nm $(WIN_B)/CaptainToadRecomp.exe | grep ' f_70' >/dev/null  # (no game code inside)
+	$(GEN_VPY) tools/check_cpu_baseline.py $(WIN_B)/CaptainToadRecomp.exe --dispatched "$$($(CC) -print-file-name=libzstd.a)"  # (runs on AVX without AVX2: docs/CPU-BASELINE.md)
 	rm -rf build/dist && mkdir -p "$(DIST)/gamelib-src"
-	$(MAKE) B=$(WIN_B) $(WIN_B)/SuperOdysseyConfiguration.exe
-	cp $(WIN_B)/SuperOdysseyRecomp.exe $(WIN_B)/SuperOdysseyRecomp.dll.a "$(DIST)/"
-	cp $(WIN_B)/SuperOdysseyConfiguration.exe "$(DIST)/Captain Toad Configuration.exe"
-	strip --strip-debug "$(DIST)/SuperOdysseyRecomp.exe"  # (its debug info names the build folder; exports stay)
+	$(MAKE) B=$(WIN_B) $(WIN_B)/CaptainToadConfiguration.exe
+	cp $(WIN_B)/CaptainToadRecomp.exe $(WIN_B)/CaptainToadRecomp.dll.a "$(DIST)/"
+	cp $(WIN_B)/CaptainToadConfiguration.exe "$(DIST)/Captain Toad Configuration.exe"
+	strip --strip-debug "$(DIST)/CaptainToadRecomp.exe"  # (its debug info names the build folder; exports stay)
 	tools/zig_slim.sh $(strip $(filter-out -Iruntime,$(GENFLAGS)))  # (zig with its runtime built ahead of time)
-	cp -R build/helper/odysseygen "$(DIST)/"
+	cp -R build/helper/ctoadgen "$(DIST)/"
 	cp -R build/zig-slim "$(DIST)/zig"
 	cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
 	    runtime/hle/hot_functions.txt "$(DIST)/gamelib-src/"
-	cp runtime/nvn/vulkan/known_programs.txt third_party/imgui/misc/fonts/Roboto-Medium.ttf data/pipeline-seed.bin.zst data/shader-variants.bin data/shader-fills.bin data/prep-index.bin 	    README.md LICENSE recomplauncher.json "$(DIST)/"  # (recomplauncher.json: RecompLauncher's setup, next to the exe)
+	cp runtime/nvn/vulkan/known_programs.txt third_party/imgui/misc/fonts/Roboto-Medium.ttf data/pipeline-seed.bin.zst data/shader-variants.bin data/shader-fills.bin data/prep-index.bin 	    README.md LICENSE "$(DIST)/"
 	mkdir -p "$(DIST)/lang" && cp runtime/ui/lang/*.txt "$(DIST)/lang/"  # (the menu's translations: runtime/ui/i18n.mm)
 	mkdir -p "$(DIST)/fsr2" && cp third_party/fsr2/shaders/* third_party/fsr2/LICENSE.txt "$(DIST)/fsr2/"  # (FSR 2: runtime/nvn/vulkan/fsr2.c)
 	cp build/upscalers/*.dll "$(DIST)/"  # (loaded only when chosen in the menu)
 	tools/dist_licenses.sh "$(DIST)"  # (every shipped component's licence and source: licenses/README.txt)
-	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/SuperOdysseyRecomp.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | \
+	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/CaptainToadRecomp.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | \
 	    sort -u | xargs -I{} cp -u {} "$(DIST)/"
 	! ls "$(DIST)" | grep -iE 'x264|x265|xvid|postproc'  # (no GPL codec libraries in the release)
 	tools/dist_check_paths.sh "$(DIST)"  # (no path of this machine inside: debug info, caches, logs)

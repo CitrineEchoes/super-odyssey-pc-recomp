@@ -3,7 +3,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-// Starts the presence thread (once; a no-op with ODYSSEY_DISCORD=0). It never blocks the caller.
+// Starts the presence thread (once; a no-op with CTOAD_DISCORD=0). It never blocks the caller.
 void discord_start(void);
 #ifdef __cplusplus
 }

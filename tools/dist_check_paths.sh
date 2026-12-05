@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: tools/dist_check_paths.sh <dist folder>: fails when a file of the release names the build machine's user folder
 # (debug info, a tool's cache path, a log: "Users\<name>", "home/<name>" in any spelling). A build in a neutral folder
-# (C:\SuperOdysseyRecomp) may name that folder; a user folder would name a person. Empty names are never searched for.
+# (C:\CaptainToadRecomp) may name that folder; a user folder would name a person. Empty names are never searched for.
 set -u
 D="$1"
 N="${USERNAME:-}"

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<!-- SuperOdysseyRecomp.exe's application manifest (windows.rc): runs as the user, never asks for admin rights, made for
+<!-- CaptainToadRecomp.exe's application manifest (windows.rc): runs as the user, never asks for admin rights, made for
      Windows 10 / 11. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="SuperOdysseyPCRecomp.SuperOdysseyRecomp" version="0.3.0.0" processorArchitecture="amd64"/>
+  <assemblyIdentity type="win32" name="CaptainToadPCRecomp.CaptainToadRecomp" version="0.3.0.0" processorArchitecture="amd64"/>
   <description>Captain Toad PC Recomp</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>

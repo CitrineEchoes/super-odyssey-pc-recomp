@@ -1,12 +1,12 @@
 // From PrimeRecomp (github.com/gminustwo/primerecomp, runtime/nvn/vulkan/astc_gpu.c), MIT License:
-// Copyright (c) 2026 Peiikai, Copyright (c) 2026 PrimeRecomp contributors. Environment variables renamed ODYSSEY_*.
+// Copyright (c) 2026 Peiikai, Copyright (c) 2026 PrimeRecomp contributors. Environment variables renamed CTOAD_*.
 // ASTC decoded by a compute shader, for GPUs without ASTC (desktop NVIDIA / AMD / Intel, the Steam Deck). The CPU
 // decoder (runtime/nvn/astc.c) ran on the render thread at a texture's first use: entering a room decoded ~50 textures
 // of 1024x1024 at ~10 ms each - half a second of frozen frame at a door. Here the blocks go up as they are (a quarter
 // of the RGBA bytes) and one invocation per block decodes them into RGBA8 in the same transient span, which is then
 // copied into the image. The shader is astc.c's astc_decode_block line by line, with its tables (astc_tables), so the
-// result is the same bytes (ODYSSEY_ASTC_SELFTEST=<blocks> compares the two on random blocks of every footprint at
-// startup). ODYSSEY_ASTC_CPU=1: the CPU decoder instead.
+// result is the same bytes (CTOAD_ASTC_SELFTEST=<blocks> compares the two on random blocks of every footprint at
+// startup). CTOAD_ASTC_CPU=1: the CPU decoder instead.
 #include <stdlib.h>
 #include <string.h>
 
@@ -363,7 +363,7 @@ typedef struct { uint32_t in_off, out_off, w, h, bw, bh, srgb, bx, nblk; } Push;
 bool vk_astc_gpu_ready(void) {
     if (state) return state > 0;
     state = -1;
-    if (getenv("ODYSSEY_ASTC_CPU")) { LOG("[astc] decoded on the CPU (ODYSSEY_ASTC_CPU)\n"); return false; }
+    if (getenv("CTOAD_ASTC_CPU")) { LOG("[astc] decoded on the CPU (CTOAD_ASTC_CPU)\n"); return false; }
     size_t n = 0;
     uint32_t *spv = vk_glsl_to_spirv(astc_glsl, STAGE_COMPUTE, "astc_decode", &n);
     if (!spv) { LOG("[astc] compute decoder failed to compile: decoded on the CPU\n"); return false; }
@@ -484,13 +484,13 @@ static uint64_t compare_decoders(const uint8_t *blocks, uint32_t w, uint32_t h, 
     return bad;
 }
 
-// (test) ODYSSEY_ASTC_CHECK=<n>: the first n ASTC levels the game uploads are kept (textures.c) and decoded again by
+// (test) CTOAD_ASTC_CHECK=<n>: the first n ASTC levels the game uploads are kept (textures.c) and decoded again by
 // both decoders after a present - the game's own textures, as against the selftest's random blocks
 typedef struct Check { uint8_t *blocks; uint32_t w, h, bw, bh; bool srgb; struct Check *next; } Check;
 static Check *checks;
 static long check_left = -1;
 void vk_astc_gpu_check_note(const uint8_t *blocks, uint32_t w, uint32_t h, uint32_t bw, uint32_t bh, bool srgb) {
-    if (check_left < 0) check_left = getenv("ODYSSEY_ASTC_CHECK") ? atol(getenv("ODYSSEY_ASTC_CHECK")) : 0;
+    if (check_left < 0) check_left = getenv("CTOAD_ASTC_CHECK") ? atol(getenv("CTOAD_ASTC_CHECK")) : 0;
     if (check_left <= 0) return;
     check_left--;
     Check *c = malloc(sizeof *c);
@@ -514,10 +514,10 @@ void vk_astc_gpu_check_run(void) {  // (device.c, after a present)
         (unsigned long long)bad, (unsigned long long)texels);
 }
 
-// (test) ODYSSEY_ASTC_SELFTEST=<blocks>: that many random blocks of every 2D footprint, linear and sRGB, decoded by
+// (test) CTOAD_ASTC_SELFTEST=<blocks>: that many random blocks of every 2D footprint, linear and sRGB, decoded by
 // both decoders; the differences are logged ("[astc] selftest")
 void vk_astc_gpu_selftest(void) {
-    const char *e = getenv("ODYSSEY_ASTC_SELFTEST");
+    const char *e = getenv("CTOAD_ASTC_SELFTEST");
     if (!e || !vk_astc_gpu_ready()) return;
     uint32_t nblk = (uint32_t)atoi(e);
     if (nblk < 64) nblk = 64;

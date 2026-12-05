@@ -3,7 +3,7 @@
 // the API level (these are the SDK's C++ functions: arguments from x0, a bool or nn::Result back in x0).
 // Without the `online` setting (the default, vanilla) this is a console without a network: a request is decided at once
 // (not on hold) and the network is never available, so the game carries on offline. With it (settings.c settings_online:
-// the setting, or ODYSSEY_ONLINE=1) the request succeeds and the network is available (sockets: services/bsd.c,
+// the setting, or CTOAD_ONLINE=1) the request succeeds and the network is available (sockets: services/bsd.c,
 // services/sfdnsres.c).
 #include <string.h>
 

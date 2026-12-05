@@ -37,7 +37,7 @@ __attribute__((section(".hle$z"), used)) static const HleImpl __stop_hle_impls[1
 #endif
 
 HostFn hle_lookup_impl(const char *name) {
-    const char *skip = getenv("ODYSSEY_HLE_SKIP");  // debugging: disable HLE for names containing this
+    const char *skip = getenv("CTOAD_HLE_SKIP");  // debugging: disable HLE for names containing this
     if (skip && strstr(name, skip)) return NULL;
     const HleImpl *start = __start_hle_impls, *stop = __stop_hle_impls;
     __asm__("" : "+r"(start), "+r"(stop));  // separate objects: keep the compiler from reasoning about them
@@ -223,7 +223,7 @@ static int cmp_host(const void *a, const void *b) {
     uint64_t x = ((const uint64_t *)a)[0], y = ((const uint64_t *)b)[0];
     return x < y ? -1 : x > y;
 }
-// (profiling, ODYSSEY_SAMPLE) every game function's host and guest address, as binary pairs of u64: samples inside the
+// (profiling, CTOAD_SAMPLE) every game function's host and guest address, as binary pairs of u64: samples inside the
 // game code library are named with it
 void rt_dump_host_fns(const char *path) {
     FILE *f = fopen(path, "wb");
@@ -266,7 +266,7 @@ const char *rt_host_fn_name(uint64_t pc, uint64_t *offset) {
 }
 
 static const char *host_sym(uint64_t pc, uint64_t *offset) {
-    // (game functions first: they live in odyssey_game.dll, which the OS lookup can only name as a whole)
+    // (game functions first: they live in ctoad_game.dll, which the OS lookup can only name as a whole)
     const char *s = rt_host_fn_name(pc, offset);
     return s ? s : plat_symbol(pc, offset);
 }
@@ -329,14 +329,14 @@ static void *watch_thread(void *a) {
     return NULL;
 }
 void watch_arm(void) {
-    if (!g_watch_lo && !watch_page) {  // (debug) ODYSSEY_WATCH=<lo>,<hi> (hex guest addresses), from frame ODYSSEY_WATCH_AT
+    if (!g_watch_lo && !watch_page) {  // (debug) CTOAD_WATCH=<lo>,<hi> (hex guest addresses), from frame CTOAD_WATCH_AT
         static int init;
         static unsigned long long lo, hi, at;
         if (!init) {
             init = 1;
-            const char *e = getenv("ODYSSEY_WATCH");
+            const char *e = getenv("CTOAD_WATCH");
             if (e) sscanf(e, "%llx,%llx", &lo, &hi);
-            if ((e = getenv("ODYSSEY_WATCH_AT"))) at = strtoull(e, NULL, 10);
+            if ((e = getenv("CTOAD_WATCH_AT"))) at = strtoull(e, NULL, 10);
         }
         extern uint64_t renderer_present_count(void);
         if (lo && renderer_present_count() >= at) g_watch_lo = lo, g_watch_hi = hi;

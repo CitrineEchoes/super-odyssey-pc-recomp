@@ -1,10 +1,10 @@
 // ssl (nn::ssl::sf: ISslService, ISslContext, ISslConnection): the service the game's HTTPS client goes through before
-// it can name a host. This is a TRACE STUB, not TLS: with ODYSSEY_SSL_TRACE=1 it hands out real-shaped context and
+// it can name a host. This is a TRACE STUB, not TLS: with CTOAD_SSL_TRACE=1 it hands out real-shaped context and
 // connection objects, logs every command and every value the game sets on them (host names, options, ALPN protocols,
 // certificate hashes), then fails the handshake with SSL_TRACE_NO_CONNECTION. That is enough to see which services,
 // commands and hosts the game's online flow uses. Nothing here opens a socket or reads a certificate.
 //
-// With ODYSSEY_SSL_TRACE unset (or empty, or "0") every handler is runtime/ipc.c's generic stub, so the service answers
+// With CTOAD_SSL_TRACE unset (or empty, or "0") every handler is runtime/ipc.c's generic stub, so the service answers
 // exactly as it did before this file existed: success, 0x40 zero bytes, the [ipc] STUB line, and never an object.
 //
 // Command ids, argument layouts and output fields are libnx's nx/source/services/ssl.c / ssl.h (the client side of the
@@ -29,12 +29,12 @@
 // that needs a connection says "the same thing went wrong", and the failure is the point of the trace.
 #define SSL_TRACE_NO_CONNECTION MAKE_RESULT(123, 1)
 
-// ODYSSEY_SSL_TRACE, read once: set = on, unless empty or "0" (a script's exported-but-unset variable is empty). Each
+// CTOAD_SSL_TRACE, read once: set = on, unless empty or "0" (a script's exported-but-unset variable is empty). Each
 // handler's first act is this one predictable branch.
 static bool ssl_trace(void) {
     static int on = -1;
     if (on < 0) {
-        const char *v = getenv("ODYSSEY_SSL_TRACE");
+        const char *v = getenv("CTOAD_SSL_TRACE");
         on = v && v[0] && strcmp(v, "0") != 0;
     }
     return on;

@@ -19,7 +19,7 @@ typedef struct {
     double vx, vy, vw, vh;     // where the image is drawn in the window (pixels)
 } OutScale;
 
-// dw x dh: the window's drawable size in pixels; want: the image's aspect / 16:9 (1: 16:9; runtime/hle/odyssey_wide.c);
+// dw x dh: the window's drawable size in pixels; want: the image's aspect / 16:9 (1: 16:9);
 // now: seconds; gpu_ms: GPU time of the last frame (< 0: unknown)
 void output_scale(double dw, double dh, double want, double now, double gpu_ms, OutScale *o);
 double output_scale_dynamic_factor(void);

@@ -1,4 +1,4 @@
-// Function-entry profiler. ODYSSEY_FNPROF=<from>:<to> counts guest function entries (every generated
+// Function-entry profiler. CTOAD_FNPROF=<from>:<to> counts guest function entries (every generated
 // function calls FN_ENTER) between those presented frames, then writes build/fnprof.txt (addr count, most
 // called first). Diffing two runs shows which game functions a change brings in; counts also show hot code.
 #include <stdatomic.h>
@@ -13,7 +13,7 @@ volatile int g_fnprof;  // bit 0: profiling (below); bit 1: a core gate's preemp
 #define NSLOT (1 << 18)
 static struct { _Atomic uint64_t addr; _Atomic uint64_t count; } slots[NSLOT];
 
-// ODYSSEY_FNPROF_BT=<hex addr>[,...]: also print the host backtrace (guest functions are f_<addr>) the first time
+// CTOAD_FNPROF_BT=<hex addr>[,...]: also print the host backtrace (guest functions are f_<addr>) the first time
 // each listed function is entered inside the window - who calls it
 static uint64_t bt_addrs[256];
 static int bt_n = -1;
@@ -24,7 +24,7 @@ uint64_t g_bt_first_x0;
 static void bt_check(uint64_t a, uint64_t lr, uint64_t x0) {
     if (bt_n < 0) {
         bt_n = 0;
-        const char *e = getenv("ODYSSEY_FNPROF_BT");
+        const char *e = getenv("CTOAD_FNPROF_BT");
         for (const char *p = e; p && *p && bt_n < 256;) {
             bt_addrs[bt_n++] = strtoull(p, (char **)&p, 16);
             while (*p == ',' || *p == ' ') p++;
@@ -67,7 +67,7 @@ void fnprof_frame(uint64_t frame) {
     static long from = -2, to;
     if (from == -2) {
         from = -1;
-        const char *e = getenv("ODYSSEY_FNPROF");
+        const char *e = getenv("CTOAD_FNPROF");
         if (e && sscanf(e, "%ld:%ld", &from, &to) != 2) from = -1;
     }
     if (from < 0) return;
@@ -79,7 +79,7 @@ void fnprof_frame(uint64_t frame) {
     for (int i = 0; i < NSLOT; i++)
         if (slots[i].addr) { rows[n][0] = slots[i].addr; rows[n][1] = slots[i].count; n++; }
     qsort(rows, n, sizeof rows[0], cmp);
-    const char *out = getenv("ODYSSEY_FNPROF_OUT") ? getenv("ODYSSEY_FNPROF_OUT") : "build/fnprof.txt";  // (parallel runs)
+    const char *out = getenv("CTOAD_FNPROF_OUT") ? getenv("CTOAD_FNPROF_OUT") : "build/fnprof.txt";  // (parallel runs)
     FILE *f = fopen(out, "w");
     for (int i = 0; f && i < n; i++) fprintf(f, "%llx %llu\n", (unsigned long long)rows[i][0], (unsigned long long)rows[i][1]);
     if (f) fclose(f);
@@ -88,8 +88,8 @@ void fnprof_frame(uint64_t frame) {
     from = -1;
 }
 
-// ODYSSEY_FNPROF=0:<to>: profile from process start (threads the game starts before the first frame)
+// CTOAD_FNPROF=0:<to>: profile from process start (threads the game starts before the first frame)
 __attribute__((constructor)) static void fnprof_early(void) {
-    const char *e = getenv("ODYSSEY_FNPROF");
+    const char *e = getenv("CTOAD_FNPROF");
     if (e && e[0] == '0' && e[1] == ':') g_fnprof |= 1;
 }

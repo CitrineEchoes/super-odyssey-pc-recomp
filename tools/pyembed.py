@@ -3,7 +3,7 @@ signed by the Python Software Foundation, as in python.org's embeddable package)
 generator's packages (capstone, unicorn, lz4) and tools/gen.py with the modules it imports - instead of a PyInstaller
 bundle, which Windows Defender's machine-learning check took for a trojan (Trojan:Win32/Bearfoos.B!ml, 2026-11-02).
 python312._pth fixes the module path (no environment variables, no user site). runtime/gamebuild.c starts
-odysseygen/python.exe -B odysseygen/tools/gen.py <args>, with Control Flow Guard off (unicorn).
+ctoadgen/python.exe -B ctoadgen/tools/gen.py <args>, with Control Flow Guard off (unicorn).
 
 usage: python tools/pyembed.py <out dir>   (run with build/gen-venv's python: its base Python and site-packages)
 """

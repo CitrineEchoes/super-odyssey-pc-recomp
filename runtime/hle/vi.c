@@ -18,11 +18,11 @@ static uint64_t vsync_period_ns(void) {
 }
 static uint64_t base_ns, base_count;  // (vsync_lock) vsync number base_count + k is due at base_ns + k periods
 
-// Locked to the display (ODYSSEY_VSYNC_LOCK=0/1, on by default on Linux, where pacing.c's present timing is):
+// Locked to the display (CTOAD_VSYNC_LOCK=0/1, on by default on Linux, where pacing.c's present timing is):
 // runtime/nvn/vulkan/pacing.c reports when presented images reached the screen. Their spacing, filtered, is the
 // display's refresh as the game sees it (60 Hz at a 60 or 120 Hz display); the timer then ticks at that period
 // instead of its own, nudged (at most 0.25 ms a tick) until its ticks fall a fixed time after the reported screen
-// updates (ODYSSEY_VSYNC_LOCK_MS, default 9). Unlocked, the timer's phase against the display is wherever it started
+// updates (CTOAD_VSYNC_LOCK_MS, default 9). Unlocked, the timer's phase against the display is wherever it started
 // and creeps (~0.03 ms/s on a Deck), so now and then it sits where a frame lands either side of the compositor's
 // latch: an image shown twice. Steam Deck, Gaming Mode, 1280x800, 50 s walk (2026-11-15), images held for a second
 // refresh: unlocked 5 and 9; locked at 1 / 5 / 9 / 13 ms: 2 / 7 / 0 / 6; at 9 again: 2 and 2 (each a game hitch).
@@ -56,7 +56,7 @@ volatile bool g_present_immediate;
 static bool disp_lock(uint64_t now, double *period, uint64_t *last) {
     static int on = -1;
     if (on < 0) {
-        const char *e = getenv("ODYSSEY_VSYNC_LOCK");
+        const char *e = getenv("CTOAD_VSYNC_LOCK");
         on = !e || atoi(e);  // (Windows too, since 2026-11-16: the game's timer kept in step with the display)
     }
     if (!on || g_present_immediate) return false;
@@ -98,7 +98,7 @@ static void *vsync_thread(void *arg) {
         if (disp_lock(next, &dp, &dlast)) {
             static double frac;  // (the period's fraction of a ns, carried)
             static int64_t lead = -1;
-            if (lead < 0) lead = getenv("ODYSSEY_VSYNC_LOCK_MS") ? (int64_t)(atof(getenv("ODYSSEY_VSYNC_LOCK_MS")) * 1e6) : 9000000;
+            if (lead < 0) lead = getenv("CTOAD_VSYNC_LOCK_MS") ? (int64_t)(atof(getenv("CTOAD_VSYNC_LOCK_MS")) * 1e6) : 9000000;
             frac += dp;
             uint64_t step = (uint64_t)frac;
             frac -= (double)step;

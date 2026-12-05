@@ -18,7 +18,7 @@ BEGIN
             VALUE "CompanyName", "Captain Toad PC Recomp contributors"
             VALUE "FileDescription", "Captain Toad Configuration"
             VALUE "ProductName", "Captain Toad PC Recomp"
-            VALUE "InternalName", "SuperOdysseyConfiguration"
+            VALUE "InternalName", "CaptainToadConfiguration"
             VALUE "FileVersion", "1.2.2"
             VALUE "ProductVersion", "1.2.2"
             VALUE "OriginalFilename", "Captain Toad Configuration.exe"

@@ -1,7 +1,7 @@
 // Game heaps (engine limits). The game carves its memory into SDK heaps of fixed sizes: nn::mem::StandardAllocator
 // (general), nn::lmem unit heaps (fixed-size blocks: object pools) and frame heaps. A heap that runs out returns
 // NULL and the game crashes further on (bushsanity: ~450 actors around Link -> null weak_ptr in f_70010d0f00).
-// These wrappers call the SDK's own implementation (loader_find_symbol), log heap creation (ODYSSEY_LOG_HEAPS=1)
+// These wrappers call the SDK's own implementation (loader_find_symbol), log heap creation (CTOAD_LOG_HEAPS=1)
 // and every allocation that fails (once per caller), and can grow heaps (heap_scale) - a recomp has memory to spare.
 #include <pthread.h>
 #ifdef _WIN32
@@ -40,7 +40,7 @@ static void fail_once(const char *what, uint64_t lr, uint64_t size) {
 
 // Unit heaps are fixed pools (e.g. 256 x 0x50-byte objects per loaded area: bushsanity's extra actors ran out at
 // ~450 actors around Link). Every unit heap gets UNIT_SCALE times the units in a buffer of ours (the game's own
-// buffer stays unused); freed again in DestroyUnitHeap. ODYSSEY_UNIT_HEAP_SCALE overrides (1 = the game's sizes).
+// buffer stays unused); freed again in DestroyUnitHeap. CTOAD_UNIT_HEAP_SCALE overrides (1 = the game's sizes).
 typedef struct { uint64_t head; void *mem; } UnitBuf;
 static UnitBuf g_unit[256];
 static pthread_mutex_t g_unit_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -60,7 +60,7 @@ RT_ON_RESET(heaps_reset) {
 
 static int unit_scale(void) {
     static int s = -1;
-    if (s < 0) { const char *e = ENV("ODYSSEY_UNIT_HEAP_SCALE"); s = e ? atoi(e) : 4; if (s < 1) s = 1; }
+    if (s < 0) { const char *e = ENV("CTOAD_UNIT_HEAP_SCALE"); s = e ? atoi(e) : 4; if (s < 1) s = 1; }
     return s;
 }
 
@@ -92,7 +92,7 @@ HLE_FUNC("_ZN2nn4lmem14CreateUnitHeapEPvmmiiPNS0_6detail8HeapHeadE", heap_create
             if (!g_unit[i].mem) { g_unit[i].head = c->x[0] ? c->x[0] : head; g_unit[i].mem = mem; break; }
         pthread_mutex_unlock(&g_unit_lock);
     }
-    if (ENV("ODYSSEY_LOG_HEAPS"))
+    if (ENV("CTOAD_LOG_HEAPS"))
         LOG("[heaps] unit heap %#llx bytes, unit %#llx (%llu units, x%d) from lr %llx -> %llx\n", (unsigned long long)size,
             (unsigned long long)unit, unit ? (unsigned long long)(size / unit) : 0ull, mem ? k : 1, (unsigned long long)lr,
             (unsigned long long)c->x[0]);
@@ -125,7 +125,7 @@ HLE_FUNC("_ZN2nn4lmem20AllocateFromUnitHeapEPNS0_6detail8HeapHeadE", heap_alloc_
 HLE_FUNC("_ZN2nn4lmem15CreateFrameHeapEPvmi", heap_create_frame) {
     uint64_t lr = c->x[30], size = c->x[1];
     CALL("_ZN2nn4lmem15CreateFrameHeapEPvmi");
-    if (ENV("ODYSSEY_LOG_HEAPS"))
+    if (ENV("CTOAD_LOG_HEAPS"))
         LOG("[heaps] frame heap %#llx bytes from lr %llx\n", (unsigned long long)size, (unsigned long long)lr);
 }
 
@@ -139,14 +139,14 @@ HLE_FUNC("_ZN2nn4lmem21AllocateFromFrameHeapEPNS0_6detail8HeapHeadEmi", heap_all
 HLE_FUNC("_ZN2nn3mem17StandardAllocator10InitializeEPvm", heap_std_init) {
     uint64_t lr = c->x[30], size = c->x[2];
     CALL("_ZN2nn3mem17StandardAllocator10InitializeEPvm");
-    if (ENV("ODYSSEY_LOG_HEAPS"))
+    if (ENV("CTOAD_LOG_HEAPS"))
         LOG("[heaps] standard allocator %#llx bytes from lr %llx\n", (unsigned long long)size, (unsigned long long)lr);
 }
 
 HLE_FUNC("_ZN2nn3mem17StandardAllocator10InitializeEPvmb", heap_std_init_b) {
     uint64_t lr = c->x[30], size = c->x[2];
     CALL("_ZN2nn3mem17StandardAllocator10InitializeEPvmb");
-    if (ENV("ODYSSEY_LOG_HEAPS"))
+    if (ENV("CTOAD_LOG_HEAPS"))
         LOG("[heaps] standard allocator %#llx bytes (b) from lr %llx\n", (unsigned long long)size, (unsigned long long)lr);
 }
 

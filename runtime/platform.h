@@ -99,23 +99,23 @@ uint64_t plat_resident_bytes(void);  // this process's memory in RAM (Task Manag
 uint64_t plat_total_ram(void);       // the machine's RAM (0 where unknown)
 uint64_t plat_guest_bytes(void);    // ... of it in the guest address space (0 where unknown)
 uint64_t plat_heap_bytes(void);     // ... of it in the process's heaps (malloc; 0 where unknown)
-void plat_heap_histogram(void);     // the heaps' blocks by size, to stderr (ODYSSEY_HEAP_HIST; Windows)
-void plat_heap_check(const char *where);  // ODYSSEY_HEAPCHECK=1: stop at the first check that finds the heap corrupted
-void plat_sample_this_thread(uint64_t now_ms);  // ODYSSEY_SAMPLE=<file>: sample this thread's stacks (Windows; profiling); now_ms: the clock samples are stamped with
+void plat_heap_histogram(void);     // the heaps' blocks by size, to stderr (CTOAD_HEAP_HIST; Windows)
+void plat_heap_check(const char *where);  // CTOAD_HEAPCHECK=1: stop at the first check that finds the heap corrupted
+void plat_sample_this_thread(uint64_t now_ms);  // CTOAD_SAMPLE=<file>: sample this thread's stacks (Windows; profiling); now_ms: the clock samples are stamped with
 void plat_fatal_notice(void);  // a fatal error is about to end the process: tell the user (Windows release: message box)
 #ifdef __linux__
 void plat_error_box(const char *text);  // an error message box that never waits on a hung zenity
 #endif
 const char *plat_log_path(void); // current file log, or "" when output goes to a terminal/pipe
-// --configure (the configuration program: settings only, no game - runtime/main.c sets ODYSSEY_CONFIGURE before
-// plat_init). Its log is SuperOdysseyConfiguration.log, so opening it never replaces the game's last log (a freeze's).
+// --configure (the configuration program: settings only, no game - runtime/main.c sets CTOAD_CONFIGURE before
+// plat_init). Its log is CaptainToadConfiguration.log, so opening it never replaces the game's last log (a freeze's).
 #include <stdlib.h>
 #include <string.h>
 static inline bool plat_configure_mode(void) {
-    const char *e = getenv("ODYSSEY_CONFIGURE");
+    const char *e = getenv("CTOAD_CONFIGURE");
     return e && *e && strcmp(e, "0") != 0;
 }
-static inline const char *plat_log_name(void) { return plat_configure_mode() ? "SuperOdysseyConfiguration" : "SuperOdysseyRecomp"; }
+static inline const char *plat_log_name(void) { return plat_configure_mode() ? "CaptainToadConfiguration" : "CaptainToadRecomp"; }
 // A line for the program that started this one, on the stdout it gave (a launcher reading RecompLauncher's "progress"
 // lines), also when stdout was moved into the log file; and in the log.
 void plat_parent_line(const char *line);

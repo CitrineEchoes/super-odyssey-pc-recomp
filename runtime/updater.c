@@ -24,7 +24,7 @@ __attribute__((unused)) static uint64_t g_zip_size;  // its size (0: unknown; Li
 static volatile int g_busy;                  // a check or an install is running
 
 const char *updater_repo(void) {
-    const char *e = getenv("ODYSSEY_UPDATE_REPO");
+    const char *e = getenv("CTOAD_UPDATE_REPO");
     return e && *e ? e : APP_UPDATE_REPO;
 }
 
@@ -134,7 +134,7 @@ static int http_get(const char *url, Sink sink, void *ctx, char **buf, size_t *l
     wcsncpy(host, uc.lpszHostName, uc.dwHostNameLength), host[uc.dwHostNameLength] = 0;
     wcsncpy(path, uc.lpszUrlPath, uc.dwUrlPathLength + uc.dwExtraInfoLength), path[uc.dwUrlPathLength + uc.dwExtraInfoLength] = 0;
     // (a plain client name: nothing about the player)
-    s = WinHttpOpen(L"SuperOdysseyRecomp-Updater", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+    s = WinHttpOpen(L"CaptainToadRecomp-Updater", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                     WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) goto out;
     WinHttpSetTimeouts(s, 10000, 10000, 15000, 30000);
@@ -222,7 +222,7 @@ static int curl_transfer(const char *url, const char *out, bool api, uint64_t to
     int n = 0;
     argv[n++] = "curl", argv[n++] = "-sSL", argv[n++] = "--proto", argv[n++] = "=https", argv[n++] = "--proto-redir";
     argv[n++] = "=https", argv[n++] = "--connect-timeout", argv[n++] = "15", argv[n++] = "--max-time";
-    argv[n++] = api ? "30" : limit ? "60" : "3600", argv[n++] = "-A", argv[n++] = "SuperOdysseyRecomp-Updater";  // (nothing about the player)
+    argv[n++] = api ? "30" : limit ? "60" : "3600", argv[n++] = "-A", argv[n++] = "CaptainToadRecomp-Updater";  // (nothing about the player)
     if (api) argv[n++] = "-H", argv[n++] = "Accept: application/vnd.github+json";
     if (limit) {
         snprintf(max_size, sizeof max_size, "%llu", (unsigned long long)limit);
@@ -297,7 +297,7 @@ static void *check_thread(void *arg) {
     (void)arg;
     char url[512], *body = NULL;
     size_t len = 0;
-    if (getenv("ODYSSEY_UPDATE_TEST_ZIP")) {  // (test) a release v99.0.0 whose download is that local zip: no network
+    if (getenv("CTOAD_UPDATE_TEST_ZIP")) {  // (test) a release v99.0.0 whose download is that local zip: no network
         pthread_mutex_lock(&g_lock);
         snprintf(g_st.latest, sizeof g_st.latest, "v99.0.0");
         snprintf(g_zip_url, sizeof g_zip_url, "(test)");
@@ -305,7 +305,7 @@ static void *check_thread(void *arg) {
         pthread_mutex_unlock(&g_lock);
         set_state(UPD_AVAILABLE, NULL);
         g_busy = 0;
-        if (getenv("ODYSSEY_UPDATE_TEST_AUTO")) updater_install();  // (test: install and restart by themselves)
+        if (getenv("CTOAD_UPDATE_TEST_AUTO")) updater_install();  // (test: install and restart by themselves)
         return NULL;
     }
     snprintf(url, sizeof url, "https://api.github.com/repos/%s/releases/latest", updater_repo());
@@ -378,7 +378,7 @@ void updater_check(void) {
 }
 
 void updater_auto_check(void) {
-    if (g_settings.check_updates && !getenv("ODYSSEY_NO_UPDATE_CHECK")) updater_check();
+    if (g_settings.check_updates && !getenv("CTOAD_NO_UPDATE_CHECK")) updater_check();
 }
 #endif
 
@@ -496,8 +496,8 @@ static void *install_thread(void *arg) {
     BCRYPT_ALG_HANDLE alg = NULL;
     if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) == 0) BCryptCreateHash(alg, &d.h, NULL, 0, NULL, 0, 0);
     int st;
-    if (getenv("ODYSSEY_UPDATE_TEST_ZIP")) {  // (test) the local zip, through the same hashing and writing
-        FILE *tf = fopen(getenv("ODYSSEY_UPDATE_TEST_ZIP"), "rb");
+    if (getenv("CTOAD_UPDATE_TEST_ZIP")) {  // (test) the local zip, through the same hashing and writing
+        FILE *tf = fopen(getenv("CTOAD_UPDATE_TEST_ZIP"), "rb");
         st = tf ? 200 : -1;
         static char tbuf[65536];
         for (size_t k; tf && (k = fread(tbuf, 1, sizeof tbuf, tf)) > 0;)
@@ -550,7 +550,7 @@ static void *install_thread(void *arg) {
         FindClose(h);
     }
     wchar_t exe[MAX_PATH * 2 + 32];
-    _snwprintf(exe, MAX_PATH * 2 + 32, L"%ls\\SuperOdysseyRecomp.exe", top);
+    _snwprintf(exe, MAX_PATH * 2 + 32, L"%ls\\CaptainToadRecomp.exe", top);
     if (!top[0] || GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) {
         set_state(UPD_FAILED, "The download isn't a Windows release of this program.");
         remove_tree_w(upd);
@@ -582,7 +582,7 @@ static void *install_thread(void *arg) {
     pthread_mutex_unlock(&g_lock);
     set_state(UPD_READY, NULL);
     g_busy = 0;
-    if (getenv("ODYSSEY_UPDATE_TEST_AUTO")) updater_restart();
+    if (getenv("CTOAD_UPDATE_TEST_AUTO")) updater_restart();
     return NULL;
 }
 
@@ -605,13 +605,13 @@ void updater_restart(void) {
     _snwprintf(cmd, MAX_PATH + 8, L"\"%ls\"", exe);
     wchar_t pid[32];
     _snwprintf(pid, 32, L"%lu", GetCurrentProcessId());
-    SetEnvironmentVariableW(L"ODYSSEY_WAIT_PID", pid);
-    SetEnvironmentVariableW(L"ODYSSEY_UPDATE_TEST_ZIP", NULL);  // (a test's update happens once)
-    SetEnvironmentVariableW(L"ODYSSEY_UPDATE_TEST_AUTO", NULL);
+    SetEnvironmentVariableW(L"CTOAD_WAIT_PID", pid);
+    SetEnvironmentVariableW(L"CTOAD_UPDATE_TEST_ZIP", NULL);  // (a test's update happens once)
+    SetEnvironmentVariableW(L"CTOAD_UPDATE_TEST_AUTO", NULL);
     STARTUPINFOW si = {.cb = sizeof si};
     PROCESS_INFORMATION pi;
     BOOL ok = CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
-    SetEnvironmentVariableW(L"ODYSSEY_WAIT_PID", NULL);
+    SetEnvironmentVariableW(L"CTOAD_WAIT_PID", NULL);
     if (!ok) { set_state(UPD_FAILED, "Couldn't start the new version. Start the game again yourself."); return; }
     CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
     LOG("[update] restarting\n");
@@ -620,11 +620,11 @@ void updater_restart(void) {
 }
 
 void updater_startup(void) {
-    const char *w = getenv("ODYSSEY_WAIT_PID");
+    const char *w = getenv("CTOAD_WAIT_PID");
     if (w && *w) {  // a restart after an update: the old process ends first (it holds the old files)
         HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)strtoul(w, NULL, 10));
         if (p) { WaitForSingleObject(p, 30000); CloseHandle(p); }
-        SetEnvironmentVariableW(L"ODYSSEY_WAIT_PID", NULL);
+        SetEnvironmentVariableW(L"CTOAD_WAIT_PID", NULL);
     }
     wchar_t dir[MAX_PATH], list[MAX_PATH + 32];
     if (!program_dir(dir, MAX_PATH)) return;
@@ -678,7 +678,7 @@ static void *install_thread(void *arg) {
     snprintf(part, sizeof part, "%s.download", img);  // (next to it: the rename below stays on one drive)
     remove(part);
     int st;
-    const char *test = getenv("ODYSSEY_UPDATE_TEST_ZIP");  // (test) a local file instead of the download
+    const char *test = getenv("CTOAD_UPDATE_TEST_ZIP");  // (test) a local file instead of the download
     if (test) {
         FILE *in = fopen(test, "rb"), *o = in ? fopen(part, "wb") : NULL;
         static char tbuf[65536];
@@ -734,7 +734,7 @@ static void *install_thread(void *arg) {
     pthread_mutex_unlock(&g_lock);
     set_state(UPD_READY, NULL);
     g_busy = 0;
-    if (getenv("ODYSSEY_UPDATE_TEST_AUTO")) updater_restart();
+    if (getenv("CTOAD_UPDATE_TEST_AUTO")) updater_restart();
     return NULL;
 }
 
@@ -756,13 +756,13 @@ void updater_restart(void) {
     if (!ai || *ai != '/') return;
     char pid[32];
     snprintf(pid, sizeof pid, "%d", (int)getpid());
-    setenv("ODYSSEY_WAIT_PID", pid, 1);
-    unsetenv("ODYSSEY_UPDATE_TEST_ZIP");  // (a test's update happens once)
-    unsetenv("ODYSSEY_UPDATE_TEST_AUTO");
+    setenv("CTOAD_WAIT_PID", pid, 1);
+    unsetenv("CTOAD_UPDATE_TEST_ZIP");  // (a test's update happens once)
+    unsetenv("CTOAD_UPDATE_TEST_AUTO");
     char *const argv[] = {(char *)ai, NULL};
     pid_t child;
     int err = posix_spawn(&child, ai, NULL, NULL, argv, environ);
-    unsetenv("ODYSSEY_WAIT_PID");
+    unsetenv("CTOAD_WAIT_PID");
     if (err) { set_state(UPD_FAILED, "Couldn't start the new version. Start the game again yourself."); return; }
     LOG("[update] restarting\n");
     settings_save();
@@ -770,14 +770,14 @@ void updater_restart(void) {
 }
 
 void updater_startup(void) {
-    const char *w = getenv("ODYSSEY_WAIT_PID");
+    const char *w = getenv("CTOAD_WAIT_PID");
     if (!w || !*w) return;
     pid_t old = (pid_t)atoi(w);  // a restart after an update: the old process ends first
     for (int i = 0; i < 300 && old > 1 && kill(old, 0) == 0; i++) {
         struct timespec ts = {0, 100 * 1000 * 1000};
         nanosleep(&ts, NULL);
     }
-    unsetenv("ODYSSEY_WAIT_PID");
+    unsetenv("CTOAD_WAIT_PID");
 }
 
 #else  // macOS: updates come with the platform's own download for now

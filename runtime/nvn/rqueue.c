@@ -6,7 +6,7 @@
 // In order on the thread: lists (nvnQueueSubmitCommands), the queue's fences (their GPU submission is known once the
 // lists before them are translated), the frame's end and its present. The game waits for the thread where it needs its
 // results: a fence wait, a queue finish, freeing a program / pool / command buffer a queued list may use, and one frame
-// ahead at most (the present). ODYSSEY_RENDER_THREAD=0: lists run on the submitting thread, as before (macOS always).
+// ahead at most (the present). CTOAD_RENDER_THREAD=0: lists run on the submitting thread, as before (macOS always).
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -38,7 +38,7 @@ bool rq_enabled(void) {
     return false;  // (the Metal backend presents from its own handlers: not with this thread)
 #else
     static int on = -1;
-    if (on < 0) { const char *e = getenv("ODYSSEY_RENDER_THREAD"); on = !e || atoi(e) != 0; }
+    if (on < 0) { const char *e = getenv("CTOAD_RENDER_THREAD"); on = !e || atoi(e) != 0; }
     return on;
 #endif
 }
@@ -62,11 +62,11 @@ static _Atomic uint64_t prio_window;
 static _Atomic uint64_t ask_wait_ns;
 static uint64_t ask_path_n[4], ask_path_ns[4];  // (tests) by how it was answered: 1 kept, 2 the copy at the write, 3 a copy now
 static void ask_note(const RqCpuTexel *q, uint64_t ns) { unsigned k = q->dbg_path < 4 ? q->dbg_path : 0; ask_path_n[k]++, ask_path_ns[k] += ns; }
-// ODYSSEY_LOG_PAINT_SYNC=1: how the asks were answered and how long the game thread waited for one (q_mx held)
+// CTOAD_LOG_PAINT_SYNC=1: how the asks were answered and how long the game thread waited for one (q_mx held)
 static void ask_stats_log(void) {
     static int lg = -1;
     static uint64_t served0, mid0;
-    if (lg < 0) lg = getenv("ODYSSEY_LOG_PAINT_SYNC") != NULL;
+    if (lg < 0) lg = getenv("CTOAD_LOG_PAINT_SYNC") != NULL;
     if (prio_served - served0 < 1000) return;
     if (lg) LOG("[paint-sync] %llu asks: %llu answered inside a list, %llu between lists; %.2f ms waited an ask" "\n",
                 (unsigned long long)(prio_served - served0), (unsigned long long)(ask_mid - mid0),
@@ -96,14 +96,14 @@ bool rq_ask_mid_begin(uint64_t seq) {
     if (!ok) { uint64_t s = seq; atomic_compare_exchange_strong(&ask_waiting, &s, 0); }  // (not this one: no more looks)
     return ok;
 }
-// ODYSSEY_PAINT_MID_VERIFY=1 (tests, at full speed): every answer given inside a list is asked again when that list
+// CTOAD_PAINT_MID_VERIFY=1 (tests, at full speed): every answer given inside a list is asked again when that list
 // is done - where the ask was answered before - and must be the same map / texel: nothing in the rest of the list
 // may have written it.
 typedef struct { RqCpuTexel q; void *bytes; uint64_t n; } MidRec;
 static MidRec midv[1024];
 static int midv_n, midv_on = -1;
 static void midv_note(const RqCpuTexel *q) {
-    if (midv_on < 0) midv_on = getenv("ODYSSEY_PAINT_MID_VERIFY") != NULL;
+    if (midv_on < 0) midv_on = getenv("CTOAD_PAINT_MID_VERIFY") != NULL;
     if (!midv_on || midv_n >= 1024) return;
     MidRec *m = &midv[midv_n++];
     m->q = *q, m->bytes = NULL, m->n = (uint64_t)q->snapshot_width * 4 * q->snapshot_height;
@@ -205,12 +205,12 @@ static void *render_thread(void *arg) {
         }
         RqItem it = q[q_head % RQ_N];
         pthread_mutex_unlock(&q_mx);
-        // ODYSSEY_LOG_RENDER_TIME=1: its work per frame (the lists' translation and submission; the frame hand-over; the
-        // present, which waits for the window) - with ODYSSEY_LOG_GAME_TIME, what a frame costs the CPU (Steam Deck)
+        // CTOAD_LOG_RENDER_TIME=1: its work per frame (the lists' translation and submission; the frame hand-over; the
+        // present, which waits for the window) - with CTOAD_LOG_GAME_TIME, what a frame costs the CPU (Steam Deck)
         static int rt_log = -1;
         static uint64_t rt_ns[3];
         static int rt_n;
-        if (rt_log < 0) rt_log = getenv("ODYSSEY_LOG_RENDER_TIME") != NULL;
+        if (rt_log < 0) rt_log = getenv("CTOAD_LOG_RENDER_TIME") != NULL;
         uint64_t t0 = rt_log ? plat_now_ns() : 0;
         switch (it.type) {
         case RQ_EXEC: backend_execute(it.a); if (midv_n) midv_check(); break;

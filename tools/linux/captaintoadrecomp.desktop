@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Captain Toad PC Recomp
-Comment=Super Mario Odyssey, recompiled for PC (bring your own game)
-Exec=SuperOdysseyRecomp
-Icon=superodysseyrecomp
+Comment=Captain Toad: Treasure Tracker, recompiled for PC (bring your own game)
+Exec=CaptainToadRecomp
+Icon=captaintoadrecomp
 Categories=Game;
 Terminal=false
 Actions=Configure;
 
 [Desktop Action Configure]
 Name=Captain Toad Configuration
-Exec=SuperOdysseyRecomp --configure
+Exec=CaptainToadRecomp --configure

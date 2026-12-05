@@ -208,12 +208,12 @@ static void push_buttons(S2Pad *p, uint64_t b, const int32_t st[4]) {
 static void push_motion(S2Session *s, const s2_dev *dev, uint64_t at) {
     float acc[3], rot[3];
     const float *bias = s->rest.have ? s->rest.bias : s->have_factory ? s->factory : NULL;
-    // ODYSSEY_SWITCH2_MAP: the six signed channels instead of the controller's own map (switch2_proto.h s2_map_parse)
+    // CTOAD_SWITCH2_MAP: the six signed channels instead of the controller's own map (switch2_proto.h s2_map_parse)
     static int8_t user_map[6];
     static int user = -1;
     if (user < 0) {
-        user = s2_map_parse(getenv("ODYSSEY_SWITCH2_MAP"), user_map);
-        if (user) rt_log("input: Switch 2 controllers: motion axes from ODYSSEY_SWITCH2_MAP");
+        user = s2_map_parse(getenv("CTOAD_SWITCH2_MAP"), user_map);
+        if (user) rt_log("input: Switch 2 controllers: motion axes from CTOAD_SWITCH2_MAP");
     }
     s2_motion(dev->r.raw, user ? user_map : s2_pad_map(&s->pad->st, dev), bias, S2_GYRO_RAD, acc, rot);
     float a[3] = {-acc[0] * SDL_STANDARD_GRAVITY, -acc[2] * SDL_STANDARD_GRAVITY, acc[1] * SDL_STANDARD_GRAVITY};
@@ -363,9 +363,9 @@ void switch2_report(S2Session *s, const uint8_t *d, size_t n, uint64_t at) {
     s2_dev *dev = p ? dev_of(p, s->pid) : NULL;
     uint32_t was = dev ? dev->r.buttons : 0;
     if (!dev || !s2_report_parse(d, n, &dev->r)) return;
-    {   // ODYSSEY_LOG_SWITCH2=1: each controller's raw buttons and its trigger / stick bytes whenever its buttons change
+    {   // CTOAD_LOG_SWITCH2=1: each controller's raw buttons and its trigger / stick bytes whenever its buttons change
         static int log = -1;
-        if (log < 0) log = getenv("ODYSSEY_LOG_SWITCH2") ? atoi(getenv("ODYSSEY_LOG_SWITCH2")) : 0;
+        if (log < 0) log = getenv("CTOAD_LOG_SWITCH2") ? atoi(getenv("CTOAD_LOG_SWITCH2")) : 0;
         static uint64_t last_any;
         if (log && (dev->r.buttons != was || (log >= 2 && at - last_any > 500000000ull)) && n > 0x3d) {
             last_any = at;

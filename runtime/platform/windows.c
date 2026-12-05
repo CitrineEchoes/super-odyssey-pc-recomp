@@ -70,7 +70,7 @@ void plat_thread_boost_end(int old) {
 }
 
 // ---- process
-// Release builds are GUI-subsystem executables (no console window): stdout / stderr go to SuperOdysseyRecomp.log next to the
+// Release builds are GUI-subsystem executables (no console window): stdout / stderr go to CaptainToadRecomp.log next to the
 // exe, and a fatal error shows a message box (plat_fatal_notice) instead of vanishing. Processes started by this one
 // (a re-exec for a fresh address layout) append to the same log.
 static char g_log_path[MAX_PATH];
@@ -80,7 +80,7 @@ const char *plat_log_path(void) { return g_log_path; }
 // file then: crash reports had no log and no reason, no message box came up, and the launcher attached the shader
 // preparation's log instead (#115). Now the log goes to the file as without a console, and a thread passes what is
 // written on to the launcher's pipe (log_forward). The file is written first, so a crash report reads every line.
-// ODYSSEY_LOG_PIPE_ONLY=1 restores the old way (the pipe only).
+// CTOAD_LOG_PIPE_ONLY=1 restores the old way (the pipe only).
 static HANDLE g_forward_to = INVALID_HANDLE_VALUE, g_forward_from = INVALID_HANDLE_VALUE;
 static CRITICAL_SECTION g_forward_lock;
 
@@ -129,15 +129,15 @@ static void log_to_file_without_console(void) {
     bool piped = false;
     if (err && err != INVALID_HANDLE_VALUE) {
         // A console, or a file a parent gave us (the shader preparation's log): as it is. A pipe: file + forwarding,
-        // unless this is a process started again by one that forwards already (ODYSSEY_LOG_APPEND: it appends to the
+        // unless this is a process started again by one that forwards already (CTOAD_LOG_APPEND: it appends to the
         // file the first one passes on).
         // RecompLauncher's Play gives the game a file of its own (its game-output log), not a pipe: the same then, or
         // the game's own log - what its crash report attaches - stayed as the last run without the launcher left it
-        // (seen 2026-11-21, launcher 0.90: SuperOdysseyRecomp.log untouched by a whole played session).
+        // (seen 2026-11-21, launcher 0.90: CaptainToadRecomp.log untouched by a whole played session).
         DWORD type = GetFileType(err);
-        bool launcher_file = type == FILE_TYPE_DISK && getenv("RECOMPLAUNCHER") && !getenv("ODYSSEY_LOG_APPEND");
-        if ((type != FILE_TYPE_PIPE && !launcher_file) || getenv("ODYSSEY_LOG_PIPE_ONLY")) return;
-        if (!getenv("ODYSSEY_LOG_APPEND") &&
+        bool launcher_file = type == FILE_TYPE_DISK && getenv("RECOMPLAUNCHER") && !getenv("CTOAD_LOG_APPEND");
+        if ((type != FILE_TYPE_PIPE && !launcher_file) || getenv("CTOAD_LOG_PIPE_ONLY")) return;
+        if (!getenv("CTOAD_LOG_APPEND") &&
             !DuplicateHandle(GetCurrentProcess(), err, GetCurrentProcess(), &g_forward_to, 0, FALSE, DUPLICATE_SAME_ACCESS))
             return;
         piped = true;
@@ -148,7 +148,7 @@ static void log_to_file_without_console(void) {
     char *slash = strrchr(exe, '\\');
     if (slash) slash[1] = 0;
     snprintf(g_log_path, sizeof g_log_path, "%s%s.log", exe, plat_log_name());
-    bool append = getenv("ODYSSEY_LOG_APPEND") != NULL;
+    bool append = getenv("CTOAD_LOG_APPEND") != NULL;
     if (piped) {  // (a failed freopen closes stderr: with a pipe there is something to lose, so try the file first)
         FILE *probe = fopen(g_log_path, "ab");
         if (!probe) {
@@ -169,7 +169,7 @@ static void log_to_file_without_console(void) {
     g_parent_stdout = _dup(_fileno(stdout));  // (plat_parent_line: RecompLauncher reads the setup step's lines there)
     if (g_parent_stdout >= 0) SetHandleInformation((HANDLE)_get_osfhandle(g_parent_stdout), HANDLE_FLAG_INHERIT, 0);
     _dup2(_fileno(stderr), _fileno(stdout));
-    _putenv("ODYSSEY_LOG_APPEND=1");
+    _putenv("CTOAD_LOG_APPEND=1");
     if (g_forward_to != INVALID_HANDLE_VALUE) {
         wchar_t wpath[MAX_PATH];
         if (MultiByteToWideChar(CP_ACP, 0, g_log_path, -1, wpath, MAX_PATH))
@@ -196,7 +196,7 @@ static void require_cpu(void) {
 }
 
 // Heap corruption ends the process from inside the heap (0xC0000374), with no exception to report and often long
-// after the write that did it: ODYSSEY_HEAPCHECK=1 validates the heap at these checks and stops at the first
+// after the write that did it: CTOAD_HEAPCHECK=1 validates the heap at these checks and stops at the first
 // that finds it broken (slow).
 void rt_fatal_trace(void) __attribute__((noreturn));  // runtime/dispatch.c
 uint64_t plat_process_cpu_ns(void) {
@@ -232,7 +232,7 @@ uint64_t plat_heap_bytes(void) {  // (committed in the process's heaps: malloc, 
     return sum;
 }
 
-// ODYSSEY_HEAP_HIST=<frame>: the allocated blocks of the process's heaps by size (the sizes holding the most bytes): a
+// CTOAD_HEAP_HIST=<frame>: the allocated blocks of the process's heaps by size (the sizes holding the most bytes): a
 // leak shows as many blocks of one size
 void plat_heap_histogram(void) {
     enum { N = 1 << 14 };
@@ -299,7 +299,7 @@ void plat_thread_join(void *h) {
     CloseHandle((HANDLE)h);
 }
 
-// (tests, ODYSSEY_MEM_TRACE) What the committed memory is made of, into the log: the guest window (and its heap), the
+// (tests, CTOAD_MEM_TRACE) What the committed memory is made of, into the log: the guest window (and its heap), the
 // process's heaps (malloc), other private allocations (the largest by allocation, e.g. a driver's), and mapped views.
 void plat_mem_map_log(void) {
     enum { TOP = 10 };
@@ -343,7 +343,7 @@ void plat_mem_map_log(void) {
 
 void plat_heap_check(const char *where) {
     static int on = -1;
-    if (on < 0) on = getenv("ODYSSEY_HEAPCHECK") != NULL;
+    if (on < 0) on = getenv("CTOAD_HEAPCHECK") != NULL;
     if (on && !HeapValidate(GetProcessHeap(), 0, NULL)) {
         fprintf(stderr, "FATAL: heap corrupted (found at %s)\n", where);
         rt_fatal_trace();
@@ -369,8 +369,8 @@ void plat_init(void) {
     _setmode(_fileno(stdout), _O_BINARY);
     _setmode(_fileno(stderr), _O_BINARY);
     SetConsoleOutputCP(CP_UTF8);
-    // ODYSSEY_AFFINITY=<mask> (tests): only these logical processors, as on a CPU with fewer cores (0x55: 4 cores, 0x5: 2)
-    const char *affinity = getenv("ODYSSEY_AFFINITY");
+    // CTOAD_AFFINITY=<mask> (tests): only these logical processors, as on a CPU with fewer cores (0x55: 4 cores, 0x5: 2)
+    const char *affinity = getenv("CTOAD_AFFINITY");
     if (affinity) {
         DWORD_PTR mask = (DWORD_PTR)strtoull(affinity, NULL, 0);
         if (!SetProcessAffinityMask(GetCurrentProcess(), mask))
@@ -503,10 +503,10 @@ void plat_print_backtrace(void) {
     uint64_t exe = (uint64_t)(uintptr_t)GetModuleHandleA(NULL);
     for (int i = 0; i < n; i++) {
         uint64_t pc = (uint64_t)(uintptr_t)bt[i], off = 0;
-        const char *s = rt_host_fn_name(pc, &off);  // (game functions first: the OS can only name odyssey_game.dll as a whole)
+        const char *s = rt_host_fn_name(pc, &off);  // (game functions first: the OS can only name ctoad_game.dll as a whole)
         if (!s) s = plat_symbol(pc, &off);
         if (s) fprintf(stderr, "  #%-2d %016llx %s+%llx\n", i, (unsigned long long)pc, s, (unsigned long long)off);
-        else fprintf(stderr, "  #%-2d %016llx SuperOdysseyRecomp+%llx\n", i, (unsigned long long)pc,
+        else fprintf(stderr, "  #%-2d %016llx CaptainToadRecomp+%llx\n", i, (unsigned long long)pc,
                      (unsigned long long)(pc - exe));
     }
 }
@@ -703,7 +703,7 @@ bool plat_remove_tree(const char *dir) {
 // End the process at once, skipping DLL teardown (from an atexit handler, after flushing). Exit status 0.
 void plat_terminate(void) { TerminateProcess(GetCurrentProcess(), 0); }
 
-// ODYSSEY_SAMPLE=<file> (profiling): from the first plat_sample_this_thread() call, every thread of the process is
+// CTOAD_SAMPLE=<file> (profiling): from the first plat_sample_this_thread() call, every thread of the process is
 // sampled ~1000 times a second - its instruction pointer and up to 7 callers (unwound through the modules' unwind
 // tables) - into <file> as records of 10 u64: time in ms on the caller's clock (now_ms), the thread id (the caller's
 // with bit 32 set), then 8 addresses (0: none). <file>.modules lists the modules (base, size, path) for resolving.
@@ -713,7 +713,7 @@ static int64_t sample_clock;  // (caller's clock - GetTickCount64)
 static FILE *sample_out;
 static void sample_modules(void) {
     char path[1024];
-    snprintf(path, sizeof path, "%s.modules", getenv("ODYSSEY_SAMPLE"));
+    snprintf(path, sizeof path, "%s.modules", getenv("CTOAD_SAMPLE"));
     FILE *m = fopen(path, "w");
     HMODULE mods[512];
     DWORD need = 0;
@@ -725,7 +725,7 @@ static void sample_modules(void) {
                 fprintf(m, "%llx %lx %s\n", (unsigned long long)(uintptr_t)mi.lpBaseOfDll, (unsigned long)mi.SizeOfImage, name);
         }
     if (m) fclose(m);
-    snprintf(path, sizeof path, "%s.funcs", getenv("ODYSSEY_SAMPLE"));
+    snprintf(path, sizeof path, "%s.funcs", getenv("CTOAD_SAMPLE"));
     extern void rt_dump_host_fns(const char *path);
     rt_dump_host_fns(path);
 }
@@ -805,7 +805,7 @@ static DWORD WINAPI sample_main(LPVOID arg) {
 void plat_sample_this_thread(uint64_t now_ms) {
     static int done;
     if (done++) return;
-    const char *f = getenv("ODYSSEY_SAMPLE");
+    const char *f = getenv("CTOAD_SAMPLE");
     if (!f || !(sample_out = fopen(f, "wb"))) return;
     sample_tid = GetCurrentThreadId();
     sample_clock = (int64_t)now_ms - (int64_t)GetTickCount64();

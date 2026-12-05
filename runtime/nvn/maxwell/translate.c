@@ -261,11 +261,11 @@ static void attr_load(Ctx *c, int dst, uint32_t addr, const char *idx) {
             if (c->glsl) sprintf(e, "vattr(in.a%d[%d], %du)", a, comp, a);  // (the kind at run time: GLSL contract)
             else if (kind == 3 || kind == 4) sprintf(e, "as_type<uint>(float(in.a%d[%d]))", a, comp);  // 32-bit int to float
             else sprintf(e, "as_type<uint>(in.a%d[%d])", a, comp);
-            {   // ODYSSEY_VS_ATTR_HACK=<program hex>:<attribute>:<max> (debug): that attribute's value capped (0: zero)
+            {   // CTOAD_VS_ATTR_HACK=<program hex>:<attribute>:<max> (debug): that attribute's value capped (0: zero)
                 static long long hack_prog = -1;
                 static int hack_attr, hack_max;
                 if (hack_prog < 0) {
-                    const char *h = getenv("ODYSSEY_VS_ATTR_HACK");
+                    const char *h = getenv("CTOAD_VS_ATTR_HACK");
                     hack_prog = 0;
                     if (h) sscanf(h, "%llx:%d:%d", &hack_prog, &hack_attr, &hack_max);
                 }
@@ -1135,7 +1135,7 @@ static void emit_tmml(Ctx *c, uint64_t w, uint32_t pc, bool bindless) {
 // three stacks' contents, each instruction is reached with one set of contents only, and each SYNC / BRK / CONT has one
 // target, a plain jump. Then no stack is emitted. Anything else - an instruction reached with different contents, a
 // pop of an empty stack, computed or call / return branches, more than 16 entries - keeps the stacks (false).
-// ODYSSEY_STATIC_STACKS=0: always the stacks. (The Cap Kingdom noise shader of 1.4.1: 238 passes of a 7x7x7 cell loop
+// CTOAD_STATIC_STACKS=0: always the stacks. (The Cap Kingdom noise shader of 1.4.1: 238 passes of a 7x7x7 cell loop
 // at the stage's first frame, ~1.2 ms each on an RTX 4090 with a push and a pop in every iteration.)
 typedef struct { uint8_t n[3]; uint32_t v[3][16]; } Stacks;
 static bool stacks_eq(const Stacks *a, const Stacks *b) {
@@ -1226,7 +1226,7 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
                      : c->branchy ? "    exit_now = true; break;\n" : "    break;\n");
     } else if (OPM(0xe330000000000000ull, 0xfff0000000000000ull)) {  // KIL
         c->info->uses_discard = true;
-        if (getenv("ODYSSEY_NO_DISCARD")) {
+        if (getenv("CTOAD_NO_DISCARD")) {
         } else if (!c->glsl) sp(&c->body, "    discard_fragment();\n");
         else if (c->stage == STAGE_FRAGMENT) sp(&c->body, "    discard;\n");
         else sp(&c->body, "    /* kil */\n");  // GLSL has discard in fragment shaders only
@@ -2290,7 +2290,7 @@ static const char *glsl_sampler_type(const ShaderTexture *t) {
     return names[ty][t->shadow ? 1 : 0];
 }
 
-// Debug (ODYSSEY_VS_HACK bit 2): every vec4 texture read in the body becomes vec4(1.0f).
+// Debug (CTOAD_VS_HACK bit 2): every vec4 texture read in the body becomes vec4(1.0f).
 static void strip_texture_reads(Str *body) {
     static const char *const fn[] = {"textureLodOffset(", "textureGradOffset(", "textureGatherOffset(", "texelFetchOffset(",
                                      "textureOffset(", "textureLod(", "textureGrad(", "textureGather(", "texelFetch(",
@@ -2362,9 +2362,9 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
         // tap sits on the corner between them), so at 1.6x 3.2x3.2 of ours. Averaging the bright-pass pixel's whole
         // footprint (16x16 game texels), as before, fed every small bright detail into the glow - the lens flare's
         // dotted ghosts, sand sparkles, the sun's edge: a wide halo and square glow blocks that the Switch (and an
-        // emulator at 3x) don't have. ODYSSEY_BLOOM_TAP=<game texels> (tests; 0 = the whole footprint, as before).
+        // emulator at 3x) don't have. CTOAD_BLOOM_TAP=<game texels> (tests; 0 = the whole footprint, as before).
         {
-            const char *e = getenv("ODYSSEY_BLOOM_TAP");
+            const char *e = getenv("CTOAD_BLOOM_TAP");
             float tap = e ? (float)atof(e) : 2.0f;
             sp(&s, "const float BLOOM_TAP = %.3f;\n", tap);
         }
@@ -2397,8 +2397,8 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
         // on a disc 4 game texels across - times the map's own enlargement (Shadow quality: rs.x), so the softness
         // is the same in the world at every quality - turned per pixel to break up the pattern. Edges fade over a
         // few texels instead of stepping.
-        {   // ODYSSEY_SOFT_RADIUS=<game texels> (tests): the disc's radius
-            const char *e = getenv("ODYSSEY_SOFT_RADIUS");
+        {   // CTOAD_SOFT_RADIUS=<game texels> (tests): the disc's radius
+            const char *e = getenv("CTOAD_SOFT_RADIUS");
             sp(&s, "const float SOFT_R = %.3f;\n", e ? (float)atof(e) : 2.0f);
         }
         sp(&s, "const vec2 SOFT_DISC[8] = vec2[8](vec2(-0.613, 0.617), vec2(0.170, -0.040), vec2(-0.299, 0.792),\n"
@@ -2695,14 +2695,14 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
     if (c->uses_cc) sp(&s, "  uint cc = 0u; bool ccz = false, ccs = false;\n");
     if (c->uses_local) sp(&s, "  uint lmem[%d]; for (int li_ = 0; li_ < %d; li_++) lmem[li_] = 0u;\n", LMEM_WORDS, LMEM_WORDS);
     if (dbg) sp(&s, maxwell_dbg_pc == 0xffffffffu ? "  float dbgv = 1.0f;\n" : "  float dbgv = -1.0f;\n");
-    // ODYSSEY_VS_HACK=<vertex program address in hex, as in the [draw] log's vs=>[:<bits>[:<pc hex>]] (debug, for
+    // CTOAD_VS_HACK=<vertex program address in hex, as in the [draw] log's vs=>[:<bits>[:<pc hex>]] (debug, for
     // bisecting GPU faults): 1 = skip the program (outputs keep their defaults), 2 = texture reads return 1,
-    // 4 = position (0,0,0,1), 8 = the program ends before the instruction at <pc> (needs ODYSSEY_SAVE_MSL=1)
+    // 4 = position (0,0,0,1), 8 = the program ends before the instruction at <pc> (needs CTOAD_SAVE_MSL=1)
     static long long hack_prog = -1;
     static int hack_mode;
     static unsigned hack_pc;
     if (hack_prog < 0) {
-        const char *e = getenv("ODYSSEY_VS_HACK"), *m = e ? strchr(e, ':') : NULL, *q = m ? strchr(m + 1, ':') : NULL;
+        const char *e = getenv("CTOAD_VS_HACK"), *m = e ? strchr(e, ':') : NULL, *q = m ? strchr(m + 1, ':') : NULL;
         hack_prog = e ? (long long)strtoull(e, NULL, 16) : 0;
         hack_mode = m ? atoi(m + 1) : 1;
         hack_pc = q ? (unsigned)strtoul(q + 1, NULL, 16) : 0;
@@ -2720,7 +2720,7 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
             free(body.buf);
             body = o;
         } else {
-            fprintf(stderr, "[shader] ODYSSEY_VS_HACK: no instruction at pc %x\n", hack_pc);
+            fprintf(stderr, "[shader] CTOAD_VS_HACK: no instruction at pc %x\n", hack_pc);
         }
     }
     if (any_branch) {
@@ -2728,9 +2728,9 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
            blk(c, 8));
         sp(&s, "  bool exit_now = false;\n");
         // (blocks executed per invocation at most: a runaway loop ends here instead of timing the GPU out;
-        // ODYSSEY_SHADER_GUARD=<n> for tests)
+        // CTOAD_SHADER_GUARD=<n> for tests)
         static long guard = -1;
-        if (guard < 0) { const char *e = getenv("ODYSSEY_SHADER_GUARD"); guard = e && atol(e) > 0 ? atol(e) : 100000; }
+        if (guard < 0) { const char *e = getenv("CTOAD_SHADER_GUARD"); guard = e && atol(e) > 0 ? atol(e) : 100000; }
         if (hack & 1) sp(&s, "  if (false)\n");
         if (c->ordered) {  // (AMD without the loop: 75 s instead of 31)
             sp(&s, "  for (uint guard = 0u; guard < %ldu; guard++) {\n", guard);
@@ -2759,10 +2759,10 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
             int kind = key ? key->rt_kind[rt] : 0;
             const char *cv = kind == 1 ? "int" : kind == 2 ? "uint" : "";
             if (kind == 3 || kind == 4) kind = 0;  // (float: dithered / HDR-encoded below)
-            // ODYSSEY_FS_SOLID=1 (debug): every float output magenta, to see what is rasterized;
+            // CTOAD_FS_SOLID=1 (debug): every float output magenta, to see what is rasterized;
             // =<program address in hex> (as in the [draw] log's fs=): only that fragment program
             static long long solid = -1;
-            if (solid < 0) { const char *e = getenv("ODYSSEY_FS_SOLID"); solid = e ? (long long)strtoull(e, NULL, 16) : 0; }
+            if (solid < 0) { const char *e = getenv("CTOAD_FS_SOLID"); solid = e ? (long long)strtoull(e, NULL, 16) : 0; }
             bool solid_here = solid == 1 || (solid > 1 && (uintptr_t)(c->code - 0x80) == (uintptr_t)solid);
             for (int comp = 0; comp < 4; comp++) {
                 if (!(m & (1u << comp))) continue;
@@ -2926,14 +2926,14 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
             c->bloom_smooth = key->glow_comp;
             c->glow_chain = key->glow_chain && !key->glow_comp;
             c->soft_shadow = key->soft_shadow != 0;
-            {   // ODYSSEY_HDR_COMP=0 (tests): the composite as before, without the HDR / grading main
+            {   // CTOAD_HDR_COMP=0 (tests): the composite as before, without the HDR / grading main
                 static int on = -1;
-                if (on < 0) { const char *e = getenv("ODYSSEY_HDR_COMP"); on = !e || atoi(e) != 0; }
+                if (on < 0) { const char *e = getenv("CTOAD_HDR_COMP"); on = !e || atoi(e) != 0; }
                 c->comp_hdr = key->glow_comp && on;
             }
-            {   // ODYSSEY_LOG_FS_HASH=1 (finding a shader for a flag like these): each fragment shader's hash and size
+            {   // CTOAD_LOG_FS_HASH=1 (finding a shader for a flag like these): each fragment shader's hash and size
                 static int lg = -1;
-                if (lg < 0) lg = getenv("ODYSSEY_LOG_FS_HASH") != NULL;
+                if (lg < 0) lg = getenv("CTOAD_LOG_FS_HASH") != NULL;
                 if (lg) fprintf(stderr, "[fs-hash] %016llx extent 0x%zx first %08x %08x\n", (unsigned long long)hash, ext,
                                 *(const uint32_t *)(blob + 0x80), *(const uint32_t *)(blob + 0x84));
             }
@@ -2994,7 +2994,7 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
     uint32_t *pop_to = NULL;
     {
         static int on = -1;
-        if (on < 0) on = !getenv("ODYSSEY_STATIC_STACKS") || atoi(getenv("ODYSSEY_STATIC_STACKS")) != 0;
+        if (on < 0) on = !getenv("CTOAD_STATIC_STACKS") || atoi(getenv("CTOAD_STATIC_STACKS")) != 0;
         if (on && c->glsl && any_branch && !brx && end) {
             pop_to = malloc(end * sizeof *pop_to);
             if (pop_to && resolve_stacks((const uint64_t *)code, end, pop_to)) c->pop_to = pop_to;
@@ -3004,7 +3004,7 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
     // translate
     bool dbg = maxwell_dbg_code && blob == maxwell_dbg_code && stage == STAGE_FRAGMENT;
     static int annotate = -1;
-    if (annotate < 0) annotate = getenv("ODYSSEY_SAVE_MSL") != NULL;
+    if (annotate < 0) annotate = getenv("CTOAD_SAVE_MSL") != NULL;
     c->branchy = any_branch;
     uint16_t *blk_of = NULL;
     if (c->glsl && any_branch && !brx) {  // (dense flow-control numbers, see blk())
@@ -3018,16 +3018,16 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
         // jumps forward) took NVIDIA's compiler 147 s and ~11 GB, AMD's longer. Instead each block is
         // `if (pc == n) { pc = n + 1; do { ... } while (false); }` in code order: a jump sets pc and leaves its block,
         // the blocks after it check pc in the same pass, a jump back takes another pass of the loop. Only for programs
-        // of many blocks (their caches are the ones that change). ODYSSEY_ORDERED_BLOCKS=<n>: from n blocks (0: never).
+        // of many blocks (their caches are the ones that change). CTOAD_ORDERED_BLOCKS=<n>: from n blocks (0: never).
         static long ordered_min = -1;
-        if (ordered_min < 0) ordered_min = getenv("ODYSSEY_ORDERED_BLOCKS") ? atol(getenv("ODYSSEY_ORDERED_BLOCKS")) : 256;
+        if (ordered_min < 0) ordered_min = getenv("CTOAD_ORDERED_BLOCKS") ? atol(getenv("CTOAD_ORDERED_BLOCKS")) : 256;
         c->ordered = ordered_min > 0 && next >= ordered_min;
         c->nblocks = next;
     }
     // GLSL: a forward BRA over code that holds no label becomes an if block around that code, closed right before the
     // target's case label, instead of a round trip through the switch (state machine). Nested ones end at the same
     // label. Fewer dispatches; and NVIDIA (RTX 5070) lost the device on one such round trip: an effect vertex shader
-    // of the opening cutscene (frame ~3300, "ip invalid" fault; bisected with ODYSSEY_VS_HACK), fine on AMD.
+    // of the opening cutscene (frame ~3300, "ip invalid" fault; bisected with CTOAD_VS_HACK), fine on AMD.
     uint16_t *close_at = blk_of ? calloc(end + 4, sizeof *close_at) : NULL;
     c->label = label;
     for (size_t i = 0; i < end && !c->fail; i++) {

@@ -4,8 +4,8 @@
 //
 // Everything runs on a thread of its own, which wakes once a second: the game never waits for Discord. Without a
 // Discord client (or with the setting off) it only tries to connect every 15 s. The setting "Discord activity"
-// (discord_presence) turns it off at once (closing the connection clears the activity); ODYSSEY_DISCORD=0 never
-// starts the thread. ODYSSEY_DISCORD_ID=<id> uses another Discord application (its "logo" art asset is the picture).
+// (discord_presence) turns it off at once (closing the connection clears the activity); CTOAD_DISCORD=0 never
+// starts the thread. CTOAD_DISCORD_ID=<id> uses another Discord application (its "logo" art asset is the picture).
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -189,7 +189,7 @@ static void json_text(char *out, size_t size, const char *s) {
 }
 
 static const char *client_id(void) {
-    const char *e = getenv("ODYSSEY_DISCORD_ID");
+    const char *e = getenv("CTOAD_DISCORD_ID");
     return e && *e ? e : DISCORD_CLIENT_ID;
 }
 
@@ -270,9 +270,9 @@ static void *presence_thread(void *arg) {
 }
 
 static void start_once(void) {
-    const char *e = getenv("ODYSSEY_DISCORD");
+    const char *e = getenv("CTOAD_DISCORD");
     if (e && *e && !atoi(e)) {
-        LOG("[discord] off (ODYSSEY_DISCORD=0)\n");
+        LOG("[discord] off (CTOAD_DISCORD=0)\n");
         return;
     }
     pthread_t t;

@@ -688,7 +688,7 @@ Online multiplayer (SMOO-Plus) ||| 온라인 멀티플레이 (SMOO-Plus)
 Gives the game a network connection and runs a SMOO-Plus mod's code from mods/, for online co-op. ||| 게임에 네트워크 연결을 주고 mods/의 SMOO-Plus 모드 코드를 실행해 온라인 협동을 할 수 있게 합니다.
 Off (the default) unless you play SMOO-Plus online. ||| SMOO-Plus를 온라인으로 플레이하지 않는 한 끄기(기본값)입니다.
 One switch for the network and for SMOO-Plus: on, the game can reach the internet, as a Switch with a connection, and a SMOO-Plus mod in mods/ is loaded - its own game code is built at the next start (a few minutes, once) - so players can meet on a server. Off (the default): as a Switch with no connection, and the code of any code mod in mods/ is ignored (its files still apply). Applies the next time the game starts. ||| 네트워크와 SMOO-Plus를 위한 하나의 스위치입니다: 켜면 게임이 연결된 Switch처럼 인터넷에 연결되고, mods/의 SMOO-Plus 모드가 로드됩니다 - 모드의 게임 코드는 다음 시작 때 빌드됩니다(몇 분, 한 번) - 플레이어들이 서버에서 만날 수 있습니다. 끄면(기본값): 연결이 없는 Switch처럼 되고, mods/의 코드 모드 코드는 무시됩니다(파일은 그대로 적용됩니다). 다음에 게임을 시작할 때 적용됩니다.
-\n\nODYSSEY_ONLINE is set in this session's environment: this run goes by it, whatever this says. ||| \n\n이 세션의 환경에 ODYSSEY_ONLINE이 설정되어 있습니다: 이번 실행은 이 설정과 상관없이 그 값을 따릅니다.
+\n\nCTOAD_ONLINE is set in this session's environment: this run goes by it, whatever this says. ||| \n\n이 세션의 환경에 CTOAD_ONLINE이 설정되어 있습니다: 이번 실행은 이 설정과 상관없이 그 값을 따릅니다.
 \n\nRestart the game to apply. ||| \n\n게임을 다시 시작하면 적용됩니다.
 Your name for other players on an online mod's server, as your Switch account's nickname. Up to 32 characters; empty: Link. Applies the next time the game starts. ||| 온라인 모드의 서버에서 다른 플레이어에게 보이는 이름으로, Switch 계정 닉네임과 같습니다. 최대 32자; 비우면: Link. 다음에 게임을 시작할 때 적용됩니다.
 \n\nNeeds Online multiplayer (SMOO-Plus) on. ||| \n\n온라인 멀티플레이 (SMOO-Plus)를 켜야 합니다.

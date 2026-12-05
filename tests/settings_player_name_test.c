@@ -1,6 +1,6 @@
 // The account nickname setting (runtime/settings.c settings_player_name, the menu's Mods tab "Player name";
 // runtime/services/acc.c serves it as the account's nickname): the 32-byte UTF-8 cut (a character is never split),
-// the order ODYSSEY_PLAYER_NAME > the setting > "Link" (vanilla), and `player_name`'s line in settings.ini - an empty
+// the order CTOAD_PLAYER_NAME > the setting > "Link" (vanilla), and `player_name`'s line in settings.ini - an empty
 // value saved empty and loaded back empty, spaces inside a name kept, and the name kept by "Restore defaults". The
 // real settings.c runs; what the app is around it is below.
 // Run: make test-settings-player-name (tests/settings_player_name_test.c, the Makefile's test-* targets).
@@ -92,7 +92,7 @@ static void round_trip(void) {
 
 static void names(void) {
     // vanilla: no variable, empty setting: Link
-    unsetenv("ODYSSEY_PLAYER_NAME");
+    unsetenv("CTOAD_PLAYER_NAME");
     assert(!strcmp(name_now(""), "Link"));
     // the setting, as typed
     assert(!strcmp(name_now("Player One"), "Player One"));
@@ -113,11 +113,11 @@ static void names(void) {
     // a 34-byte one (32 ASCII + U+00C1): the setting keeps the 32 ASCII alone, the character out whole
     assert(!strcmp(name_now("ABCDEFGHIJKLMNOPQRSTUVWXYZ012345\xc3\x81"), "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"));
     // the variable first, for one run, when it isn't empty
-    setenv("ODYSSEY_PLAYER_NAME", "From Env", 1);
+    setenv("CTOAD_PLAYER_NAME", "From Env", 1);
     assert(!strcmp(name_now("From Setting"), "From Env"));
     // the variable's too: 32 bytes at most, never splitting a UTF-8 character (the cut used to leave a lone \xc3):
     // 31 ASCII + U+00C1 (33): the character is left out whole, 31 bytes
-    setenv("ODYSSEY_PLAYER_NAME", "ABCDEFGHIJKLMNOPQRSTUVWXYZ01234\xc3\x81", 1);  // 31 + 2 = 33
+    setenv("CTOAD_PLAYER_NAME", "ABCDEFGHIJKLMNOPQRSTUVWXYZ01234\xc3\x81", 1);  // 31 + 2 = 33
     {   // (the first 31 bytes, and not the lone lead byte a straight 32-byte cut left)
         char got[64];
         snprintf(got, sizeof got, "%s", name_now(""));
@@ -126,16 +126,16 @@ static void names(void) {
         assert(n <= 32 && (unsigned char)got[n - 1] != 0xc3);
     }
     // 30 ASCII + U+00C1 + U+1F600 (36): the emoji doesn't fit (30 + 2 = 32 is whole), so 32
-    setenv("ODYSSEY_PLAYER_NAME", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123\xc3\x81\xf0\x9f\x98\x80", 1);
+    setenv("CTOAD_PLAYER_NAME", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123\xc3\x81\xf0\x9f\x98\x80", 1);
     assert(!strcmp(name_now(""), "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123\xc3\x81"));
     // 29 ASCII + U+1F600 (33): the emoji is left out whole, 29 bytes
-    setenv("ODYSSEY_PLAYER_NAME", "ABCDEFGHIJKLMNOPQRSTUVWXYZ012\xf0\x9f\x98\x80", 1);
+    setenv("CTOAD_PLAYER_NAME", "ABCDEFGHIJKLMNOPQRSTUVWXYZ012\xf0\x9f\x98\x80", 1);
     assert(!strcmp(name_now(""), "ABCDEFGHIJKLMNOPQRSTUVWXYZ012"));
     // 28 ASCII + U+1F600 (32): whole
-    setenv("ODYSSEY_PLAYER_NAME", "ABCDEFGHIJKLMNOPQRSTUVWXYZ01\xf0\x9f\x98\x80", 1);
+    setenv("CTOAD_PLAYER_NAME", "ABCDEFGHIJKLMNOPQRSTUVWXYZ01\xf0\x9f\x98\x80", 1);
     assert(!strcmp(name_now(""), "ABCDEFGHIJKLMNOPQRSTUVWXYZ01\xf0\x9f\x98\x80"));
     // three ASCII + 31 U+00C1 (65): 3 + 14 x 2 = 31 (the 15th ends at 33)
-    setenv("ODYSSEY_PLAYER_NAME", "ABC\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81"
+    setenv("CTOAD_PLAYER_NAME", "ABC\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81"
                                   "\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81"
                                   "\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81\xc3\x81", 1);
     {   // (3 ASCII + 14 x 2 bytes: the 15th character would end at 33, so nothing of it)
@@ -146,13 +146,13 @@ static void names(void) {
         for (size_t q = 3; q < gl; q += 2) assert((unsigned char)got[q] == 0xc3 && (unsigned char)got[q + 1] == 0x81);
     }
     // longer than 32 bytes: 32
-    setenv("ODYSSEY_PLAYER_NAME", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789xyz", 1);
+    setenv("CTOAD_PLAYER_NAME", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789xyz", 1);
     assert(!strcmp(name_now(""), "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"));
     // an empty variable: the setting's
-    setenv("ODYSSEY_PLAYER_NAME", "", 1);
+    setenv("CTOAD_PLAYER_NAME", "", 1);
     assert(!strcmp(name_now("From Setting"), "From Setting"));
     // no variable, empty setting: Link
-    unsetenv("ODYSSEY_PLAYER_NAME");
+    unsetenv("CTOAD_PLAYER_NAME");
     assert(!strcmp(name_now(""), "Link"));
     // vanilla: the console has no network (the name says nothing of it)
     assert(!settings_online());
@@ -178,9 +178,9 @@ int main(void) {
     snprintf(g_dir, sizeof g_dir, "/tmp/sopr-settings-name-XXXXXX");
     assert(mkdtemp(g_dir));
     snprintf(g_file, sizeof g_file, "%s/settings.ini", g_dir);
-    setenv("ODYSSEY_SETTINGS", g_file, 1);
-    unsetenv("ODYSSEY_PLAYER_NAME");
-    unsetenv("ODYSSEY_ONLINE");
+    setenv("CTOAD_SETTINGS", g_file, 1);
+    unsetenv("CTOAD_PLAYER_NAME");
+    unsetenv("CTOAD_ONLINE");
     g_first = g_settings;
     round_trip();
     names();

@@ -180,7 +180,7 @@ static bool last_error_line(char *out, size_t n) {
 
 // The PC's free memory when it is nearly gone (a crash then is most likely an allocation that failed): MB left, or -1
 static long long memory_low_mb(void) {
-    if (getenv("ODYSSEY_TEST_MEMORY_LOW")) return 42;  // (tests: as if memory had run out)
+    if (getenv("CTOAD_TEST_MEMORY_LOW")) return 42;  // (tests: as if memory had run out)
 #ifdef _WIN32
     MEMORYSTATUSEX m = {.dwLength = sizeof m};
     if (!GlobalMemoryStatusEx(&m)) return -1;
@@ -683,8 +683,8 @@ void diagnostics_fatal_dialog(const char *message) {
         {0, 2, "Show report file"}};
     SDL_MessageBoxData box = {.flags = SDL_MESSAGEBOX_ERROR, .title = "Captain Toad PC Recomp",
         .message = text, .numbuttons = saved ? 3 : 1, .buttons = buttons};
-    // (ODYSSEY_TEST_CRASH_DIALOG=copy / show / close: tests press that button without showing the box)
-    const char *test = getenv("ODYSSEY_TEST_CRASH_DIALOG");
+    // (CTOAD_TEST_CRASH_DIALOG=copy / show / close: tests press that button without showing the box)
+    const char *test = getenv("CTOAD_TEST_CRASH_DIALOG");
     for (int round = 0; round < 8; round++) {
         int selected = 0;
         if (test && *test) {

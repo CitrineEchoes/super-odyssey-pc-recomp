@@ -15,9 +15,9 @@
 #define SETTINGS_FILE settings_file()
 
 // The settings file: settings.ini in the data root (before 0.4.1: powermoon.ini, renamed at the first start - the
-// name came from the project's first name). ODYSSEY_SETTINGS=<path>: another file (test runs never touch the player's).
+// name came from the project's first name). CTOAD_SETTINGS=<path>: another file (test runs never touch the player's).
 static const char *settings_file(void) {
-    const char *e = getenv("ODYSSEY_SETTINGS");
+    const char *e = getenv("CTOAD_SETTINGS");
     if (e && *e) return e;
     static bool moved;
     if (!moved) {
@@ -123,7 +123,7 @@ Settings g_settings = {
 volatile bool g_app_unfocused;
 
 // The Steam Deck's first start (no settings file yet): the same settings as everywhere else, fitted to its screen - its
-// own 1280 x 800 rendered and shown 1:1 (100%) and filled: the game's view made 16:10 (runtime/hle/odyssey_wide.c)
+// own 1280 x 800 rendered and shown 1:1 (100%) and filled: the game's view made 16:10
 // instead of 16:9 with bars, the HUD at the picture's edges. (The battery saver's lighter settings - 75% with FSR 1,
 // the game's handheld rendering - were the Deck's defaults before 2026-11-16; owner: one set of defaults.)
 static void settings_steam_deck(void) {
@@ -137,19 +137,19 @@ static void settings_steam_deck(void) {
 bool settings_game_dynres(void) {
     static int v = -1;
     if (v < 0) {
-        const char *e = getenv("ODYSSEY_GAME_DYNRES");
+        const char *e = getenv("CTOAD_GAME_DYNRES");
         v = e && *e ? atoi(e) != 0 : g_settings.game_dynres;
     }
     return v;
 }
-// The console's network - the setting, or ODYSSEY_ONLINE=0 / 1 for one run (read once).
+// The console's network - the setting, or CTOAD_ONLINE=0 / 1 for one run (read once).
 // Vanilla is off: nn::nifm says the network is unavailable, so the game's online features carry on offline
 // (hle/nifm.c). bsd:u, bsd:s and sfdnsres are the socket and resolver services themselves and serve whatever the game asks
 // them for, as on the console.
 bool settings_online(void) {
     static int v = -1;
     if (v < 0) {
-        const char *e = getenv("ODYSSEY_ONLINE");
+        const char *e = getenv("CTOAD_ONLINE");
         v = e && *e ? atoi(e) != 0 : g_settings.online;
     }
     return v;
@@ -157,7 +157,7 @@ bool settings_online(void) {
 bool settings_handheld(void) {
     static int h = -1;
     if (h < 0) {
-        const char *e = getenv("ODYSSEY_HANDHELD");
+        const char *e = getenv("CTOAD_HANDHELD");
         h = e && *e ? atoi(e) != 0 : g_settings.console_mode == CONSOLE_HANDHELD;
     }
     return h;
@@ -183,7 +183,7 @@ static size_t utf8_cut(const char *s, char *out, size_t cap) {
     out[cut] = 0;
     return cut;
 }
-// The account nickname (services/acc.c): ODYSSEY_PLAYER_NAME, else the setting, else "Link" - the vanilla Switch's -
+// The account nickname (services/acc.c): CTOAD_PLAYER_NAME, else the setting, else "Link" - the vanilla Switch's -
 // cut to what a server is shown (the Switch's account nickname: 32 bytes of UTF-8, never a character split). Read once,
 // as the game asks for it at boot: a change applies at the next start. Cut from the source: a snprintf
 // into a buffer first leaves a longer name's character's first byte at its end.
@@ -192,7 +192,7 @@ static bool g_player_name_read;  // (file scope: tests/settings_player_name_test
 const char *settings_player_name(void) {
     if (!g_player_name_read) {
         g_player_name_read = true;
-        const char *e = getenv("ODYSSEY_PLAYER_NAME");
+        const char *e = getenv("CTOAD_PLAYER_NAME");
         utf8_cut(e && *e ? e : g_settings.player_name[0] ? g_settings.player_name : "Link", g_player_name, sizeof g_player_name - 1);
     }
     return g_player_name;
@@ -240,7 +240,7 @@ static int named_option(const char *value, const char *const *options, int count
 static int g_aniso_start = -1;
 int settings_aniso_at_start(void) {
     if (g_aniso_start < 0) {
-        const char *e = getenv("ODYSSEY_ANISO");  // (tests: ODYSSEY_ANISO=0 / 2 / 4 / 8 / 16)
+        const char *e = getenv("CTOAD_ANISO");  // (tests: CTOAD_ANISO=0 / 2 / 4 / 8 / 16)
         g_aniso_start = e ? atoi(e) : g_settings.aniso;
         if (g_aniso_start != 2 && g_aniso_start != 4 && g_aniso_start != 8 && g_aniso_start != 16) g_aniso_start = 0;
     }
@@ -300,8 +300,7 @@ void settings_load(void) {
     // Steam Deck: fitted to its screen unless chosen otherwise (the settings file, read below, wins)
     if (plat_is_steam_deck()) settings_steam_deck();
     FILE *f = fopen(SETTINGS_FILE, "r");
-    if (!f && !getenv("ODYSSEY_SETTINGS")) f = fopen("odyssey.ini", "r");  // (the settings of the earlier builds)
-    if (!f && !getenv("ODYSSEY_SETTINGS")) f = fopen("larecomp.ini", "r");
+    if (!f && !getenv("CTOAD_SETTINGS")) f = fopen("larecomp.ini", "r");
     if (!f) return;
     char line[700];
     bool mouse_vertical_set = false;
@@ -712,9 +711,9 @@ void settings_save(void) {
 }
 
 // Low memory: chosen, or Auto on a PC with less than 12 GB of RAM (an 8 GB laptop - its integrated GPU's memory is that
-// RAM too). ODYSSEY_LOW_MEMORY=1 / 0 decides for tests.
+// RAM too). CTOAD_LOW_MEMORY=1 / 0 decides for tests.
 bool settings_low_memory(void) {
-    const char *e = getenv("ODYSSEY_LOW_MEMORY");
+    const char *e = getenv("CTOAD_LOW_MEMORY");
     if (e && *e) return atoi(e) != 0;
     if (g_settings.memory != MEMORY_AUTO) return g_settings.memory == MEMORY_LOW;
     static int low = -1;

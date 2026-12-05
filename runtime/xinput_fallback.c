@@ -3,7 +3,7 @@
 // virtual gamepad fed from XInputGetState, so the game sees it like any other. Only while SDL lists no controller of
 // its own for 2 s: a controller SDL sees is used as before, and the fallback's goes away as soon as SDL lists one (no
 // doubled input). The same way Super3D's 0.4.0 fixed it for its players.
-// ODYSSEY_XINPUT_FALLBACK=0: off; =force: also while SDL lists controllers (tests); ODYSSEY_XINPUT_TEST=1 (tests): a
+// CTOAD_XINPUT_FALLBACK=0: off; =force: also while SDL lists controllers (tests); CTOAD_XINPUT_TEST=1 (tests): a
 // pretend XInput pad in slot 0 that presses B every second, for a machine without one.
 #include "xinput_fallback.h"
 
@@ -147,9 +147,9 @@ void xinput_fallback_start(void) {
     static bool started;
     if (started) return;
     started = true;
-    const char *e = getenv("ODYSSEY_XINPUT_FALLBACK");
+    const char *e = getenv("CTOAD_XINPUT_FALLBACK");
     if (e && !strcmp(e, "0")) return;
-    g_test = getenv("ODYSSEY_XINPUT_TEST") && atoi(getenv("ODYSSEY_XINPUT_TEST"));
+    g_test = getenv("CTOAD_XINPUT_TEST") && atoi(getenv("CTOAD_XINPUT_TEST"));
     if (!g_test && !load_xinput()) { LOG("[input] XInput fallback: no XInput on this PC\n"); return; }
     SDL_Thread *t = SDL_CreateThread(run, "xinput-fallback", e && !strcmp(e, "force") ? (void *)1 : NULL);
     if (t) SDL_DetachThread(t);

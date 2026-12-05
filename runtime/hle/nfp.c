@@ -10,7 +10,7 @@
 // reads GetTagInfo and GetModelInfo, and waits for the tag to leave (the deactivate event, TagRemoved) before it
 // searches again. The game searches only while its "touch an amiibo" prompt is up (D-pad Right held in play, or an
 // amiibo question from Uncle amiibo): the chosen figure is "touched" 0.7 s into each search, stays a moment after it
-// was read, and is lifted. ODYSSEY_AMIIBO=<1..> overrides the setting, ODYSSEY_AMIIBO_ID=<16 hex digits> the figure's id (tests).
+// was read, and is lifted. CTOAD_AMIIBO=<1..> overrides the setting, CTOAD_AMIIBO_ID=<16 hex digits> the figure's id (tests).
 // (Waluigi's character id was 0x0018 until 2026-11-27: the game took him for an unknown figure, #164; 0x0014 gives the
 // same reaction as the other Mario figures - tested in the Moon Kingdom.)
 #include <pthread.h>
@@ -59,7 +59,7 @@ static int touched;                    // the figure on the reader (index)
 
 static int figure(void) {
     static int env = -1;
-    if (env < 0) { const char *e = getenv("ODYSSEY_AMIIBO"); env = e ? atoi(e) : 0; }
+    if (env < 0) { const char *e = getenv("CTOAD_AMIIBO"); env = e ? atoi(e) : 0; }
     int f = env > 0 ? env : g_settings.amiibo;
     return f > 0 && f < NFIG ? f : 0;
 }
@@ -162,8 +162,8 @@ HLE_FUNC("_ZN2nn3nfp12GetModelInfoEPNS0_9ModelInfoERKNS0_12DeviceHandleE", nfp_g
     if (ok) {
         uint8_t *m = (uint8_t *)(uintptr_t)c->x[0];
         const uint8_t *id = k_figures[touched].id;
-        uint8_t over[8];  // (ODYSSEY_AMIIBO_ID=<16 hex digits>, tests: that id instead of the table's)
-        const char *oe = getenv("ODYSSEY_AMIIBO_ID");
+        uint8_t over[8];  // (CTOAD_AMIIBO_ID=<16 hex digits>, tests: that id instead of the table's)
+        const char *oe = getenv("CTOAD_AMIIBO_ID");
         if (oe && strlen(oe) == 16) {
             for (int i = 0; i < 8; i++) { char b[3] = {oe[2 * i], oe[2 * i + 1], 0}; over[i] = (uint8_t)strtoul(b, NULL, 16); }
             id = over;

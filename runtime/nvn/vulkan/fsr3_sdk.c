@@ -71,14 +71,14 @@ void vk_fsr3_init(void) {
     // runtime offers its 4.x provider too. 0.4.1 to 1.0.5 took it on RDNA 4 only: on an RX 6700 XT the picture broke
     // whenever the game changed its render size (#66) - the context was made for one render size and a frame of
     // another wasn't upscaled at all (vk_fsr3_dispatch: now the largest size, the real one each frame, history reset).
-    // ODYSSEY_FSR4_ANY_GPU=1: also on another vendor's GPU; =0: RDNA 4 only, as before (tests).
+    // CTOAD_FSR4_ANY_GPU=1: also on another vendor's GPU; =0: RDNA 4 only, as before (tests).
     {
-        const char *e = getenv("ODYSSEY_FSR4_ANY_GPU");
+        const char *e = getenv("CTOAD_FSR4_ANY_GPU");
         uint32_t vendor = g_vk.props.vendorID, id = g_vk.props.deviceID;
         bool rdna4 = vendor == 0x1002 && id >= 0x7550 && id <= 0x75ff;
         bool ok = e ? (atoi(e) ? true : rdna4) : vendor == 0x1002;
         if (fsr.version[1] && !ok) {
-            LOG("[fsr4] offered for %04x:%04x: FSR 3.1 instead%s\n", vendor, id, e ? " (ODYSSEY_FSR4_ANY_GPU=0)" : "");
+            LOG("[fsr4] offered for %04x:%04x: FSR 3.1 instead%s\n", vendor, id, e ? " (CTOAD_FSR4_ANY_GPU=0)" : "");
             fsr.version[1] = 0;
         }
     }
@@ -190,7 +190,7 @@ bool vk_fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *f) {
 // frame between each two we present, paced evenly. Each frame we present must come with its depth and motion vectors
 // (vk_fg_prepare, from the temporal upscaler's inputs) under the same frame ID as its configuration (vk_fg_present);
 // a frame without them (menus, loading, no 3D scene found) is presented with generation off.
-// The game still renders 60 FPS: with VSync on, 120 on a 120 Hz+ display. ODYSSEY_FG=0/1 overrides the setting.
+// The game still renders 60 FPS: with VSync on, 120 on a 120 Hz+ display. CTOAD_FG=0/1 overrides the setting.
 static struct {
     ffxContext sc_ctx, fg_ctx;          // the swapchain context, the frame generation context
     VkSwapchainKHR sc;                  // the frame generation swapchain
@@ -203,7 +203,7 @@ static struct {
 
 static int fg_env(void) {
     static int v = -2;
-    if (v == -2) { const char *e = getenv("ODYSSEY_FG"); v = e && *e ? atoi(e) != 0 : -1; }
+    if (v == -2) { const char *e = getenv("CTOAD_FG"); v = e && *e ? atoi(e) != 0 : -1; }
     return v;
 }
 bool vk_fg_wanted(void) {

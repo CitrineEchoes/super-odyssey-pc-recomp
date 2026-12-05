@@ -19,19 +19,19 @@
 // going away during the frame make the whole frame a cut: no in-between images, the frame shows as it is. The
 // shadow pass's light block and its fragment-stage copies snap together, as one light.
 //
-//   ODYSSEY_INTERP=on|measure|off   override the setting (measure: log and match only, no extra images)
-//   ODYSSEY_INTERP_CUT=<d>          the jump distance (default 300 world units: Odyssey's centimetres)
-//   ODYSSEY_INTERP_STAGES=<m>       which stages' uniforms are blended: 1 vertex, 2 fragment, 3 both (default 3: with
+//   CTOAD_INTERP=on|measure|off   override the setting (measure: log and match only, no extra images)
+//   CTOAD_INTERP_CUT=<d>          the jump distance (default 300 world units: Odyssey's centimetres)
+//   CTOAD_INTERP_STAGES=<m>       which stages' uniforms are blended: 1 vertex, 2 fragment, 3 both (default 3: with
 //                                    the vertex stage's only, the shadow maps - drawn again with blended light matrices -
 //                                    were read with the game frame's matrices in the fragment stage: Mabe Village's
 //                                    cast shadows faded / dithered in the in-betweens)
-//   ODYSSEY_INTERP_LOG=<s>          stats line period in seconds (default 2; 0: none)
-//   ODYSSEY_INTERP_LOG_CUTS=1       log each frame cut and why
-//   ODYSSEY_INTERP_SNAP=elem        a jumping buffer snaps per element (default: the whole buffer shows this frame)
-//   ODYSSEY_INTERP_TOGGLE=0         blend values that alternate every frame too (default: they keep this frame's value)
-//   research: ODYSSEY_INTERP_LOG_MOVES=<d> [_FROM=<frame>] logs uniform buffers whose elements moved more than d in one
-//   frame; ODYSSEY_INTERP_DUMP=<frame>:<path> writes both frames' draws and uniform copies as text at that frame;
-//   ODYSSEY_INTERP_LOG_KEYS=1 (renderer.m) logs each draw key's components once
+//   CTOAD_INTERP_LOG=<s>          stats line period in seconds (default 2; 0: none)
+//   CTOAD_INTERP_LOG_CUTS=1       log each frame cut and why
+//   CTOAD_INTERP_SNAP=elem        a jumping buffer snaps per element (default: the whole buffer shows this frame)
+//   CTOAD_INTERP_TOGGLE=0         blend values that alternate every frame too (default: they keep this frame's value)
+//   research: CTOAD_INTERP_LOG_MOVES=<d> [_FROM=<frame>] logs uniform buffers whose elements moved more than d in one
+//   frame; CTOAD_INTERP_DUMP=<frame>:<path> writes both frames' draws and uniform copies as text at that frame;
+//   CTOAD_INTERP_LOG_KEYS=1 (renderer.m) logs each draw key's components once
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -46,23 +46,23 @@
 bool g_interp_log, g_interp_replaying;
 uint64_t g_interp_present_frame;
 
-// (the logs' level name: Odyssey keeps no such global - its stage scene is logged by hle/odyssey_warp.c)
+// (the logs' level name: Odyssey keeps no such global - its stage scene was logged by the base's warp hooks)
 const char *game_level_name(void) { return "-"; }
 
 int interp_wanted(void) {
     static int env = -2;
     if (env == -2) {
-        const char *e = getenv("ODYSSEY_INTERP");
+        const char *e = getenv("CTOAD_INTERP");
         env = !e || !*e ? -1 : !strcmp(e, "measure") ? INTERP_MEASURE
             : (!strcmp(e, "0") || !strcmp(e, "off")) ? INTERP_OFF : INTERP_ON;
-        if (env >= 0) LOG("[interp] ODYSSEY_INTERP=%s\n", e);
+        if (env >= 0) LOG("[interp] CTOAD_INTERP=%s\n", e);
     }
     if (env >= 0) return env;
 #ifdef __APPLE__
     return INTERP_OFF;  // (the Vulkan backend's so far: vulkan/exec.c, device.c)
 #else
     // (the menu's "120 FPS interpolation" is gone since 2026-11-16, owner: it lost the GPU device - every run on game
-    // 1.0.0 in a test, #40 / #72 on 1.4.1 and 1.0.0; Frame rate 72-240 draws real frames instead. Only ODYSSEY_INTERP,
+    // 1.0.0 in a test, #40 / #72 on 1.4.1 and 1.0.0; Frame rate 72-240 draws real frames instead. Only CTOAD_INTERP,
     // above, turns it on now - for tests.)
     return INTERP_OFF;
 #endif
@@ -600,8 +600,8 @@ const void *interp_cbuf(int stage, int k, int slot, const void *src, uint64_t si
         if (c->stage != stage || c->slot != slot || c->size != size) { st_replay_cb_miss++; return src; }
         rp_cb++;
         extern bool g_debug_frame;
-        static int dbg_cb = -1;  // ODYSSEY_INTERP_DEBUG_CB=<n> (research, a replay debug frame): each block's first n
-        if (dbg_cb < 0) dbg_cb = getenv("ODYSSEY_INTERP_DEBUG_CB") ? atoi(getenv("ODYSSEY_INTERP_DEBUG_CB")) : 0;
+        static int dbg_cb = -1;  // CTOAD_INTERP_DEBUG_CB=<n> (research, a replay debug frame): each block's first n
+        if (dbg_cb < 0) dbg_cb = getenv("CTOAD_INTERP_DEBUG_CB") ? atoi(getenv("CTOAD_INTERP_DEBUG_CB")) : 0;
         if (g_debug_frame && dbg_cb && stage <= 1) {  // values: blended (used), this frame's, the previous frame's
             const float *u = (const float *)(c->blend >= 0 ? blend_bytes + c->blend : cur->bytes + c->off),
                         *b = (const float *)(cur->bytes + c->off), *a = c->prev_off >= 0 ? (const float *)(prev->bytes + c->prev_off) : NULL;
@@ -677,12 +677,12 @@ static float cut_threshold(void) {
     static float c = -1;
     // (Odyssey's world is in centimetres: Mario runs ~14 a frame, the camera orbits ~1000-2000 away - its view matrix's
     // translation moves ~130 a frame as it starts turning; a warp moves thousands. LA's 4 made every turn a cut.)
-    if (c < 0) { const char *e = getenv("ODYSSEY_INTERP_CUT"); c = e ? (float)atof(e) : 300.0f; }
+    if (c < 0) { const char *e = getenv("CTOAD_INTERP_CUT"); c = e ? (float)atof(e) : 300.0f; }
     return c;
 }
 static int blend_stages(void) {
     static int m = -1;
-    if (m < 0) { const char *e = getenv("ODYSSEY_INTERP_STAGES"); m = e ? atoi(e) : 3; }
+    if (m < 0) { const char *e = getenv("CTOAD_INTERP_STAGES"); m = e ? atoi(e) : 3; }
     return m;
 }
 
@@ -695,7 +695,7 @@ static const char *const cut_name[9] = {"level/forced", "no previous frame", "fe
 static void log_cut(int why, const char *more) {
     s_cuts[why]++;
     static int on = -1;
-    if (on < 0) on = getenv("ODYSSEY_INTERP_LOG_CUTS") != NULL;
+    if (on < 0) on = getenv("CTOAD_INTERP_LOG_CUTS") != NULL;
     extern const char *game_level_name(void);
     if (on) LOG("[interp-cut] f%llu %s: %s%s\n", (unsigned long long)s_frame_no, game_level_name(), cut_name[why], more ? more : "");
 }
@@ -724,11 +724,11 @@ bool interp_replays_allowed(uint64_t frame, uint64_t game_frame) {
     return true;
 }
 
-// ODYSSEY_INTERP_DUMP=<frame>:<path> (research): both frames' draws and uniform copies (with their guest addresses) as
+// CTOAD_INTERP_DUMP=<frame>:<path> (research): both frames' draws and uniform copies (with their guest addresses) as
 // text at present frames frame .. frame + 2 (<path>.0 .. .2)
 static void dump_frames(void) {
     static long df = -1; static char dpath[256];
-    if (df < 0) { const char *e = getenv("ODYSSEY_INTERP_DUMP"); df = 0; if (e) sscanf(e, "%ld:%255s", &df, dpath); }
+    if (df < 0) { const char *e = getenv("CTOAD_INTERP_DUMP"); df = 0; if (e) sscanf(e, "%ld:%255s", &df, dpath); }
     if (df && (long)g_interp_present_frame >= df && (long)g_interp_present_frame < df + 3) {  // (3 frames: N-1 .. N+2)
         char path[300];
         snprintf(path, sizeof path, "%s.%ld", dpath, (long)g_interp_present_frame - df);
@@ -875,11 +875,11 @@ bool interp_frame_begin(InterpFrame *f) {
             cc->maxd = maxd;
             moves_put(cur, cc->off, maxd);
             if (cc->slot <= 1) cls_put(cur, cc, maxd);
-            {   // ODYSSEY_INTERP_LOG_MOVES=<d>: buffers whose elements moved more than d in one frame (research:
+            {   // CTOAD_INTERP_LOG_MOVES=<d>: buffers whose elements moved more than d in one frame (research:
                 // draws matched to another object of the same mesh)
-                static float lm = -2; static int nlm; static long lmf;  // ODYSSEY_INTERP_LOG_MOVES_FROM=<frame>
-                if (lm < -1) { const char *e = getenv("ODYSSEY_INTERP_LOG_MOVES"); lm = e ? (float)atof(e) : -1;
-                               e = getenv("ODYSSEY_INTERP_LOG_MOVES_FROM"); lmf = e ? atol(e) : 0; }
+                static float lm = -2; static int nlm; static long lmf;  // CTOAD_INTERP_LOG_MOVES_FROM=<frame>
+                if (lm < -1) { const char *e = getenv("CTOAD_INTERP_LOG_MOVES"); lm = e ? (float)atof(e) : -1;
+                               e = getenv("CTOAD_INTERP_LOG_MOVES_FROM"); lmf = e ? atol(e) : 0; }
                 if (lm >= 0 && maxd > lm && (long)s_frame_no >= lmf && nlm++ < 40000) {
                     uint32_t mq = 0; for (uint32_t z = 0; z < nf; z++) if (blendable(a[z], b[z]) && fabsf(b[z] - a[z]) == maxd) { mq = z; break; }
                     LOG("[interp-move] f%llu draw %u occ %u key %016llx stage %d slot %d size %u ncb %u: maxd %g at elem %u (%g -> %g) far %d\n",
@@ -895,9 +895,9 @@ bool interp_frame_begin(InterpFrame *f) {
             q = jq;
             cc->snap = jump;
             if (jump) {
-                static int nlog;  // ODYSSEY_INTERP_LOG_JUMPS=<frame>: log jumping buffers from that frame on
+                static int nlog;  // CTOAD_INTERP_LOG_JUMPS=<frame>: log jumping buffers from that frame on
                 static long from = -1;
-                if (from < 0) from = getenv("ODYSSEY_INTERP_LOG_JUMPS") ? atol(getenv("ODYSSEY_INTERP_LOG_JUMPS")) : 0;
+                if (from < 0) from = getenv("CTOAD_INTERP_LOG_JUMPS") ? atol(getenv("CTOAD_INTERP_LOG_JUMPS")) : 0;
                 if (from && (long)s_frame_no >= from && nlog++ < 3000)
                     LOG("[interp-jump] f%llu draw %u stage %d slot %d size %u elem %u: %g -> %g (moved %g, the frame before %g)\n",
                         (unsigned long long)s_frame_no, j, cc->stage, cc->slot, cc->size, q - 1, a[q - 1], b[q - 1], maxd, pm);
@@ -1106,11 +1106,11 @@ bool interp_prepare(float t) {
         uint32_t nf = cc->used / 4;
         // A buffer that jumped shows this frame's values whole (letsgo-recomp's rule: a matrix with some elements
         // snapped and others blended shears and shrinks the model; the earlier per-element snap did that).
-        // ODYSSEY_INTERP_SNAP=elem: the old per-element snap (research).
+        // CTOAD_INTERP_SNAP=elem: the old per-element snap (research).
         static int snap_elem = -1, toggles = -1;
         if (snap_elem < 0) {
-            const char *e = getenv("ODYSSEY_INTERP_SNAP"); snap_elem = e && !strcmp(e, "elem");
-            e = getenv("ODYSSEY_INTERP_TOGGLE"); toggles = !e || atoi(e);  // =0: blend toggling values too (research)
+            const char *e = getenv("CTOAD_INTERP_SNAP"); snap_elem = e && !strcmp(e, "elem");
+            e = getenv("CTOAD_INTERP_TOGGLE"); toggles = !e || atoi(e);  // =0: blend toggling values too (research)
         }
         if (cc->snap && !snap_elem) { memcpy(out, b, cc->size); cc->blend = (int64_t)blend_n; blend_n += (cc->size + 15) & ~15u; continue; }
         float cut = cut_threshold();
@@ -1126,8 +1126,8 @@ bool interp_prepare(float t) {
             // (a texture's frame, a mode): this frame's - unless the value took the same step the frame before (a
             // frame counter, 1127 -> 1128 every frame: time, blended). Dusklight never blends a texture-swap
             // animation (src/dusk/interp/material.cpp: a texNo track that changed is left at the sim frame's value).
-            static long log_rules = -1;  // ODYSSEY_INTERP_LOG_RULES=<frame> (research): the rules' decisions for 5 frames from there
-            if (log_rules < 0) { const char *e = getenv("ODYSSEY_INTERP_LOG_RULES"); log_rules = e ? atol(e) : 0; }
+            static long log_rules = -1;  // CTOAD_INTERP_LOG_RULES=<frame> (research): the rules' decisions for 5 frames from there
+            if (log_rules < 0) { const char *e = getenv("CTOAD_INTERP_LOG_RULES"); log_rules = e ? atol(e) : 0; }
             bool lr = log_rules && (long)s_frame_no >= log_rules && (long)s_frame_no < log_rules + 5;
             if (av == rintf(av) && bv == rintf(bv) && fabsf(d) >= 1.0f && (!a2 || (a2[q] == rintf(a2[q]) && av - a2[q] != d))) {
                 if (lr) LOG("[interp-rule] f%llu whole-number cb %u stage %d slot %d elem %u: %g, %g -> %g\n", (unsigned long long)s_frame_no, i, cc->stage, cc->slot, q, a2 ? a2[q] : NAN, av, bv);
@@ -1199,7 +1199,7 @@ void interp_frame_rotate(void) {
 
 void interp_log_stats(void) {
     static double every = -1, last;
-    if (every < 0) { const char *e = getenv("ODYSSEY_INTERP_LOG"); every = e ? atof(e) : 2.0; }
+    if (every < 0) { const char *e = getenv("CTOAD_INTERP_LOG"); every = e ? atof(e) : 2.0; }
     double now = plat_now_ns() / 1e9;
     if (every <= 0 || now - last < every) return;
     double dt = last ? now - last : every;

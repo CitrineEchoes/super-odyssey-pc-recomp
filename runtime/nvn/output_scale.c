@@ -8,8 +8,8 @@
 //   .75x / .50x / .25x  of Match display (scaled up to the window - with MetalFX on macOS when chosen)
 //   Dynamic        Match display, lowered in steps while the GPU can't hold 60 fps and raised again when it can
 //                  (each change reallocates the render targets: a short hitch, so it changes rarely, with hysteresis)
-// The image is 16:9 times `want` (the game's wide screen factor, runtime/hle/odyssey_wide.c: 1 = 16:9).
-// Test override: ODYSSEY_SCALE=<f> (render height = 1080 x f).
+// The image is 16:9 times `want` (the game's wide screen factor: 1 = 16:9).
+// Test override: CTOAD_SCALE=<f> (render height = 1080 x f).
 #include <math.h>
 #include <stdlib.h>
 
@@ -31,10 +31,10 @@ double output_game_h(void) { return settings_handheld() ? 720.0 : 900.0; }
 // block-compressed textures (layout pictures), images for compute stores, video decoding or linear CPU access (NVN
 // flags IMAGE, VIDEO_DECODE, LINEAR: they'd be written at guest coordinates), shadow maps and other squares, cube
 // maps, multisampled targets. The CPU can still fill one (a video frame): textures.c scales that in.
-// ODYSSEY_NO_SCALE=1: none (native size).
+// CTOAD_NO_SCALE=1: none (native size).
 bool output_scale_texture(const NvnTexture *t) {
     static int off = -1;
-    if (off < 0) off = getenv("ODYSSEY_NO_SCALE") != NULL;
+    if (off < 0) off = getenv("CTOAD_NO_SCALE") != NULL;
     if (off || (t->target != 1 && t->target != 4) || t->samples > 1 || (t->flags & (2 | 4)) || nvn_flags_linear(t->flags)) return false;
     if (!t->layout.fmt || t->layout.fmt->bw != 1 || t->width < 8 || t->height < 4) return false;
     float a = (float)t->width / (float)t->height;
@@ -83,7 +83,7 @@ double output_scale_dynamic_factor(void) { return g_dyn; }
 
 void output_scale(double dw, double dh, double want, double now, double gpu_ms, OutScale *o) {
     static double forced = -1;
-    if (forced < 0) forced = getenv("ODYSSEY_SCALE") ? atof(getenv("ODYSSEY_SCALE")) : 0;
+    if (forced < 0) forced = getenv("CTOAD_SCALE") ? atof(getenv("CTOAD_SCALE")) : 0;
     double shape = want > 0 ? want : 1.0;
     if (fabs(shape - 1.0) <= 0.005) shape = 1.0;
     // the image (16:9 x shape) fitted into the window: it fills a window of its shape, else bars

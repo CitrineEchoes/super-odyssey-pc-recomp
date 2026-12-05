@@ -1,7 +1,7 @@
 #!/bin/bash
 # Every 2 s: each thread of the game's process with its CPU use (% of one core) over those 2 s, the busiest first.
 OUT=$1
-while ! pid=$(pgrep -f "SuperOdysseyRecomp$|/SuperOdysseyRecomp " | head -1) || [ -z "$pid" ]; do sleep 1; done
+while ! pid=$(pgrep -f "CaptainToadRecomp$|/CaptainToadRecomp " | head -1) || [ -z "$pid" ]; do sleep 1; done
 declare -A prev
 while kill -0 $pid 2>/dev/null; do
     declare -A cur; line="$(date +%s)"

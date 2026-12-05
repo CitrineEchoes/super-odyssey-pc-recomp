@@ -1,13 +1,13 @@
 // Frame interpolation (runtime/nvn/interp.c): images between the game's own frames, made by running the frame's
 // command lists again with the per-draw uniforms blended between the previous frame and this one.
-// Video tab "Frame interpolation" (off by default); ODYSSEY_INTERP overrides it (tests).
+// Video tab "Frame interpolation" (off by default); CTOAD_INTERP overrides it (tests).
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 enum { INTERP_OFF = 0, INTERP_MEASURE = 1, INTERP_ON = 2 };
-// What's wanted now (the setting, or ODYSSEY_INTERP): the backend's present asks once per game frame.
+// What's wanted now (the setting, or CTOAD_INTERP): the backend's present asks once per game frame.
 int interp_wanted(void);
 
 // The executor's hooks (renderer.m). g_interp_log: the frame being executed is logged (draws + uniform copies);
@@ -55,4 +55,4 @@ uint32_t interp_handles(const uint64_t **out);
 void interp_replay_begin(void);
 void interp_replay_end(void);
 void interp_frame_rotate(void);           // (interpolation thread) after a frame: it becomes the previous one
-void interp_log_stats(void);  // (interpolation thread, per game frame) a line every ODYSSEY_INTERP_LOG seconds (default 2)
+void interp_log_stats(void);  // (interpolation thread, per game frame) a line every CTOAD_INTERP_LOG seconds (default 2)

@@ -18,8 +18,8 @@
 // went, both axes together, at once. It does so only where the stick would turn the camera: the update before left
 // +0x23c set (calcBaseAngle clears it while a player holds A, B, Y or ZR, as the game's stick rule), with a target.
 // The game's own reversed axes (al::CameraFlagCtrl: H at +0, V at +1; the poser's +0x88 -> +0x18) and the poser's
-// mirrored flag (+0x17d) apply as they do to the stick. ODYSSEY_MOUSE_DIRECT=0: the mouse is the right stick instead.
-// ODYSSEY_LOG_CAMERA=1 logs the angles.
+// mirrored flag (+0x17d) apply as they do to the stick. CTOAD_MOUSE_DIRECT=0: the mouse is the right stick instead.
+// CTOAD_LOG_CAMERA=1 logs the angles.
 static GuestFn original_brigade_update;
 static bool guest_ptr(uint64_t p, uint64_t size) { return p >= GUEST_LO && p < GUEST_HI - size; }
 static void brigade_update(Cpu *c) {
@@ -52,7 +52,7 @@ static void brigade_update(Cpu *c) {
             f[0xf0 / 4] = t;
         }
         static int lg = -1;
-        if (lg < 0) lg = getenv("ODYSSEY_LOG_CAMERA") != NULL;
+        if (lg < 0) lg = getenv("CTOAD_LOG_CAMERA") != NULL;
         static unsigned n;
         if (lg && n++ % 10 == 0)
             LOG("[ct-camera] mouse %.2f %.2f %s: yaw %.2f (shown %.2f), pitch %.2f (shown %.2f, range %.1f..%.1f)\n", dh,
@@ -80,7 +80,7 @@ static void stage_play(Cpu *c) {
 // opens the console's shop: here the game hung, no frame after the touch): the title menu (SeasonSelect) has its "VR"
 // and "eShop" buttons hidden - with the game's own ButtonSquareIconParts::hide, as it does itself in
 // SeasonSelect::appear - and not valid (+0x129, isValid), so the cursor, a click or a touch can't take it. Done after
-// each SeasonSelect::appear (virtual). The buttons' group: SeasonSelect +0x148. ODYSSEY_CT_VR=1 leaves VR's.
+// each SeasonSelect::appear (virtual). The buttons' group: SeasonSelect +0x148. CTOAD_CT_VR=1 leaves VR's.
 static GuestFn original_season_appear;
 static uint64_t hidden_names[2], get_button, button_hide;  // (guest strings: main's own "VR" / "eShop"; 0: kept)
 static void season_appear(Cpu *c) {
@@ -135,7 +135,7 @@ void ct_boot(void) {
         uint64_t app = loader_find_symbol("_ZN12SeasonSelect6appearEv");
         get_button = loader_find_symbol("_ZNK11ButtonGroup9getButtonEPKc");
         button_hide = loader_find_symbol("_ZN21ButtonSquareIconParts4hideEv");
-        const char *keep = getenv("ODYSSEY_CT_VR");
+        const char *keep = getenv("CTOAD_CT_VR");
         uint64_t vr = mm ? mm->base + 0xd0303e : 0, shop = mm ? mm->base + 0xcec41c : 0;
         if (vr && !memcmp((const void *)(uintptr_t)vr, "VR", 3) && !(keep && atoi(keep))) hidden_names[0] = vr;
         if (shop && !memcmp((const void *)(uintptr_t)shop, "eShop", 6)) hidden_names[1] = shop;
@@ -157,10 +157,10 @@ void ct_boot(void) {
     }
     if (nrv && (original_stage_play = dispatch_lookup(nrv))) hle_override(nrv, stage_play, "Captain Toad: a level is played");
     LOG("[ct] hooks: level play %s\n", original_stage_play ? "on" : "off (StageScene's play nerve not found)");
-    const char *e = getenv("ODYSSEY_MOUSE_DIRECT");
+    const char *e = getenv("CTOAD_MOUSE_DIRECT");
     uint64_t upd = loader_find_symbol("_ZN25CameraPoserKinopioBrigade6updateEv");
     if ((!e || atoi(e) != 0) && upd && (original_brigade_update = dispatch_lookup(upd)))
         hle_override(upd, brigade_update, "Captain Toad camera: the mouse turns it directly");
     else
-        LOG("[ct] mouse camera hook off (%s)\n", e && !atoi(e) ? "ODYSSEY_MOUSE_DIRECT=0" : "CameraPoserKinopioBrigade::update not found");
+        LOG("[ct] mouse camera hook off (%s)\n", e && !atoi(e) ? "CTOAD_MOUSE_DIRECT=0" : "CameraPoserKinopioBrigade::update not found");
 }

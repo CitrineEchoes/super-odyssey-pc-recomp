@@ -31,14 +31,14 @@ static inline int settings_display_height(int mode) {
 }
 // Anisotropic filtering of surface textures: ANISO_GAME keeps the level the game asks for, else 2x..16x
 enum { ANISO_GAME = 0 };
-// Frame rate: FPS_90 / FPS_120 draw 90 / 120 times a second with gameplay at its 60 (runtime/hle/odyssey_120.c); FPS_60
+// Frame rate: FPS_90 / FPS_120 draw 90 / 120 times a second with gameplay at its 60 (the Odyssey base's hooks, not ported); FPS_60
 // as on the Switch
 enum { FPS_60 = 0, FPS_90 = 1, FPS_120 = 2, FPS_72, FPS_100, FPS_144, FPS_165, FPS_180, FPS_240, FPS_80, FPS_AUTO, FPS_COUNT };  // (FPS_80: #239, a third of 240 Hz)
 int settings_fps_hz(int frame_rate);  // FPS_* -> frames per second (60, 90, 120, 72 ...; FPS_AUTO: from the display)
 int settings_game_hz(void);           // the chosen frame rate's frames per second
 extern volatile int g_display_hz;     // (the renderer) the display's refresh rate, whole Hz (0: not known)
 // The image in a window of another shape: 16:9 with bars, or (Vulkan) filling a wider window with more of the scene
-// at the sides (runtime/hle/odyssey_wide.c)
+// at the sides
 // or a fixed shape on any screen (bars where the screen's differs, as in PC games' aspect ratio options)
 enum { ASPECT_16_9 = 0, ASPECT_FILL = 1, ASPECT_16_10 = 2, ASPECT_21_9 = 3, ASPECT_32_9 = 4, ASPECT_4_3 = 5, ASPECT_COUNT };
 static const char *const ASPECT_NAMES[ASPECT_COUNT] = {"16:9", "fill", "16:10", "21:9", "32:9", "4:3"};
@@ -95,10 +95,10 @@ typedef struct {
     int aspect;          // ASPECT_*: the image in a window wider than 16:9
     int console_mode;    // CONSOLE_*: docked or handheld (the game's own rendering for each; next start)
     bool game_dynres;    // the game's own dynamic resolution (on: as on the Switch; off: always its full resolution)
-    bool frame_interp;   // always false: 120 FPS interpolation was removed (2026-11-16); ODYSSEY_INTERP for tests (nvn/interp.c)
+    bool frame_interp;   // always false: 120 FPS interpolation was removed (2026-11-16); CTOAD_INTERP for tests (nvn/interp.c)
     int hud_quality;     // 0 as the Switch (one bilinear tap), 1 high: the game's HUD, text and menus enlarged along
                          // smooth edges on screens larger than the Switch's (nvn/vulkan/exec.c hud_filter_strength,
-                         // maxwell/translate.c hudSample; ODYSSEY_HUD_QUALITY). It replaced hud_sharpen (0.4.4 - 0.5.4).
+                         // maxwell/translate.c hudSample; CTOAD_HUD_QUALITY). It replaced hud_sharpen (0.4.4 - 0.5.4).
     bool deband;         // smooth gradients: the game's final picture in half floats, dithered into the window (Vulkan:
                          // nvn/vulkan/textures.c vk_deband)
     float volume;        // master volume, 1 = 100%
@@ -130,14 +130,14 @@ typedef struct {
     int walk_speed;          // percent of a full tilt (15-90; at 10 a straight walk didn't register in the game) the left stick may reach while the walk modifier is held
     int amiibo;              // the virtual amiibo figure (runtime/hle/nfp.c k_figures; 0: none - no NFC reader)
     bool motion_blur;        // the game's blur while the camera turns (on: as the Switch; off: exec.c draw_, the HDR composite)
-    int fov;                 // field of view, percent of the game's (100-150; wider in tan space: hle/odyssey_draw.c)
+    int fov;                 // field of view, percent of the game's (100-150; wider in tan space)
     int shadow_soft;         // Shadow edges: 0 as the Switch, 1 soft (each shadow-map compare averaged: translate.c softShadow)
     bool snapshot_full_rate; // Snapshot Mode not held to 30 FPS (nvn/objects.c nvnQueuePresentTexture, #123)
     int mouse_smoothing;     // percent, 0..90: the mouse camera's movement averaged over recent samples (0: raw)
     bool rumble;         // the controller's vibration (the game's HD rumble: runtime/hle/input.c input_vibration)
     int rumble_strength;  // 25..100 (%): how strong the vibration is
     int switch2;          // Switch 2 controllers over Bluetooth LE (runtime/switch2*.c): 0 off, 1 on, 2 on and logs every
-                          // advertising device once; read at start (ODYSSEY_SWITCH2 overrides)
+                          // advertising device once; read at start (CTOAD_SWITCH2 overrides)
     // Each controller stick (runtime/hle/input.c stick_shape): the inner deadzone (percent of its travel that counts as
     // rest, 0..50) and its range (percent, 50..150: at 100 the stick's end is a full tilt; above, a full tilt comes
     // before the end; below, the end gives less). settings.ini's old stick_deadzone sets both deadzones.
@@ -171,16 +171,16 @@ typedef struct {
     int record_thread;   // -1 Auto (on with an NVIDIA GPU; the default), 0 off, 1 on: a second thread makes the draws' Vulkan calls
                          // (nvn/vulkan/exec.c dq_*; read at start)
     int early_fences;    // 1 on (the default), 0 off: the game goes on once its frame is translated, not
-                         // when the GPU has run it (nvn/objects.c nvnSyncWait; ODYSSEY_SYNC_EARLY overrides)
+                         // when the GPU has run it (nvn/objects.c nvnSyncWait; CTOAD_SYNC_EARLY overrides)
     int shadow_quality;  // 0 as the Switch, 1 high (2x), 2 ultra (4x): shadow map size (nvn/vulkan/textures.c shadow_factor)
     int bloom_quality;   // 0 as the Switch, 1 high: the glow images enlarged with a smooth (B-spline) filter instead of
-                         // bilinear (maxwell/translate.c bloomUp, set per draw in exec.c stage_set; ODYSSEY_BLOOM_QUALITY)
+                         // bilinear (maxwell/translate.c bloomUp, set per draw in exec.c stage_set; CTOAD_BLOOM_QUALITY)
     int ambient_occlusion;  // 0 off (as the Switch: its levels have none), 1 on: GTAO from the scene's depth, darkening
-                            // corners and contact (nvn/vulkan/gtao.c; ODYSSEY_GTAO=0/1)
+                            // corners and contact (nvn/vulkan/gtao.c; CTOAD_GTAO=0/1)
     int draw_distance;   // 0 as the Switch, 1 high (2x), 2 very high (4x): actors, their detail models and fades
-                         // reach farther (runtime/hle/odyssey_draw.c; ODYSSEY_DRAW_DISTANCE=<factor> for tests)
+                         // reach farther (CTOAD_DRAW_DISTANCE=<factor> for tests)
     bool shader_known_only; // shaders set up ahead only when drawn before (any run): less CPU after a stage loads,
-                         // more first-draw builds (exec.c renderer_program_hint; ODYSSEY_PREWARM=3). Off by default.
+                         // more first-draw builds (exec.c renderer_program_hint; CTOAD_PREWARM=3). Off by default.
     bool fast_arrival;   // "Faster kingdom arrival" (menu): the three below together; off: all three off
     bool arrival_mip_views;  // a draw making a 3D texture's or cube map's level from the one above reads a view of
                          // those levels, not a copy of level 0 (exec.c resolve_feedback; the lighting set-up as a
@@ -193,11 +193,11 @@ typedef struct {
     bool discord_presence; // the kingdom and time played on the player's Discord profile (runtime/discord.c)
     bool online;         // the console has a network - nn::nifm says so, so the game's online features may run
                          // (hle/nifm.c; its sockets and lookups go through services/bsd.c, services/sfdnsres.c). Off by
-                         // default: vanilla, as on a Switch with no connection. ODYSSEY_ONLINE=0/1 overrides it.
+                         // default: vanilla, as on a Switch with no connection. CTOAD_ONLINE=0/1 overrides it.
     bool config_at_start;  // the configuration page before the game at every start (runtime/ui/setup.mm config_run)
     bool check_updates;  // look for a newer release at start (runtime/updater.c)
     char gpu[128];       // the graphics card by its Vulkan name, "" = automatic (nvn/vulkan/device.c; read at start;
-                         // ODYSSEY_GPU=<index> overrides)
+                         // CTOAD_GPU=<index> overrides)
     char player_name[33];  // the account nickname the game sees, as the Switch account's: at
                            // most 32 bytes of UTF-8; "" = Link (settings_player_name; services/acc.c; read at start)
     // HDR (nvn/vulkan/device.c swapchain, exec.c present_view and the game's HDR composite, maxwell/translate.c
@@ -266,14 +266,14 @@ void settings_save(void);
 // as settings.backup-<date>.ini, its name in backup. False: the backup failed and nothing changed
 bool settings_restore_switch(char *backup, size_t backup_size);
 void settings_restore_controls(void);  // (Controls page: controller, motion, sticks, mouse; not bindings)
-// The console mode in effect this run (read once: a change applies at the next start; ODYSSEY_HANDHELD=1 / =0 overrides)
+// The console mode in effect this run (read once: a change applies at the next start; CTOAD_HANDHELD=1 / =0 overrides)
 bool settings_handheld(void);
 bool settings_online(void);  // the setting `online` (the network), or
-                             // ODYSSEY_ONLINE=0 / 1 (vanilla: false)
-// The account nickname (services/acc.c): ODYSSEY_PLAYER_NAME, else the setting
+                             // CTOAD_ONLINE=0 / 1 (vanilla: false)
+// The account nickname (services/acc.c): CTOAD_PLAYER_NAME, else the setting
 // `player_name`, else "Link"; at most 32 bytes of UTF-8 (a character is never split)
 const char *settings_player_name(void);
-// The game's dynamic resolution this run (read once; ODYSSEY_GAME_DYNRES=0 / =1 overrides)
+// The game's dynamic resolution this run (read once; CTOAD_GAME_DYNRES=0 / =1 overrides)
 bool settings_game_dynres(void);
 // The language code to serve the game ("es", "en-US", ...): the setting, or the host locale for LANG_AUTO
 const char *settings_language(void);

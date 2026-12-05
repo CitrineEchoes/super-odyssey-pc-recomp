@@ -176,7 +176,7 @@ int main(void) {
         perror("mkdtemp");
         return 2;
     }
-    setenv("ODYSSEY_SAVE_DIR", root, 1);  // open_host_fs's scratch root (as the benches use)
+    setenv("CTOAD_SAVE_DIR", root, 1);  // open_host_fs's scratch root (as the benches use)
 
     Service *fsp = service_lookup("fsp-srv");
     check(fsp && !strcmp(fsp->name, "fsp-srv"), "service_lookup(\"fsp-srv\") found the service");

@@ -1,6 +1,6 @@
 # The Windows zip and the Linux AppImage, built from a clean checkout on GitHub's machines, kept as downloadable
 # artifacts of each run (Actions > the run > Artifacts). Nothing is published: releases stay a manual step
-# (tools/release.sh), which tests these packages first. No game files or game code are involved: the packages
+# (by the owner), after testing these packages. No game files or game code are involved: the packages
 # hold the app and the setup's tools only, and players build the game code from their own copy.
 name: build
 
@@ -76,7 +76,7 @@ jobs:
         run: make -j4 dist
       - name: Contents
         run: |
-          cd "build/dist/Super Odyssey PC Recomp"
+          cd "build/dist/Captain Toad PC Recomp"
           ls -la
           ls licenses
           du -sh .
@@ -110,7 +110,7 @@ jobs:
       # content, under the 10 GB per-repository limit.
       - name: Build container tag
         id: container-image
-        run: echo "tag=localhost/superodysseyrecomp-build:amd64-$(sha256sum tools/linux/Containerfile | cut -c1-12)" >> "$GITHUB_OUTPUT"
+        run: echo "tag=localhost/captaintoadrecomp-build:amd64-$(sha256sum tools/linux/Containerfile | cut -c1-12)" >> "$GITHUB_OUTPUT"
       - name: Cache the build container image
         id: container-cache
         uses: actions/cache@v4

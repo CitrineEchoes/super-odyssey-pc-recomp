@@ -404,7 +404,7 @@ static inline const s2_dev *s2_pad_motion_dev(const s2_pad_state *p, int want_ri
 // The Pro Controller 2 has the pair's frame, not the Pro Controller 1's. SDL's Switch 2 driver (SDL_hidapi_switch2.c, the same report over USB, one byte later) reads every Switch 2
 // controller's sensors as SDL x = raw x, y = raw z, z = -raw y for both the accelerometer and the gyro, and sends the Pro Controller 2's and a joined right Joy-Con's without any
 // further turn: that is exactly the pair map below once switch2.c push_motion turns the Switch frame into SDL's. dkb-pc-recomp gave the Pro Controller 2 the Pro Controller 1's map,
-// a quarter turn off: tilting it forward rolled, rolling it pitched, so aiming with it felt wrong (owner, 2026-11-22). ODYSSEY_SWITCH2_MAP="a,b,c,d,e,f" overrides the map
+// a quarter turn off: tilting it forward rolled, rolling it pitched, so aiming with it felt wrong (owner, 2026-11-22). CTOAD_SWITCH2_MAP="a,b,c,d,e,f" overrides the map
 // (s2_map_parse) for a controller that still turns the wrong way.
 static const int8_t s2_map_pair[6] = {-1, -2, -3, 4, 5, 6};
 static const int8_t s2_map_right_alone[6] = {2, -1, -3, -5, 4, 6};

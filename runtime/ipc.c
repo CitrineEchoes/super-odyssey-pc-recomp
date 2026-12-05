@@ -25,12 +25,12 @@ void ipc_stub_handler(Service *s, IpcReq *req, IpcResp *resp) {
     resp_size(resp, 0x40);  // zeroed outputs
 }
 
-// ODYSSEY_TRACE_IPC: one [ipc-trace] line per command (which service, which command, what it answered). Read once so the
+// CTOAD_TRACE_IPC: one [ipc-trace] line per command (which service, which command, what it answered). Read once so the
 // check costs one predictable branch an IPC call; an empty value counts as unset (a script exporting an unset variable).
 static bool ipc_trace(void) {
     static int on = -1;
     if (on < 0) {
-        const char *v = getenv("ODYSSEY_TRACE_IPC");
+        const char *v = getenv("CTOAD_TRACE_IPC");
         on = v && v[0] && strcmp(v, "0") != 0;
     }
     return on;
@@ -189,7 +189,7 @@ int ipc_handle_request(Cpu *c, uint32_t handle) {
             if (!target) { LOG("[ipc] domain object %u missing\n", req.domain_obj); return 0xE401; }
         }
         target->handler(target, &req, &resp);
-        // ODYSSEY_TRACE_IPC: after the answer, so out/objs are the ones the game gets. Control requests and session
+        // CTOAD_TRACE_IPC: after the answer, so out/objs are the ones the game gets. Control requests and session
         // closes are logged already ([ipc] control ... / [ipc] close session ...).
         if (ipc_trace())
             LOG("[ipc-trace] %s cmd %u in %uB x%d a%d b%d c%d -> %#x out %uB objs %d\n", target->name, req.cmd,

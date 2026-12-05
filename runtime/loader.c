@@ -11,12 +11,12 @@ int g_nmodules;
 Game g_game;
 
 // main's build id (NSO header +0x40, first 8 bytes) -> the game
-// dev: a version that doesn't run yet - only with ODYSSEY_DEV_VERSIONS=1 (players get the setup's and the start's "only
+// dev: a version that doesn't run yet - only with CTOAD_DEV_VERSIONS=1 (players get the setup's and the start's "only
 // 1.0.0" instead of a crash)
 static const struct { Game game; const char *name; uint8_t id[8]; bool dev; } KNOWN_GAMES[] = {
     {GAME_CAPTAIN_TOAD, "Captain Toad: Treasure Tracker v1.4", {0x8f, 0x75, 0xc9, 0xb8, 0xb7, 0xff, 0x69, 0xd9}, false},
 };
-static bool known(unsigned i) { return !KNOWN_GAMES[i].dev || getenv("ODYSSEY_DEV_VERSIONS"); }
+static bool known(unsigned i) { return !KNOWN_GAMES[i].dev || getenv("CTOAD_DEV_VERSIONS"); }
 
 enum { DT_NULL = 0, DT_PLTRELSZ = 2, DT_HASH = 4, DT_STRTAB = 5, DT_SYMTAB = 6, DT_RELA = 7, DT_RELASZ = 8,
        DT_JMPREL = 23, DT_INIT_ARRAY = 25, DT_FINI_ARRAY = 26, DT_INIT_ARRAYSZ = 27, DT_FINI_ARRAYSZ = 28 };

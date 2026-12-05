@@ -21,7 +21,7 @@ typedef struct {
     uint32_t dbg_path, dbg_wgen, dbg_wseq;  // (tests) how it was answered: 1 kept, 2 the copy at the write, 3 a copy now; the map's write count; the kept copy's
     uint64_t dbg_frame;
 } RqCpuTexel;
-bool rq_enabled(void);                            // (ODYSSEY_RENDER_THREAD=0: no; macOS: no)
+bool rq_enabled(void);                            // (CTOAD_RENDER_THREAD=0: no; macOS: no)
 bool rq_on_thread(void);                          // the caller is the render thread
 uint64_t rq_push(int type, void *p, uint64_t a);  // queued; returns its ticket
 void rq_wait(uint64_t ticket);                    // until that item is done

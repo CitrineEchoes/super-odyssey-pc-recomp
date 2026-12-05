@@ -151,7 +151,7 @@ bool kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb) {
     free(ink);
     if (ref_drawn < 30 || off > 1) {
         static int nlog;
-        if (getenv("ODYSSEY_LOG_PROMPTS") && nlog++ < 20)
+        if (getenv("CTOAD_LOG_PROMPTS") && nlog++ < 20)
             LOG("[prompts] a %ux%u BC4 texture isn't the icon sheet (%u of %u cells unlike it)\n", ref.w, ref.h, off, n);
         return false;
     }
@@ -186,7 +186,7 @@ static int wanted_style(void) {
 bool kbprompts_active(void) {
     if (g_ever) return true;
     int st = wanted_style();
-    if (st == STYLE_GAME && !input_cappy_assigned()) return false;
+    if (st == STYLE_GAME && !input_p2_assigned()) return false;
     g_ever = true;
     LOG("[prompts] %s icons on\n", st == STYLE_KEYBOARD ? "keyboard / mouse" : st == STYLE_XBOX ? "Xbox" :
         st == STYLE_PLAYSTATION ? "PlayStation" : "per-player controller");
@@ -197,31 +197,9 @@ uint32_t kbprompts_generation(void) {
     uint32_t h = 2166136261u;  // the bindings' signature: a rebind redraws the icons
     for (int i = 0; i < BIND_KEY_COUNT; i++) h = (h ^ (uint16_t)g_bind_key[i]) * 16777619u;
     for (int i = 0; i < BIND_PAD_COUNT; i++) h = (h ^ (uint16_t)bind_prompt_host(i)) * 16777619u;
-    int family = input_cappy_family();
+    int family = input_p2_family();
     unsigned second = family == 1 ? STYLE_XBOX : family == 2 ? STYLE_PLAYSTATION : STYLE_GAME;
     return (h << 4 | second << 2 | (uint32_t)wanted_style()) | 0x80000000u;
-}
-
-uint16_t kbprompts_cappy_code(uint16_t code) {
-    load_ref();
-    if (ref.state != 1 || !ref.glyphs || ref.glyphs + 33 > ref.cols * ref.rows) return code;
-    // Stay inside DeviceFont's declared character range so PairFont will try
-    // it. These unused codes do not overlap any of its original 39 glyphs.
-    for (unsigned i = 0; i < 33; i++) if (ref.codes[i] == code)
-        return i < 16 ? 0xe0b0 + i : i < 32 ? 0xe0d0 + i - 16 : 0xe0ea;
-    return code;
-}
-
-bool kbprompts_cappy_glyph(uint32_t code, uint32_t *original, uint16_t *source, uint16_t *index) {
-    unsigned glyph = code >= 0xe0b0 && code < 0xe0c0 ? code - 0xe0b0 :
-        code >= 0xe0d0 && code < 0xe0e0 ? code - 0xe0d0 + 16 : code == 0xe0ea ? 32 : 33;
-    if (glyph >= 33) return false;
-    load_ref();
-    if (ref.state != 1 || !ref.codes[glyph] || !ref.glyphs || ref.glyphs + 33 > ref.cols * ref.rows) return false;
-    *original = ref.codes[glyph];
-    *source = glyph;
-    *index = ref.glyphs + glyph;
-    return true;
 }
 
 // ---------------------------------------------------------------- drawing (a cell's coverage, 0..1, y down)
@@ -643,7 +621,7 @@ static void build(uint32_t gen, uint32_t wb, uint32_t hb, uint8_t *out) {
     memcpy(img, g_orig, (size_t)W * H);
     uint32_t sw = ref.cellw + 1, sh = ref.cellh + 1;  // a cell and the line after it
     Canvas c = {calloc((size_t)sw * sh, sizeof(float)), (int)sw, (int)sh};
-    uint8_t *mine = calloc((size_t)W * H, 1);  // (the cells drawn here: ODYSSEY_DUMP_PROMPTS shows only these)
+    uint8_t *mine = calloc((size_t)W * H, 1);  // (the cells drawn here: CTOAD_DUMP_PROMPTS shows only these)
     int drawn = 0;
     bool second = ref.glyphs && ref.glyphs + G_COUNT <= ref.cols * ref.rows;
     for (int entry = 0; entry < G_COUNT * (second ? 2 : 1); entry++) {
@@ -681,7 +659,7 @@ static void build(uint32_t gen, uint32_t wb, uint32_t hb, uint8_t *out) {
         drawn++;
     }
     free(c.a);
-    const char *dump = getenv("ODYSSEY_DUMP_PROMPTS");  // (tests) <path>.pgm: the drawn icons only, top row first
+    const char *dump = getenv("CTOAD_DUMP_PROMPTS");  // (tests) <path>.pgm: the drawn icons only, top row first
     if (dump) {
         FILE *f = fopen(dump, "wb");
         if (f) {

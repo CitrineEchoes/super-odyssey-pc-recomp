@@ -23,12 +23,12 @@ static char g_error[256];
 // AMD Excavator / Zen): on such a CPU nothing changes - the same flags, the same id. An older x86-64 CPU gets the game
 // code compiled for what it has (the player's machine compiles it: runtime/gamebuild.c), and an id of its own, so
 // code compiled for a newer CPU is rebuilt there rather than loaded (an illegal instruction). Without hardware FMA the
-// Switch's fused multiply-adds stay exact (the C library's fma), only slower. ODYSSEY_CPU_LEVEL=v3 / avx / v2 / x64
+// Switch's fused multiply-adds stay exact (the C library's fma), only slower. CTOAD_CPU_LEVEL=v3 / avx / v2 / x64
 // (tests): that level whatever the CPU has.
 int gamelib_cpu_level(void) {
     static int level = -1;
     if (level >= 0) return level;
-    const char *e = getenv("ODYSSEY_CPU_LEVEL");
+    const char *e = getenv("CTOAD_CPU_LEVEL");
     if (e && *e) {
         level = !strcmp(e, "avx") ? GAMELIB_CPU_AVX : !strcmp(e, "v2") ? GAMELIB_CPU_V2 : !strcmp(e, "x64") ? GAMELIB_CPU_X64
                                                                                                                : GAMELIB_CPU_V3;
@@ -113,7 +113,7 @@ static bool exists(const char *p) {
 // The places to look, in order (gamelib.h). Returns how many were filled.
 static int candidates(const char *game_dir, char out[3][1100]) {
     int n = 0;
-    const char *env = getenv("ODYSSEY_GAME_LIB");
+    const char *env = getenv("CTOAD_GAME_LIB");
     if (env && *env) snprintf(out[n++], 1100, "%s", env);
     char exe_side[1024];
     if (rt_resource(GAMELIB_NAME, NULL, exe_side, sizeof exe_side) && exists(exe_side))
@@ -122,7 +122,7 @@ static int candidates(const char *game_dir, char out[3][1100]) {
     return n;
 }
 
-// The library file whole: its headers, and every section's data inside the file (#152: a damaged odyssey_game.dll -
+// The library file whole: its headers, and every section's data inside the file (#152: a damaged ctoad_game.dll -
 // "can't load ... (error 193)", not a valid program - had a matching .id, so setup wasn't run and the game stopped at
 // every start). Damaged: as not built - setup builds it again.
 static bool lib_file_ok(const char *path) {
@@ -208,10 +208,10 @@ bool gamelib_load(const char *game_dir, char *why, size_t why_size) {
         snprintf(g_error, sizeof g_error, "the game code hasn't been built yet: `make gen`, then `make` (README.md)");
         char c[3][1100];
         int n = candidates(game_dir, c);
-        const char *env = getenv("ODYSSEY_GAME_LIB");
+        const char *env = getenv("CTOAD_GAME_LIB");
         for (int i = 0; i < n && !g_tables; i++) {
             if (!exists(c[i])) continue;
-            bool given = i == 0 && env && *env;  // ODYSSEY_GAME_LIB: loaded as given, the library's own id decides
+            bool given = i == 0 && env && *env;  // CTOAD_GAME_LIB: loaded as given, the library's own id decides
             if (!given && !id_matches(c[i])) {
                 snprintf(g_error, sizeof g_error, "%s was built for another version", c[i]);
                 continue;

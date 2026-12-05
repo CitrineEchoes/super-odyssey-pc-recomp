@@ -13,10 +13,10 @@ more than 5% are left out. To regenerate (2026-11-19, 8,315 recipes: 1 pipeline 
   1. Empty data roots linking the test copies' game files (mklink /J <root>\extracted <test copy>\extracted), one per
      game version, a build of the release's code.
   2. In each, record: a new game's opening into Cap Kingdom (A every 150 frames), then every kingdom by warp with
-     walking, the camera, the pause menu and the map (ODYSSEY_PREPARE=0; the scripts were seedrun.sh in that session).
+     walking, the camera, the pause menu and the map (CTOAD_PREPARE=0; the scripts were seedrun.sh in that session).
      Each root's cache/graphics-pipelines.bin then holds what was used.
   3. The old seed's recipes that still build: in one root, the old seed as cache/graphics-pipelines.bin and
-     `SuperOdysseyRecomp --prepare-shaders all`, then `... recorded` with ODYSSEY_PREP_KEPT_OUT=<file>.
+     `CaptainToadRecomp --prepare-shaders all`, then `... recorded` with CTOAD_PREP_KEPT_OUT=<file>.
   4. make_pipeline_seed.py <root1 recipes> <root2 recipes> <kept file> <seed.bin>, then
      zstd -19 <seed.bin> -o data/pipeline-seed.bin.zst (the repository takes no file over 5 MB; the setup unpacks it).
   Remove the links with rmdir (never delete through them: that deletes the test copy's game files).

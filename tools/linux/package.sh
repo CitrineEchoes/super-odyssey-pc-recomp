@@ -3,7 +3,7 @@
 # against build/linux/<arch>/deps and the game code generator helper (tools/linux/gen_helper.sh) put together as an
 # AppDir and packed by appimagetool: build/dist/Captain Toad PC Recomp-<version>-linux-<arch>.AppImage.
 # Shipped next to the executable (usr/bin, where runtime/paths.c rt_resource looks): what the setup page builds the
-# game code with on the player's machine (runtime/gamebuild.c: odysseygen/, zig/ from tools/fetch_zig.sh,
+# game code with on the player's machine (runtime/gamebuild.c: ctoadgen/, zig/ from tools/fetch_zig.sh,
 # gamelib-src/), the window icon, the menu font, the shader list, licences. No game code: that's built from the
 # player's own files. usr/lib: the libraries from deps/ only - glibc, libstdc++, the Vulkan loader and the GPU drivers
 # are the system's (a bundled loader would not find the user's drivers). No game files or fonts.
@@ -30,30 +30,29 @@ else
 fi
 
 # the app alone (the game code is built on the player's machine)
-make -j"$JOBS" B="$B" DEPS="$P" SHADERC=-lshaderc_shared "${MAKEARGS[@]}" "$B/SuperOdysseyRecomp"
-if nm "$B/SuperOdysseyRecomp" | grep ' f_70' >/dev/null; then echo "$B/SuperOdysseyRecomp has game code linked in"; exit 1; fi
+make -j"$JOBS" B="$B" DEPS="$P" SHADERC=-lshaderc_shared "${MAKEARGS[@]}" "$B/CaptainToadRecomp"
+if nm "$B/CaptainToadRecomp" | grep ' f_70' >/dev/null; then echo "$B/CaptainToadRecomp has game code linked in"; exit 1; fi
 ZIG_TARGET=$ARCH-linux tools/fetch_zig.sh
 
 # ---- AppDir
 rm -rf "$APPDIR" && mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib"
 U=$APPDIR/usr/bin
-cp "$B/SuperOdysseyRecomp" "$U/"
-llvm-strip --strip-debug "$U/SuperOdysseyRecomp"  # (symbols stay: crash backtraces name functions)
+cp "$B/CaptainToadRecomp" "$U/"
+llvm-strip --strip-debug "$U/CaptainToadRecomp"  # (symbols stay: crash backtraces name functions)
 cp docs/icon/icon_512.png "$U/icon.png"
 cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_programs.txt data/pipeline-seed.bin.zst data/shader-variants.bin data/shader-fills.bin data/prep-index.bin README.md \
    LICENSE "$U/"
 mkdir -p "$U/lang" && cp runtime/ui/lang/*.txt "$U/lang/"  # (the menu's translations: runtime/ui/i18n.mm)
 mkdir -p "$U/fsr2" && cp third_party/fsr2/shaders/* third_party/fsr2/LICENSE.txt "$U/fsr2/"  # (FSR 2: runtime/nvn/vulkan/fsr2.c)
-[ -d "$L/helper/odysseygen" ] || { echo "no game code generator helper: tools/linux/gen_helper.sh $ARCH first"; exit 1; }
-cp -R "$L/helper/odysseygen" build/zig "$U/"
+[ -d "$L/helper/ctoadgen" ] || { echo "no game code generator helper: tools/linux/gen_helper.sh $ARCH first"; exit 1; }
+cp -R "$L/helper/ctoadgen" build/zig "$U/"
 mkdir "$U/gamelib-src"
 cp "$P/bin/bsdtar" "$U/"
 cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
    runtime/hle/hot_functions.txt "$U/gamelib-src/"
 cp tools/linux/AppRun "$APPDIR/" && chmod +x "$APPDIR/AppRun"
-cp recomplauncher.json "$APPDIR/"  # (RecompLauncher reads /recomplauncher.json from the AppImage)
-cp tools/linux/superodysseyrecomp.desktop "$APPDIR/"
-cp docs/icon/icon_512.png "$APPDIR/superodysseyrecomp.png" && ln -sf superodysseyrecomp.png "$APPDIR/.DirIcon"
+cp tools/linux/captaintoadrecomp.desktop "$APPDIR/"
+cp docs/icon/icon_512.png "$APPDIR/captaintoadrecomp.png" && ln -sf captaintoadrecomp.png "$APPDIR/.DirIcon"
 
 # licences of what ships (the sources' own texts), as in the Windows release
 D=$U/licenses
@@ -84,7 +83,7 @@ Captain Toad PC Recomp - third-party components in this AppImage and their licen
 - shaderc 2026.3 (Apache 2.0) - shaderc-Apache-2.0.txt; Vulkan Memory Allocator (MIT); Dear ImGui (MIT); SMAA (MIT);
   AMD FSR 1 (MIT); the Roboto font (Apache 2.0); parts of the audio renderer and shader translator follow an
   MIT-licensed project (Ryujinx-MIT.txt)
-- Setup's tools: zig/ (Zig 0.17.0, MIT, with LLVM / Clang / LLD: Apache 2.0 with LLVM exception), odysseygen/ (this
+- Setup's tools: zig/ (Zig 0.17.0, MIT, with LLVM / Clang / LLD: Apache 2.0 with LLVM exception), ctoadgen/ (this
   project's generator frozen with PyInstaller: GPL 2.0 with bootloader exception; CPython 3.12: PSF licence;
   Capstone: BSD; Unicorn 2.1.4: GPL 2.0 - GPL-2.0.txt, https://github.com/unicorn-engine/unicorn/tree/2.1.4;
   python-lz4: BSD)
@@ -93,7 +92,7 @@ EOF
 # libraries: what the app needs (DT_NEEDED, recursively) that deps/ provides; anything else must be a system one
 needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }
 SYSTEM_LIBS='^(libc|libm|libdl|libpthread|librt|libresolv|libstdc\+\+|libgcc_s|libvulkan)\.so|^ld-linux'
-todo=("$U/SuperOdysseyRecomp" "$U/bsdtar")
+todo=("$U/CaptainToadRecomp" "$U/bsdtar")
 while [ ${#todo[@]} -gt 0 ]; do
     f=${todo[0]}; todo=("${todo[@]:1}")
     for n in $(needed "$f"); do
@@ -107,7 +106,7 @@ while [ ${#todo[@]} -gt 0 ]; do
         fi
     done
 done
-patchelf --set-rpath '$ORIGIN/../lib' "$U/SuperOdysseyRecomp"
+patchelf --set-rpath '$ORIGIN/../lib' "$U/CaptainToadRecomp"
 patchelf --set-rpath '$ORIGIN/../lib' "$U/bsdtar"
 if ls "$APPDIR/usr/lib" | grep -iE 'x264|x265|xvid|postproc|vulkan'; then  # (no GPL codecs, no Vulkan loader)
     echo "package: library that must not ship"; exit 1

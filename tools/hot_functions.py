@@ -4,8 +4,8 @@ is compiled without optimization). Addresses only - no game code.
 
     tools/hot_functions.py <exefs folder> <fnprof.txt> [<fnprof.txt> ...]
 
-Each fnprof.txt is the function profiler's output (ODYSSEY_FNPROF=0:<frame>, ODYSSEY_FNPROF_OUT): "<addr> <count>"
-per function entered. Use runs that go everywhere - every kingdom (ODYSSEY_WARP=world:<stage>@<frame>;...), moving
+Each fnprof.txt is the function profiler's output (CTOAD_FNPROF=0:<frame>, CTOAD_FNPROF_OUT): "<addr> <count>"
+per function entered. Use runs that go everywhere - every kingdom (CTOAD_WARP=world:<stage>@<frame>;...), moving
 about, a recorded ride - of one game version; the exefs folder is that version's (its modules' build ids name the
 sections). The sections for those modules and build ids in runtime/hle/hot_functions.txt are replaced; other versions'
 are kept. A function missing from the list only makes its file slower to run (no optimization), never wrong.

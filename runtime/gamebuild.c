@@ -125,8 +125,8 @@ static void args_free(Args *a) {
 
 // ------------------------------------------------------------------ the tools
 typedef struct {
-    char gen[1100], gen_script[1100];  // generator: odysseygen, or (source checkout) the venv's python + tools/gen.py
-    char cc[1100];                     // compiler: zig (as `zig cc`), or ODYSSEY_CC (a source checkout: MSYS2's clang)
+    char gen[1100], gen_script[1100];  // generator: ctoadgen, or (source checkout) the venv's python + tools/gen.py
+    char cc[1100];                     // compiler: zig (as `zig cc`), or CTOAD_CC (a source checkout: MSYS2's clang)
     bool zig;
     char inc[1100], entry[1100], hle[1100];  // headers the game code includes, tools/gamelib_entry.c, HLE names
     char hot[1100];  // runtime/hle/hot_functions.txt (the game functions that run: below), "" = none
@@ -144,18 +144,18 @@ static bool file_exists(const char *p) {
 static bool find_tools(Tools *t) {
     memset(t, 0, sizeof *t);
     // The generator: Windows releases ship Python's own signed embeddable interpreter with tools/gen.py and its packages
-    // (odysseygen/python.exe; tools/pyembed.py) - the PyInstaller-built odysseygen.exe was taken for a trojan by
+    // (ctoadgen/python.exe; tools/pyembed.py) - the PyInstaller-built ctoadgen.exe was taken for a trojan by
     // Windows Defender's machine-learning check (Trojan:Win32/Bearfoos.B!ml, 2026-11-02) and removed; Linux and macOS
     // keep that one.
-    const char *e = getenv("ODYSSEY_GEN");
+    const char *e = getenv("CTOAD_GEN");
     if (e && *e) snprintf(t->gen, sizeof t->gen, "%s", e);
-    else if (!(rt_resource("odysseygen" SEP "python" PLAT_EXE_SUFFIX, NULL, t->gen, sizeof t->gen) &&
-               rt_resource("odysseygen" SEP "tools" SEP "gen.py", NULL, t->gen_script, sizeof t->gen_script)) &&
-             !rt_resource("odysseygen" SEP "odysseygen" PLAT_EXE_SUFFIX, NULL, t->gen, sizeof t->gen) &&
+    else if (!(rt_resource("ctoadgen" SEP "python" PLAT_EXE_SUFFIX, NULL, t->gen, sizeof t->gen) &&
+               rt_resource("ctoadgen" SEP "tools" SEP "gen.py", NULL, t->gen_script, sizeof t->gen_script)) &&
+             !rt_resource("ctoadgen" SEP "ctoadgen" PLAT_EXE_SUFFIX, NULL, t->gen, sizeof t->gen) &&
              !(rt_resource(NULL, "tools/" PLAT_VENV_PYTHON, t->gen, sizeof t->gen) &&
                rt_resource(NULL, "tools/gen.py", t->gen_script, sizeof t->gen_script)))
         return false;
-    e = getenv("ODYSSEY_CC");
+    e = getenv("CTOAD_CC");
     if (e && *e) snprintf(t->cc, sizeof t->cc, "%s", e);
     else if (rt_resource("zig" SEP "zig" PLAT_EXE_SUFFIX, NULL, t->cc, sizeof t->cc)) t->zig = true;
 #ifndef _WIN32
@@ -171,7 +171,7 @@ static bool find_tools(Tools *t) {
     if (b > s) s = b;
     if (s) *s = 0;
 #ifdef _WIN32
-    if (!rt_resource("SuperOdysseyRecomp.dll.a", "build/SuperOdysseyRecomp.dll.a", t->implib, sizeof t->implib)) return false;
+    if (!rt_resource("CaptainToadRecomp.dll.a", "build/CaptainToadRecomp.dll.a", t->implib, sizeof t->implib)) return false;
     t->zig_rt[0] = 0;
     if (t->zig && rt_resource("zig" SEP "rt" SEP "link.rsp", NULL, t->zig_rt, sizeof t->zig_rt)) {
         char *s = strrchr(t->zig_rt, '/'), *b = strrchr(t->zig_rt, '\\');
@@ -203,14 +203,14 @@ bool gamebuild_available(void) {
 // block (a key or an APC too), so every `zig cc` fails with "checking cache failed: manifest_create Unexpected" (Wine 11;
 // zig 0.16.0 and 0.17.1 as well) and the game code couldn't be built at all. `zig clang`, the plain clang driver, has
 // no zig cache; under Wine the game code is compiled with it and the flags `zig cc` gives that clang for the target
-// spelled out (add_zig_clang_flags, add_cflags). Real Windows keeps `zig cc`. ODYSSEY_ZIG_CLANG=1 / 0 (tests): as if
+// spelled out (add_zig_clang_flags, add_cflags). Real Windows keeps `zig cc`. CTOAD_ZIG_CLANG=1 / 0 (tests): as if
 // under Wine / not.
 static bool zig_clang(const Tools *t) {
 #ifdef _WIN32
     if (!t->zig) return false;
     static int on = -1;
     if (on < 0) {
-        const char *e = getenv("ODYSSEY_ZIG_CLANG");
+        const char *e = getenv("CTOAD_ZIG_CLANG");
         if (e && *e) {
             on = *e != '0';
         } else {
@@ -280,7 +280,7 @@ static void compiler(Args *a, const Tools *t) {
     }
 #ifdef _WIN32
     else {
-        // The game code is C. MSYS2's clang.exe (ODYSSEY_CC, a source checkout) is one hard-linked file with clang++.exe
+        // The game code is C. MSYS2's clang.exe (CTOAD_CC, a source checkout) is one hard-linked file with clang++.exe
         // and the like, and the name the driver reads there can be another link's: it would then run in C++ mode and
         // refuse the C flags ("error: invalid argument '-std=c11' not allowed with 'C++'"). Say the mode, as the
         // Makefile's CLANG does. zig is not affected: `zig cc` and `zig clang` take no --driver-mode.
@@ -361,7 +361,7 @@ static void log_tail(const char *path, char *out, size_t n) {  // the last line 
 // code there runs several times slower but isn't run in play. Most of the system libraries and nearly all the video
 // library (our videos play through FFmpeg) are such code: a new player's build -46% (PC, 8 jobs; 2026-11-24). A
 // module of a game version the list doesn't name is built optimized throughout, as before.
-// OFF by default since 2026-11-27 (ODYSSEY_GAME_COLD_FILES=1 turns it on, tests): the list misses code that runs while
+// OFF by default since 2026-11-27 (CTOAD_GAME_COLD_FILES=1 turns it on, tests): the list misses code that runs while
 // moving through a kingdom, and with 8 logical processors the same 90 s run through Sand (1.4.1, 60 FPS) had 265 and 82
 // frames over 25 ms (up to 709 ms; the worst tenth of the seconds at 18 / 33 FPS) against 8 with every file optimized -
 // on 32 none either way. Players saw it as stutter while moving, new in 1.0.2 (#177). The list is part of GAMELIB_ID
@@ -389,8 +389,8 @@ static bool nso_build_id(const char *nso, char out[17]) {
 static void hot_load(HotSet *h, const char *list, const char *module, const char *build) {
     free(h->a);
     memset(h, 0, sizeof *h);
-    const char *cold = getenv("ODYSSEY_GAME_COLD_FILES");
-    if (!list[0] || !cold || !atoi(cold) || getenv("ODYSSEY_GAME_ALL_OPT")) return;
+    const char *cold = getenv("CTOAD_GAME_COLD_FILES");
+    if (!list[0] || !cold || !atoi(cold) || getenv("CTOAD_GAME_ALL_OPT")) return;
     FILE *f = fopen(list, "r");
     if (!f) return;
     char line[256], want[128];
@@ -434,7 +434,7 @@ typedef struct {
     bool entry;      // (the library's entry file: the module list)
     char key[40];    // (what its object is made from, hashed: the cache's name for it; "" = not cached)
     int longest;     // its longest function, in lines (generated files; 0 otherwise)
-    uint64_t t_start;  // (ODYSSEY_LOG_GAMEBUILD: when its compile started)
+    uint64_t t_start;  // (CTOAD_LOG_GAMEBUILD: when its compile started)
 } Unit;
 
 typedef struct {
@@ -466,8 +466,8 @@ static void add_unit(Units *us, const char *src, const char *work, const char *s
         if (!strncmp(stem, MODULES[i].name, l) && stem[l] == '_' && stem[l + 1] >= '0' && stem[l + 1] <= '9')
             u->cold = file_cold(src, &g_hot[i]);  // (not the tables: modname_table)
     }
-    // ODYSSEY_GAME_COLD=<stem>[,<stem>...] (tests): those files without optimization too (e.g. main_092)
-    const char *force = getenv("ODYSSEY_GAME_COLD");
+    // CTOAD_GAME_COLD=<stem>[,<stem>...] (tests): those files without optimization too (e.g. main_092)
+    const char *force = getenv("CTOAD_GAME_COLD");
     if (generated && force && *force) {
         size_t l = strlen(stem);
         for (const char *p = strstr(force, stem); p; p = strstr(p + 1, stem))
@@ -485,8 +485,8 @@ static void add_cflags(Args *a, const Tools *t, bool cold) {
     char own[128];
     for (char *f = strtok_r(buf, " ", &save); f; f = strtok_r(NULL, " ", &save)) {
         if (march && !strncmp(f, "-march=", 7)) snprintf(own, sizeof own, "-march=%s", march), f = own;
-        if (!strcmp(f, "-O1") && getenv("ODYSSEY_GAME_OPT") && (!strcmp(getenv("ODYSSEY_GAME_OPT"), "2") || !strcmp(getenv("ODYSSEY_GAME_OPT"), "3")))
-            f = !strcmp(getenv("ODYSSEY_GAME_OPT"), "2") ? "-O2" : "-O3";
+        if (!strcmp(f, "-O1") && getenv("CTOAD_GAME_OPT") && (!strcmp(getenv("CTOAD_GAME_OPT"), "2") || !strcmp(getenv("CTOAD_GAME_OPT"), "3")))
+            f = !strcmp(getenv("CTOAD_GAME_OPT"), "2") ? "-O2" : "-O3";
 #ifdef _WIN32
         if (zig_clang(t) && !strncmp(f, "-march=", 7)) {
             add_clang_cpu(a, f + 7);
@@ -509,9 +509,9 @@ static void add_cflags(Args *a, const Tools *t, bool cold) {
     // The optimization level the flags ask for: zig cc turns -O1 into clang's -O2 (its own "release" level). -O2 adds
     // loop-load elimination, which with LICM took most of the time on the biggest files (clang -ftime-report on a
     // Steam Deck); -O1 is what the project's own build (make, clang -O1) uses and was tested with.
-    // (ODYSSEY_GAME_OPT=2 / 3, tests: the game code at that level instead - a run-time comparison)
+    // (CTOAD_GAME_OPT=2 / 3, tests: the game code at that level instead - a run-time comparison)
     static const char *opt;
-    if (!opt) { const char *e = getenv("ODYSSEY_GAME_OPT"); opt = e && (!strcmp(e, "2") || !strcmp(e, "3")) ? (!strcmp(e, "2") ? "-O2" : "-O3") : "-O1"; }
+    if (!opt) { const char *e = getenv("CTOAD_GAME_OPT"); opt = e && (!strcmp(e, "2") || !strcmp(e, "3")) ? (!strcmp(e, "2") ? "-O2" : "-O3") : "-O1"; }
     if (t->zig && !zig_clang(t)) add(a, "-Xclang"), add(a, cold ? "-O0" : opt);
     else if (t->zig) add(a, cold ? "-O0" : opt);  // (`zig clang` takes the level itself: -Xclang is zig cc's)
 }
@@ -543,10 +543,10 @@ static void compile_args(const Tools *t, const Unit *u, Args *out);
 static PlatProc start_compile(const Tools *t, const Unit *u) {
     Args a = {0};
     compile_args(t, u, &a);
-    // ODYSSEY_GAME_PRINT_CC=<part of a file's name> (tests): its compile command as the compiler gets it (zig cc, or
+    // CTOAD_GAME_PRINT_CC=<part of a file's name> (tests): its compile command as the compiler gets it (zig cc, or
     // zig clang's flags: the two must give the same object), to compare with `zig cc -###` after a zig update. No shell
     // quoting: paths with spaces read as more arguments.
-    const char *print = getenv("ODYSSEY_GAME_PRINT_CC");
+    const char *print = getenv("CTOAD_GAME_PRINT_CC");
     if (print && *print && strstr(u->src, print)) {
         char cmd[4096] = "";
         size_t o = 0;
@@ -565,7 +565,7 @@ static PlatProc start_compile(const Tools *t, const Unit *u) {
 // hash of what it is made from - its C source, the compile command (the build's id and the paths left out: generated
 // files never use the id, and the objects didn't change with it: only the entry does, and entries aren't kept), the headers it includes and the compiler's version - and a
 // build takes an object from there instead of compiling a file whose hash it has. After a build that worked,
-// .gamecache holds exactly that build's objects (~150 MB). ODYSSEY_GAME_NO_CACHE=1: everything compiled (tests).
+// .gamecache holds exactly that build's objects (~150 MB). CTOAD_GAME_NO_CACHE=1: everything compiled (tests).
 static char g_cache[1100], g_cache_new[1100];
 static uint64_t g_cache_salt[2];
 static bool g_cache_on;
@@ -588,7 +588,7 @@ static bool hash2_file(uint64_t h[2], const char *path) {
 }
 // what every object depends on besides its own file and command: the compiler (its version) and the headers
 static void cache_init(const Tools *t, const char *game_dir, const char *work) {
-    g_cache_on = t->zig && !getenv("ODYSSEY_GAME_NO_CACHE");
+    g_cache_on = t->zig && !getenv("CTOAD_GAME_NO_CACHE");
     snprintf(g_cache, sizeof g_cache, "%s" SEP ".gamecache", game_dir);
     snprintf(g_cache_new, sizeof g_cache_new, "%s" SEP ".gamecache.new", game_dir);
     rt_remove_game_file(game_dir, ".gamecache.new");  // (a build that stopped half-way)
@@ -617,7 +617,7 @@ static bool unit_key(const Tools *t, Unit *u) {
     args_free(&a);
     if (!hash2_file(h, u->src)) return false;
     snprintf(u->key, sizeof u->key, "%016llx%016llx", (unsigned long long)h[0], (unsigned long long)h[1]);
-    if (getenv("ODYSSEY_LOG_GAMEBUILD")) {  // (what went into the key: the cache's misses explained)
+    if (getenv("CTOAD_LOG_GAMEBUILD")) {  // (what went into the key: the cache's misses explained)
         Args b = {0};
         compile_args(t, u, &b);
         char cmd[2048] = "";
@@ -662,9 +662,9 @@ static void compile_args(const Tools *t, const Unit *u, Args *out) {
     // vectorizer): global copies are not joined (the object came out 2.6% smaller, not larger) and no SLP
     // vectorization (the same object with and without). 57 s -> 14 s for that file, 58 -> 24 and 19 -> 8 for the next
     // two of the decoder; the whole build waited for these while every other file was done.
-    // ODYSSEY_GAME_SLOW_FLAGS=1: without the two (tests).
+    // CTOAD_GAME_SLOW_FLAGS=1: without the two (tests).
     static int slow_flags = -1;
-    if (slow_flags < 0) slow_flags = getenv("ODYSSEY_GAME_SLOW_FLAGS") != NULL;
+    if (slow_flags < 0) slow_flags = getenv("CTOAD_GAME_SLOW_FLAGS") != NULL;
     if (t->zig && u->generated && u->longest > 3000 && !u->cold) {
         add(&a, "-mllvm"), add(&a, "-disable-licm-promotion");
         if (!slow_flags) add(&a, "-mllvm"), add(&a, "-join-globalcopies=false"), add(&a, "-fno-slp-vectorize");
@@ -850,7 +850,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     int queued[NMOD] = {0};  // chunk files of each module put in units so far
     bool tables[NMOD] = {false};
     int next = 0, jobs = o->jobs < 1 ? 1 : o->jobs > 64 ? 64 : o->jobs;
-    if (getenv("ODYSSEY_GAME_JOBS")) jobs = atoi(getenv("ODYSSEY_GAME_JOBS")) < 1 ? 1 : atoi(getenv("ODYSSEY_GAME_JOBS")) > 64 ? 64 : atoi(getenv("ODYSSEY_GAME_JOBS"));  // (tests: a Steam Deck's 8)
+    if (getenv("CTOAD_GAME_JOBS")) jobs = atoi(getenv("CTOAD_GAME_JOBS")) < 1 ? 1 : atoi(getenv("CTOAD_GAME_JOBS")) > 64 ? 64 : atoi(getenv("CTOAD_GAME_JOBS"));  // (tests: a Steam Deck's 8)
     struct { PlatProc p; int unit; } run[64];
     int nrun = 0;
     unsigned long long done_bytes = 0;
@@ -872,7 +872,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
                 if (r >= 0) {
                     g->exit = r;
                     read_gen_log(g);
-                    if (getenv("ODYSSEY_LOG_GAMEBUILD"))
+                    if (getenv("CTOAD_LOG_GAMEBUILD"))
                         LOG("[gamebuild] generator (%s) ended at %.1f s, %d files\n", g->m->name, (plat_now_ns() - t0) / 1e9, g->files);
                     if (r != 0) {
                         char last[300];
@@ -910,9 +910,9 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         // Files with a giant function before all others, the longest function first: the file's size does not tell -
         // main_092 (1.4.1) is 224 KB, one 3,900-line function, and takes 90 s alone on a Ryzen 9950X3D and 264 s on
         // a Steam Deck (the loop passes); by size it started among the last and the whole build then waited for it
-        // with every other core idle. ODYSSEY_GAME_ORDER_OLD=1: by size only, as before (tests).
+        // with every other core idle. CTOAD_GAME_ORDER_OLD=1: by size only, as before (tests).
         static int order_old = -1;
-        if (order_old < 0) order_old = getenv("ODYSSEY_GAME_ORDER_OLD") != NULL;
+        if (order_old < 0) order_old = getenv("CTOAD_GAME_ORDER_OLD") != NULL;
         while (nrun < jobs) {
             int pick = -1;
             for (int k = nentries; k < units.n; k++) {
@@ -931,7 +931,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
                     pu->hit = pu->started = true;
                     next++, reused++;
                     done_bytes += pu->bytes;
-                    if (!getenv("ODYSSEY_LOG_GAMEBUILD")) remove(pu->src);
+                    if (!getenv("CTOAD_LOG_GAMEBUILD")) remove(pu->src);
                     continue;
                 }
             }
@@ -954,10 +954,10 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
                 ok = false;
             }
             done_bytes += u->bytes;
-            // ODYSSEY_LOG_GAMEBUILD=1 (measurements): each file's compile - when it started and ended in the build, its
+            // CTOAD_LOG_GAMEBUILD=1 (measurements): each file's compile - when it started and ended in the build, its
             // size and its longest function - and the generated C kept (for reading what a slow file holds)
             static int log_units = -1;
-            if (log_units < 0) log_units = getenv("ODYSSEY_LOG_GAMEBUILD") != NULL;
+            if (log_units < 0) log_units = getenv("CTOAD_LOG_GAMEBUILD") != NULL;
             if (log_units)
                 LOG("[gamebuild] unit %s: %.1f s (from %.1f to %.1f s), %llu KB, longest function %d lines\n",
                     u->src, (plat_now_ns() - u->t_start) / 1e9, (u->t_start - t0) / 1e9, (plat_now_ns() - t0) / 1e9,
@@ -1022,7 +1022,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     if (ok) cache_keep(&units, game_dir);
     else if (reused) rt_remove_game_file(game_dir, ".gamecache");  // (a failed build that used it: the next one compiles all)
     free(units.u);
-    if (!getenv("ODYSSEY_KEEP_GAMEBUILD")) rt_remove_game_file(game_dir, ".gamebuild");  // the C, the objects, the logs
+    if (!getenv("CTOAD_KEEP_GAMEBUILD")) rt_remove_game_file(game_dir, ".gamebuild");  // the C, the objects, the logs
     LOG("[gamebuild] %s in %.0fs\n", ok ? "done" : "failed", (double)(plat_now_ns() - t0) / 1e9);
     if (ok && o->progress) o->progress(1, "Finishing...");
     return ok;

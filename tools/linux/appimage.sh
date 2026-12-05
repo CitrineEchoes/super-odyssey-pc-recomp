@@ -14,11 +14,11 @@ case $ARCH in x86_64) PODARCH=amd64 ;; aarch64) PODARCH=arm64 ;;
 
 image() {  # arch -> tag (built once per Containerfile, then cached by podman)
     local arch=$1 sum tag legacy out
-    legacy="localhost/superodysseyrecomp-build:$arch"
+    legacy="localhost/captaintoadrecomp-build:$arch"
     # Tag by content: a changed Containerfile builds a new image, an unchanged one is reused (also when CI has
     # restored it from its cache).
     sum=$(sha256sum tools/linux/Containerfile) || return 1
-    tag="localhost/superodysseyrecomp-build:$arch-${sum:0:12}"
+    tag="localhost/captaintoadrecomp-build:$arch-${sum:0:12}"
     if ! podman image exists "$tag"; then
         # (the output is kept for a failure: podman's own message is what says why, e.g. unreachable package servers)
         if ! out=$(podman build -q --arch "$arch" -t "$tag" -t "$legacy" -f tools/linux/Containerfile tools/linux 2>&1); then

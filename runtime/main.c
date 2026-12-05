@@ -51,7 +51,7 @@ static void rtld_init_main(Cpu *c) {
 // regions at random addresses in the same window; on a collision, re-exec for a fresh layout.
 __attribute__((constructor(101))) static void reserve_guest_space(void) {
     if (plat_reserve_guest_space(GUEST_RESERVE_LO, GUEST_HI)) return;
-    const char *tries = getenv("ODYSSEY_REEXEC");
+    const char *tries = getenv("CTOAD_REEXEC");
     int n = tries ? atoi(tries) : 0;
     if (n >= 20) {
         fprintf(stderr, "FATAL: guest address range %llx-%llx is not free\n", GUEST_RESERVE_LO, GUEST_HI);
@@ -59,7 +59,7 @@ __attribute__((constructor(101))) static void reserve_guest_space(void) {
     }
     char buf[16];
     snprintf(buf, sizeof buf, "%d", n + 1);
-    setenv("ODYSSEY_REEXEC", buf, 1);
+    setenv("CTOAD_REEXEC", buf, 1);
     plat_exec(NULL);
     perror("re-exec");
     exit(1);
@@ -78,12 +78,12 @@ void rt_request_reboot(int kind) {
 }
 int rt_reboot_requested(void) { return g_reboot; }
 
-// ODYSSEY_REBOOT_AT=<frame>[,...] (test): restart the game in place at that presented frame (frames count on).
+// CTOAD_REBOOT_AT=<frame>[,...] (test): restart the game in place at that presented frame (frames count on).
 // Called by the presenter every frame.
 void reboot_test_frame(uint64_t frame) {
     static const char *next;
     static int init;
-    if (!init) { init = 1; next = getenv("ODYSSEY_REBOOT_AT"); }
+    if (!init) { init = 1; next = getenv("CTOAD_REBOOT_AT"); }
     if (!next || !*next || (long)frame < atol(next)) return;
     next = strchr(next, ',');
     if (next) next++;
@@ -194,7 +194,7 @@ static void boot(const char *root) {
     kernel_run_main(t, t->handle, 0, init_fn, fini_fn);  // nn::init::Start(thread_handle, args_region, init, fini)
 }
 
-// (tests) ODYSSEY_MEM_TRACE=1: memory in RAM / committed every half second from the start, in the log - each jump next
+// (tests) CTOAD_MEM_TRACE=1: memory in RAM / committed every half second from the start, in the log - each jump next
 // to the log lines around it shows which step of the start-up it came from
 static int mem_trace(void *arg) {
     (void)arg;
@@ -212,13 +212,13 @@ static int mem_trace(void *arg) {
     return 0;
 }
 
-// ODYSSEY_TEST_CRASH=<kind> (tests of the crash report and its notices, 2026-11-19): ODYSSEY_TEST_CRASH_AFTER seconds
+// CTOAD_TEST_CRASH=<kind> (tests of the crash report and its notices, 2026-11-19): CTOAD_TEST_CRASH_AFTER seconds
 // (default 20) into the game, stop as that kind of crash does - the same error lines as the real ones. vram: a Vulkan
 // call out of device memory; ram: out of host memory; devlost: Vulkan device lost; illegal: an illegal instruction;
 // fatal: another FATAL error; segv: an access violation; ram-segv: an access violation with memory reported low
-// (ODYSSEY_TEST_MEMORY_LOW). missing-file is in services/fs.c: the RomFS image opened under a name that isn't there.
+// (CTOAD_TEST_MEMORY_LOW). missing-file is in services/fs.c: the RomFS image opened under a name that isn't there.
 static int test_crash(void *arg) {
-    const char *kind = arg, *after = getenv("ODYSSEY_TEST_CRASH_AFTER");
+    const char *kind = arg, *after = getenv("CTOAD_TEST_CRASH_AFTER");
     SDL_Delay((Uint32)((after ? atof(after) : 20) * 1000));
     LOG("[test] crash: %s\n", kind);
     if (!strcmp(kind, "vram")) FATAL("vmaCreateImage(g_vk.vma, &ci, &ai, &b->image, &b->mem, NULL) failed: %d (%s:%d)\n", -2, __FILE__, __LINE__);
@@ -228,9 +228,9 @@ static int test_crash(void *arg) {
     if (!strcmp(kind, "fatal")) FATAL("test: the game asked for something the PC port does not have yet\n");
     if (!strcmp(kind, "ram-segv")) {
 #ifdef _WIN32
-        _putenv_s("ODYSSEY_TEST_MEMORY_LOW", "1");
+        _putenv_s("CTOAD_TEST_MEMORY_LOW", "1");
 #else
-        setenv("ODYSSEY_TEST_MEMORY_LOW", "1", 1);
+        setenv("CTOAD_TEST_MEMORY_LOW", "1", 1);
 #endif
     }
     *(volatile int *)(uintptr_t)8 = 1;
@@ -243,9 +243,9 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--configure")) {
 #ifdef _WIN32
-            _putenv_s("ODYSSEY_CONFIGURE", "1");
+            _putenv_s("CTOAD_CONFIGURE", "1");
 #else
-            setenv("ODYSSEY_CONFIGURE", "1", 1);
+            setenv("CTOAD_CONFIGURE", "1", 1);
 #endif
         }
     plat_init();
@@ -254,13 +254,13 @@ int main(int argc, char **argv) {
         // them; a Recomp Launcher player's log, 2026-11-20, skipped the start page and setup without saying why)
         char line[512] = "";
         for (int i = 1; i < argc && strlen(line) < sizeof line - 64; i++) snprintf(line + strlen(line), sizeof line - strlen(line), " %s", argv[i]);
-        static const char *const vars[] = {"ODYSSEY_NO_CONFIG", "ODYSSEY_CONFIG", "ODYSSEY_PREPARE", "ODYSSEY_PRECOMPILE",
-                                           "ODYSSEY_DATA_ROOT", "ODYSSEY_SETTINGS", "ODYSSEY_HIDDEN"};
+        static const char *const vars[] = {"CTOAD_NO_CONFIG", "CTOAD_CONFIG", "CTOAD_PREPARE", "CTOAD_PRECOMPILE",
+                                           "CTOAD_DATA_ROOT", "CTOAD_SETTINGS", "CTOAD_HIDDEN"};
         for (size_t i = 0; i < sizeof vars / sizeof *vars && strlen(line) < sizeof line - 64; i++)
             if (getenv(vars[i])) snprintf(line + strlen(line), sizeof line - strlen(line), " %s=%s", vars[i], getenv(vars[i]));
         if (line[0]) LOG("[start]%s\n", line);
     }
-    if (getenv("ODYSSEY_MEM_TRACE")) SDL_DetachThread(SDL_CreateThread(mem_trace, "memtrace", NULL));
+    if (getenv("CTOAD_MEM_TRACE")) SDL_DetachThread(SDL_CreateThread(mem_trace, "memtrace", NULL));
 #ifdef _WIN32
     setvbuf(stderr, NULL, _IONBF, 0);  // the Windows CRT treats _IOLBF as full buffering
 #else
@@ -283,11 +283,11 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--play")) {  // straight into the game, without the configuration page
 #ifdef _WIN32
-            _putenv_s("ODYSSEY_NO_CONFIG", "1");
-            _putenv_s("ODYSSEY_PLAY", "1");  // (a due shader preparation still shows on the page: setup.mm config_run)
+            _putenv_s("CTOAD_NO_CONFIG", "1");
+            _putenv_s("CTOAD_PLAY", "1");  // (a due shader preparation still shows on the page: setup.mm config_run)
 #else
-            setenv("ODYSSEY_NO_CONFIG", "1", 1);
-            setenv("ODYSSEY_PLAY", "1", 1);
+            setenv("CTOAD_NO_CONFIG", "1", 1);
+            setenv("CTOAD_PLAY", "1", 1);
 #endif
             continue;
         }
@@ -300,9 +300,9 @@ int main(int argc, char **argv) {
         else if (!strncmp(argv[i], "--game=", 7)) launcher_game = argv[i] + 7;
         else if (!strcmp(argv[i], "--data-root") && i + 1 < argc) {  // (the game's own, for its shader preparation)
 #ifdef _WIN32
-            _putenv_s("ODYSSEY_DATA_ROOT", argv[++i]);
+            _putenv_s("CTOAD_DATA_ROOT", argv[++i]);
 #else
-            setenv("ODYSSEY_DATA_ROOT", argv[++i], 1);
+            setenv("CTOAD_DATA_ROOT", argv[++i], 1);
 #endif
         }
         else if (argv[i][0] != '-' && !realpath(argv[i], arg_root)) root = argv[i];  // (relative to where we started)
@@ -349,9 +349,9 @@ int main(int argc, char **argv) {
         LOG("done\n");
         return 0;
     }
-    // The game files: Super Mario Odyssey 1.0.0 (README). Not set up yet (first start), or no game code built for this
+    // The game files: Captain Toad: Treasure Tracker 1.4 (README). Not set up yet (first start), or no game code built for this
     // version of the app (an update): the setup page (runtime/ui/setup.mm) - the player's own files copied in, the game
-    // code recompiled here. A source checkout has extracted/ and build/odyssey_game.* already.
+    // code recompiled here. A source checkout has extracted/ and build/ctoad_game.* already.
     if (!setup_ready(root) && !setup_run(root)) return 0;
     if (!config_run()) return 0;  // (the configuration page: settings, then Play or Exit - runtime/ui/setup.mm)
     // (a source checkout: the RomFS image made from extracted/romfs first if it isn't there yet, as --build-romfs)
@@ -374,7 +374,7 @@ int main(int argc, char **argv) {
 #endif
     // SDL's event pump checks audio device events. Initialize the subsystem on
     // this thread before guest audio services can open streams.
-    const char *no_audio = getenv("ODYSSEY_NO_AUDIO");
+    const char *no_audio = getenv("CTOAD_NO_AUDIO");
 #ifdef __linux__
     // Linux: SDL's PulseAudio output first (PipeWire's own PulseAudio server on SteamOS and most distributions), then
     // PipeWire, then ALSA. SDL's PipeWire output dropped out at the game's start on several systems, which
@@ -383,8 +383,8 @@ int main(int argc, char **argv) {
 #endif
     if ((!no_audio || !strcmp(no_audio, "0")) && !SDL_InitSubSystem(SDL_INIT_AUDIO))
         LOG("[audio] SDL audio init failed: %s\n", SDL_GetError());
-    if (getenv("ODYSSEY_TEST_CRASH") && strcmp(getenv("ODYSSEY_TEST_CRASH"), "missing-file"))
-        SDL_DetachThread(SDL_CreateThread(test_crash, "testcrash", (void *)getenv("ODYSSEY_TEST_CRASH")));
+    if (getenv("CTOAD_TEST_CRASH") && strcmp(getenv("CTOAD_TEST_CRASH"), "missing-file"))
+        SDL_DetachThread(SDL_CreateThread(test_crash, "testcrash", (void *)getenv("CTOAD_TEST_CRASH")));
     for (;;) {
         boot(root);
         ui_run();  // window and input on the main thread; returns when a reboot is requested

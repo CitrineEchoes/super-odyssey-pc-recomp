@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-// The game files under root (the data root's extracted/) are Super Mario Odyssey 1.0.0 with their RomFS image (or the
+// The game files under root (the data root's extracted/) are Captain Toad: Treasure Tracker 1.4 with their RomFS image (or the
 // romfs folder it is made from) and game code built for this version.
 bool setup_ready(const char *root);
 // The setup page until it's done (true: start the game) or the window is closed (false). Main thread.

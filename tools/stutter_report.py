@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Stutter report from a SuperOdysseyRecomp.log recorded with the stutter switches on
-(ODYSSEY_HITCH_MS, ODYSSEY_LOG_SLOW_FRAMES, ODYSSEY_LOG_SHADER_TIME, ODYSSEY_VK_PROF, ODYSSEY_LOG_STAGES - the
+"""Stutter report from a CaptainToadRecomp.log recorded with the stutter switches on
+(CTOAD_HITCH_MS, CTOAD_LOG_SLOW_FRAMES, CTOAD_LOG_SHADER_TIME, CTOAD_VK_PROF, CTOAD_LOG_STAGES - the
 "Play and record.bat" launcher, or tools/linux/deck/play-dev.sh on the Steam Deck).
 
     python tools/stutter_report.py <log> [--top N]
@@ -100,7 +100,7 @@ def main():
     entered = [f for f, _ in frame_stage]
     worst = sorted(hitches, key=lambda h: -h[2][0])[:top]
     if not worst:
-        print('No hitches logged (none over the ODYSSEY_HITCH_MS threshold).')
+        print('No hitches logged (none over the CTOAD_HITCH_MS threshold).')
         return 0
     print('Worst hitches:')
     for fr, s, vals in worst:

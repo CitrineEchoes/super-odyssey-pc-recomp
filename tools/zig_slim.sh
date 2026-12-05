@@ -24,7 +24,7 @@ done
 # The runtime's flags: the game code's, but for the baseline x86-64 CPU. Every player's game code is linked with this
 # one runtime, also on CPUs older than the game code's x86-64-v3 (gamelib.c: those compile the game code for what
 # they have), so it must not use AVX, FMA or BMI: built for v3 it called the C library's fma, memcpy... with them, and
-# a CPU without AVX stopped at Play with an illegal instruction in odyssey_game.dll (#87, Pentium Gold 4415U).
+# a CPU without AVX stopped at Play with an illegal instruction in ctoad_game.dll (#87, Pentium Gold 4415U).
 rtflags=()
 for f in "${flags[@]}"; do
     case $f in -mcpu=*) rtflags+=("-mcpu=x86_64") ;; *) rtflags+=("$f") ;; esac
@@ -60,9 +60,9 @@ cp $Z/lib/std/std.zig $O/lib/std/
 # 2. the runtime: a probe DLL importing from the exe, linked the way the full zig does it (-v: its lld-link line).
 # The link gets an explicit CPU (rtflags: the baseline): zig builds its runtime (compiler_rt, the MinGW C library:
 # memcpy, fma, ...) for the link's CPU, and without -mcpu that is this machine's - 0.1.0 / 0.1.1 shipped one with
-# AVX-512 (crash on most Intel CPUs and AMD before Zen 4: illegal instruction in odyssey_game.dll); with the game
+# AVX-512 (crash on most Intel CPUs and AMD before Zen 4: illegal instruction in ctoad_game.dll); with the game
 # code's x86-64-v3 it crashed on CPUs without AVX2 / FMA (#87).
-printf 'LIBRARY SuperOdysseyRecomp.exe\nEXPORTS\nprobe_host\n' > $W/host.def
+printf 'LIBRARY CaptainToadRecomp.exe\nEXPORTS\nprobe_host\n' > $W/host.def
 printf 'void probe_host(void);\n__declspec(dllexport) void probe(void) { probe_host(); }\n' > $W/dll.c
 ZA=$PWD/$Z/zig.exe
 (cd $W && "$ZA" dlltool -d host.def -l host.a -m i386:x86-64 && "$ZA" cc "${rtflags[@]}" -c dll.c -o dll.o &&

@@ -50,7 +50,7 @@ void steam_shortcut_draw(float scale) {
     const char *appimage = getenv("APPIMAGE");
     if (!appimage || !*appimage) return;  // an AppImage shortcut must launch the outer file, not its temporary mount
     char helper[4096];
-    if (!rt_resource("odysseygen/odysseygen", NULL, helper, sizeof helper)) return;
+    if (!rt_resource("ctoadgen/ctoadgen", NULL, helper, sizeof helper)) return;
     std::string root = rt_data_root(), receipt = root + "/.steam-shortcut-undo.json";
     ImGui::PushID("steam-shortcut");
     ImGui::Spacing();

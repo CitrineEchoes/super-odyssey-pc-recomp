@@ -179,7 +179,7 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
     if (g_desc_first.empty() && desc) g_desc_first = desc, g_title_first = label;
 
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    // The look (branch menu-odyssey-look): the label on a navy band on the left; the value in a red box on the right,
+    // The look: the label on a navy band on the left; the value in a red box on the right,
     // with arrows inside its ends (a choice / stepper) or as an On | Off switch (a toggle); the selected row outlined in
     // coin gold; a small gold corner on the band when the value isn't the default. Rows without a value (buttons) are
     // one band across.
@@ -577,7 +577,7 @@ void opt_end(void) {
     }
     g_last_row_focused = false;
     ImGui::PopStyleVar();
-    if (const char *t = getenv("ODYSSEY_OPT_SCROLL")) ImGui::SetScrollY(ImGui::GetScrollMaxY() * (float)atof(t));  // (test)
+    if (const char *t = getenv("CTOAD_OPT_SCROLL")) ImGui::SetScrollY(ImGui::GetScrollMaxY() * (float)atof(t));  // (test)
     ImGui::EndChild();
     // the description: the hovered row (mouse) wins, else the selected one (controller), else the last shown on this
     // page (another page's stayed on every tab: the Display tab's Monitor text on Graphics, Audio, Mods...)

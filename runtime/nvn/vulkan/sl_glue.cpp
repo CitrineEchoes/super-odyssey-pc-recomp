@@ -62,12 +62,12 @@ static bool exe_dir(wchar_t *out, size_t n) {
 
 static void sl_log(sl::LogType type, const char *msg) {
     static int all = -1;
-    if (all < 0) all = getenv("ODYSSEY_SL_LOG") != NULL;
+    if (all < 0) all = getenv("CTOAD_SL_LOG") != NULL;
     if (all || type != sl::LogType::eInfo) SLOG("[streamline] %s", msg);
 }
 
 extern "C" bool vk_sl_init(void) {
-    const char *e = getenv("ODYSSEY_SL");
+    const char *e = getenv("CTOAD_SL");
     bool want = e && *e ? atoi(e) != 0 : g_settings.frame_gen == FG_DLSS || g_settings.low_latency != 0;
     if (!want) return false;
     wchar_t dir[1024], path[1100];
@@ -101,7 +101,7 @@ extern "C" bool vk_sl_init(void) {
     plugins[0] = plugdir;
     sl::Preferences pref{};
     pref.showConsole = false;
-    pref.logLevel = getenv("ODYSSEY_SL_LOG") ? sl::LogLevel::eVerbose : sl::LogLevel::eDefault;  // (ODYSSEY_SL_LOG=1)
+    pref.logLevel = getenv("CTOAD_SL_LOG") ? sl::LogLevel::eVerbose : sl::LogLevel::eDefault;  // (CTOAD_SL_LOG=1)
     pref.logMessageCallback = sl_log;
     pref.pathsToPlugins = plugins;
     pref.numPathsToPlugins = 1;
@@ -110,13 +110,13 @@ extern "C" bool vk_sl_init(void) {
                  sl::PreferenceFlags::eUseFrameBasedResourceTagging;
     static sl::Feature only[3];
     uint32_t nf = 3;
-    if (const char *fl = getenv("ODYSSEY_SL_FEATURES")) {  // (tests: "reflex", "dlssg")
+    if (const char *fl = getenv("CTOAD_SL_FEATURES")) {  // (tests: "reflex", "dlssg")
         nf = 0;
         if (strstr(fl, "dlssg")) only[nf++] = sl::kFeatureDLSS_G;
         if (strstr(fl, "reflex")) only[nf++] = sl::kFeatureReflex;
         only[nf++] = sl::kFeaturePCL;
     }
-    pref.featuresToLoad = getenv("ODYSSEY_SL_FEATURES") ? only : features;
+    pref.featuresToLoad = getenv("CTOAD_SL_FEATURES") ? only : features;
     pref.numFeaturesToLoad = nf;
     pref.applicationId = 231313132;  // (the NGX development id DLSS uses here: dlss_probe.c)
     pref.engine = sl::EngineType::eCustom;
@@ -260,14 +260,14 @@ extern "C" void vk_sl_frame(uint64_t frame, VkCommandBuffer cb, const SlFrame *f
     static int nlog;
     if (r != sl::Result::eOk && nlog++ < 5) SLOG("[streamline] tagging failed: %d\n", (int)r);
     sl_.scene_frame = frame;
-    if (getenv("ODYSSEY_SL_TRACE")) SLOG("[streamline] tags for frame %llu\n", (unsigned long long)frame);
+    if (getenv("CTOAD_SL_TRACE")) SLOG("[streamline] tags for frame %llu\n", (unsigned long long)frame);
     sl_.mw = f->mvec.w, sl_.mh = f->mvec.h;
 }
 
 extern "C" void vk_sl_before_present(uint64_t frame, uint32_t w, uint32_t h) {
     if (!sl_.active) return;
     sl::FrameToken *t = token_for(frame);
-    if (getenv("ODYSSEY_SL_TRACE")) SLOG("[streamline] present frame %llu\n", (unsigned long long)frame);
+    if (getenv("CTOAD_SL_TRACE")) SLOG("[streamline] present frame %llu\n", (unsigned long long)frame);
     if (sl_.reflex && t) {
         slPCLSetMarker(sl::PCLMarker::eRenderSubmitEnd, *t);
         slPCLSetMarker(sl::PCLMarker::ePresentStart, *t);

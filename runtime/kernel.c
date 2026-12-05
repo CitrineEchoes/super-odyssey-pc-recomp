@@ -83,7 +83,7 @@ uint64_t rt_ticks(void) {
     // 19.2 MHz system tick
     uint64_t ns = plat_now_ns();
     static double scale = -1;
-    if (scale < 0) scale = getenv("ODYSSEY_TICK_SCALE") ? atof(getenv("ODYSSEY_TICK_SCALE")) : 1.0;
+    if (scale < 0) scale = getenv("CTOAD_TICK_SCALE") ? atof(getenv("CTOAD_TICK_SCALE")) : 1.0;
     if (scale != 1.0) ns = (uint64_t)(ns * scale);
     return (uint64_t)((__uint128_t)ns * 192 / 10000);
 }
@@ -156,8 +156,8 @@ static void region_remove(uint64_t addr) {
 static void query_memory(uint64_t addr, uint64_t out) {
     uint64_t prev_end = GUEST_LO;
     uint64_t info[5] = {0};  // addr, size, type|attr<<32, perm|ipc<<32, device|pad<<32
-    static int old = -1;  // (ODYSSEY_QUERY_OLD=1: as before - everything outside the window free; for A/B tests)
-    if (old < 0) old = ENV("ODYSSEY_QUERY_OLD") != NULL;
+    static int old = -1;  // (CTOAD_QUERY_OLD=1: as before - everything outside the window free; for A/B tests)
+    if (old < 0) old = ENV("CTOAD_QUERY_OLD") != NULL;
     if (old) prev_end = 0;
     else if (addr < GUEST_LO || addr >= GUEST_HI) {
         info[0] = addr < GUEST_LO ? 0 : GUEST_HI;
@@ -244,15 +244,15 @@ void rt_unwind_point(void) {
     if (__builtin_expect(g_rt_unwind, 0) && t_cur) longjmp(t_cur->unwind, 1);
 }
 
-static KThread *g_main_kthread;  // (the game's main thread: the sampler's ODYSSEY_SAMPLE_THREAD=main)
+static KThread *g_main_kthread;  // (the game's main thread: the sampler's CTOAD_SAMPLE_THREAD=main)
 // The game's time-critical threads - Switch priority 30 or higher (a lower number): its sound threads at 28 - one step
 // above normal on the host too. All of the game's threads ran at the host's normal priority, so on a CPU with few
 // threads the loading threads of a kingdom trip (7 of them, priority 43-48) and the renderer's took the sound thread's
 // turns and the music cut out (#209). Only raised - the loaders stay normal: one starved below normal while holding a
-// core's gate would hold up the main thread. ODYSSEY_GUEST_PRIO_HIGH=<n>: up to that priority (0: none raised).
+// core's gate would hold up the main thread. CTOAD_GUEST_PRIO_HIGH=<n>: up to that priority (0: none raised).
 static bool guest_prio_high(int prio) {
     static int limit = -2;
-    if (limit == -2) limit = ENV("ODYSSEY_GUEST_PRIO_HIGH") ? atoi(ENV("ODYSSEY_GUEST_PRIO_HIGH")) : 30;
+    if (limit == -2) limit = ENV("CTOAD_GUEST_PRIO_HIGH") ? atoi(ENV("CTOAD_GUEST_PRIO_HIGH")) : 30;
     return limit > 0 && prio <= limit;
 }
 
@@ -311,9 +311,9 @@ static void thread_start(KThread *t) {
     t->started = true;
 #ifdef _WIN32
     // Windows: the stack reserved, committed as it is used (platform/windows.c plat_thread_start_reserved); pthreads
-    // committed all 256 MB of each. ODYSSEY_THREAD_STACK_COMMIT=1: as before.
+    // committed all 256 MB of each. CTOAD_THREAD_STACK_COMMIT=1: as before.
     static int commit = -1;
-    if (commit < 0) commit = ENV("ODYSSEY_THREAD_STACK_COMMIT") && atoi(ENV("ODYSSEY_THREAD_STACK_COMMIT"));
+    if (commit < 0) commit = ENV("CTOAD_THREAD_STACK_COMMIT") && atoi(ENV("CTOAD_THREAD_STACK_COMMIT"));
     extern void *plat_thread_start_reserved(void *(*fn)(void *), void *arg, uint64_t stack);
     if (!commit && (t->win_handle = plat_thread_start_reserved(thread_main, t, stack))) return;
 #endif
@@ -348,7 +348,7 @@ void kernel_run_main(KThread *t, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t
 // to guest code (SVC exit, HLE return). A higher-priority thread waiting for the gate gets it at the holder's next
 // function entry (g_fnprof bit 1, fnprof.c) or SVC. Equal priorities take turns at waits and yields only, as there.
 // Safety valve: a thread that waited GATE_GIVE_UP_MS runs without the gate this time (logged; a holder stuck in a
-// host wait that doesn't hand the core on). ODYSSEY_CORE_GATES=0: no gates (every thread side by side).
+// host wait that doesn't hand the core on). CTOAD_CORE_GATES=0: no gates (every thread side by side).
 #define GATE_CORES 4
 #define GATE_GIVE_UP_MS 250
 typedef struct {
@@ -364,7 +364,7 @@ extern volatile int g_fnprof;  // (fnprof.c: bit 0 profiling, bit 1 a pending pr
 
 static bool gates_on(void) {
     if (g_gates_on < 0) {
-        const char *e = getenv("ODYSSEY_CORE_GATES");
+        const char *e = getenv("CTOAD_CORE_GATES");
         g_gates_on = !e || atoi(e) != 0;
         for (int i = 0; i < GATE_CORES; i++) { pthread_mutex_init(&g_gates[i].m, NULL); pthread_cond_init(&g_gates[i].cv, NULL); }
     }
@@ -414,7 +414,7 @@ static void gate_enter(KThread *t) {
     t->gate_queued = true;
     uint64_t t0 = plat_now_ns();
     bool give_up = false;
-    uint64_t holder = 0;  // (ODYSSEY_LOG_GATE_MS) who held the gate while this one waited
+    uint64_t holder = 0;  // (CTOAD_LOG_GATE_MS) who held the gate while this one waited
     int holder_prio = -1;
     // (and every holder seen, with about how long - the time from one look at the gate to the next)
     struct { uint64_t id; int prio; uint64_t ns; } held[4] = {{0}};
@@ -457,9 +457,9 @@ static void gate_enter(KThread *t) {
     pthread_mutex_unlock(&g->m);
     uint64_t waited = plat_now_ns() - t0;
     g_blocked_ns += waited;
-    // ODYSSEY_LOG_GATE_MS=<ms>: waits for a core longer than that (a game thread kept from running: stutters)
+    // CTOAD_LOG_GATE_MS=<ms>: waits for a core longer than that (a game thread kept from running: stutters)
     static double log_ms = -2;
-    if (log_ms == -2) log_ms = getenv("ODYSSEY_LOG_GATE_MS") ? atof(getenv("ODYSSEY_LOG_GATE_MS")) : -1;
+    if (log_ms == -2) log_ms = getenv("CTOAD_LOG_GATE_MS") ? atof(getenv("CTOAD_LOG_GATE_MS")) : -1;
     if (log_ms >= 0 && waited / 1e6 >= log_ms) {
         extern uint64_t renderer_present_count(void);
         char who[160] = "";
@@ -724,7 +724,7 @@ static uint32_t svc_wait_synchronization(uint64_t handles_ptr, int32_t count, in
     KThread *t = t_cur;
     uint32_t *hs = (uint32_t *)(uintptr_t)handles_ptr;
     uint32_t r;
-    if (ENV("ODYSSEY_VSYNC_BT")) {  // (debug) who waits for the display's vsync event: the game's frame loop
+    if (ENV("CTOAD_VSYNC_BT")) {  // (debug) who waits for the display's vsync event: the game's frame loop
         extern uint32_t vi_vsync_handle(void);
         static int shown;
         for (int i = 0; i < count && shown < 2; i++)
@@ -782,7 +782,7 @@ void rt_svc(Cpu *c, uint32_t imm, uint64_t pc) {
 }
 
 static void svc_entry(Cpu *c, uint32_t imm, uint64_t pc) {
-    if (prof_svc < 0) prof_svc = ENV("ODYSSEY_PROF_SVC") != NULL;
+    if (prof_svc < 0) prof_svc = ENV("CTOAD_PROF_SVC") != NULL;
     if (prof_svc && imm < 0x80) {
         uint64_t a0 = c->x[0], a1 = c->x[1], a2 = c->x[2], a3 = c->x[3], lr = c->x[30];
         uint32_t h0 = imm == 0x18 && a2 ? *(uint32_t *)(uintptr_t)a1 : 0;
@@ -815,7 +815,7 @@ static void svc_entry(Cpu *c, uint32_t imm, uint64_t pc) {
         }
         return;
     }
-    if (trace_svc < 0) trace_svc = getenv("ODYSSEY_TRACE_SVC") != NULL;
+    if (trace_svc < 0) trace_svc = getenv("CTOAD_TRACE_SVC") != NULL;
     if (!trace_svc) return svc_impl(c, imm, pc);
     uint64_t in[4] = {c->x[0], c->x[1], c->x[2], c->x[3]};
     svc_impl(c, imm, pc);
@@ -845,7 +845,7 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
     case 0x02: case 0x03: x[0] = R_OK; break;  // SetMemoryPermission / SetMemoryAttribute
     case 0x04:  // MapMemory(dst, src, size): src is inaccessible while mapped, so copying is equivalent
         check_map("MapMemory", x[0], x[2]);
-        if (ENV("ODYSSEY_LOG_MAPS")) LOG("[kernel] MapMemory %llx+%llx\n", (unsigned long long)x[0], (unsigned long long)x[2]);
+        if (ENV("CTOAD_LOG_MAPS")) LOG("[kernel] MapMemory %llx+%llx\n", (unsigned long long)x[0], (unsigned long long)x[2]);
         memcpy((void *)x[0], (void *)x[1], x[2]);
         region_add(x[0], x[2], 0xB, 3);
         x[0] = R_OK;
@@ -916,7 +916,7 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         if (o && o->type == KOBJ_THREAD && mask) {
             KThread *th = (KThread *)o;
             th->gate_want = (mask & (mask - 1)) ? -1 : __builtin_ctzll(mask);
-            if (getenv("ODYSSEY_LOG_CORES"))
+            if (getenv("CTOAD_LOG_CORES"))
                 LOG("[kernel] SetThreadCoreMask thread %llu (prio %d): ideal %d mask %llx\n", (unsigned long long)th->id, th->prio,
                     (int)(int32_t)x[1], (unsigned long long)x[2]);
         }
@@ -946,7 +946,7 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         if (!o || o->type != KOBJ_SHMEM) { x[0] = R_INVALID_HANDLE; break; }
         KSharedMem *s = (KSharedMem *)o;
         check_map("MapSharedMemory", x[1], x[2]);
-        if (ENV("ODYSSEY_LOG_MAPS")) LOG("[kernel] MapSharedMemory %llx+%llx\n", (unsigned long long)x[1], (unsigned long long)x[2]);
+        if (ENV("CTOAD_LOG_MAPS")) LOG("[kernel] MapSharedMemory %llx+%llx\n", (unsigned long long)x[1], (unsigned long long)x[2]);
         memset((void *)x[1], 0, x[2]);
         s->guest_addr = x[1];  // HLE services write straight into the guest's mapping
         region_add(x[1], x[2], 6, 3);
@@ -1068,7 +1068,7 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         x[0] = R_OK;
         x[1] = kernel_new_handle(ev);
         x[2] = kernel_new_handle(ev);
-        if (ENV("ODYSSEY_PROF_SVC")) LOG("[evt] guest w=%llx r=%llx lr=%llx\n", (unsigned long long)x[1], (unsigned long long)x[2], (unsigned long long)x[30]);
+        if (ENV("CTOAD_PROF_SVC")) LOG("[evt] guest w=%llx r=%llx lr=%llx\n", (unsigned long long)x[1], (unsigned long long)x[2], (unsigned long long)x[30]);
         break;
     }
     default:
@@ -1136,7 +1136,7 @@ void kernel_reset(void) {
     pthread_mutex_unlock(&g_klock);
 }
 
-// ODYSSEY_THREAD_DUMP=<seconds>[,<seconds>...] (hangs): at those times since boot, every guest thread's wait state
+// CTOAD_THREAD_DUMP=<seconds>[,<seconds>...] (hangs): at those times since boot, every guest thread's wait state
 // and call chain. The registers are read while the threads run: a snapshot, good enough to see where each one is.
 // Every thread's wait state and guest call chain into the log (the current one marked). Without g_klock when it
 // can't be had (a fatal error inside the kernel): the chains of running threads are a snapshot either way.
@@ -1173,12 +1173,12 @@ void kernel_init(void) {
     // The runtime's own ranges, listed so the game never maps there (not committed here: the HLE heap is committed as
     // host code takes it). The HLE heap missing from this map let the SDK's random pick put the hid shared memory on
     // it (0x7094004000, seen once): host data then overwrote the touch screen's state and the game crashed at start.
-    // (ODYSSEY_QUERY_OLD=1: not listed, as before - for A/B tests)
-    if (!ENV("ODYSSEY_QUERY_OLD")) {
+    // (CTOAD_QUERY_OLD=1: not listed, as before - for A/B tests)
+    if (!ENV("CTOAD_QUERY_OLD")) {
         region_insert(HLE_BASE, HLE_SIZE, 0x10, 0, false);
         region_insert(HLE_HEAP, HLE_HEAP_SIZE, 0x10, 0, false);
     }
-    if (ENV("ODYSSEY_LOG_MAPS")) {  // (what the game is told about the crash's address, the HLE heap, and past the window)
+    if (ENV("CTOAD_LOG_MAPS")) {  // (what the game is told about the crash's address, the HLE heap, and past the window)
         static const uint64_t probe[] = {0x7094004000ull, HLE_BASE, 0x7085000000ull, GUEST_HI + 0x1000};
         for (int i = 0; i < 4; i++) {
             uint64_t info[5];
@@ -1194,10 +1194,10 @@ void kernel_init(void) {
         region_add(m->base + m->data_off, m->size - m->data_off, 4, 3);
     }
     static bool dumper;
-    if (!dumper && getenv("ODYSSEY_THREAD_DUMP")) {
+    if (!dumper && getenv("CTOAD_THREAD_DUMP")) {
         dumper = true;
         pthread_t th;
-        pthread_create(&th, NULL, thread_dump_main, (void *)getenv("ODYSSEY_THREAD_DUMP"));
+        pthread_create(&th, NULL, thread_dump_main, (void *)getenv("CTOAD_THREAD_DUMP"));
     }
 }
 
@@ -1206,7 +1206,7 @@ KEvent *kernel_create_event_pair(uint32_t *w, uint32_t *r) {
     ev->type = KOBJ_EVENT;
     *w = kernel_new_handle(ev);
     *r = kernel_new_handle(ev);
-    if (ENV("ODYSSEY_PROF_SVC")) { const char *s = plat_symbol((uint64_t)(uintptr_t)__builtin_return_address(0), NULL); LOG("[evt] hle w=%x r=%x from %s\n", *w, *r, s ? s : "?"); }
+    if (ENV("CTOAD_PROF_SVC")) { const char *s = plat_symbol((uint64_t)(uintptr_t)__builtin_return_address(0), NULL); LOG("[evt] hle w=%x r=%x from %s\n", *w, *r, s ? s : "?"); }
     return ev;
 }
 

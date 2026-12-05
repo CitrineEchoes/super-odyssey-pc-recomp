@@ -63,7 +63,7 @@ static bool load(const char *code) {
 }
 
 static void init(void) {
-    if (const char *d = getenv("ODYSSEY_I18N_DUMP")) g_dump = fopen(d, "ab");
+    if (const char *d = getenv("CTOAD_I18N_DUMP")) g_dump = fopen(d, "ab");
     int m = g_settings.menu_language;
     // (Auto: the game's text language - for the Brazilian translation, which replaces en-US, Brazilian Portuguese)
     const char *want = m > 0 && m < N_LANGUAGES ? g_language_codes[m] : g_settings.language == LANG_PT_BR ? "pt-BR" : settings_language();

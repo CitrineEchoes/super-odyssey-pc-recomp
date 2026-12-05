@@ -11,7 +11,7 @@
 GAMELIB_MODULES
 #undef X
 
-GAMELIB_EXPORT const GameLibTables *odyssey_game_tables(void) {
+GAMELIB_EXPORT const GameLibTables *ctoad_game_tables(void) {
 #define X(m) {#m, m##_fn_addrs, m##_fn_ptrs, &m##_fn_count},
     static const GameLibModule mods[] = {GAMELIB_MODULES};
 #undef X

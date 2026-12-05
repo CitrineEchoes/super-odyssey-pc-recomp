@@ -23,9 +23,9 @@ static inline void rt_log(const char *fmt, ...) {
 }
 
 // Switch 2 controllers over Bluetooth: settings.ini `switch2` (0 off, 1 on, 2 on and logs every Bluetooth LE device
-// that advertises, once). ODYSSEY_SWITCH2 overrides it.
+// that advertises, once). CTOAD_SWITCH2 overrides it.
 static inline int s2_setting(void) {
-    const char *e = getenv("ODYSSEY_SWITCH2");
+    const char *e = getenv("CTOAD_SWITCH2");
     return e && *e ? atoi(e) : g_settings.switch2;
 }
 

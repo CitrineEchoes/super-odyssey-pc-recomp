@@ -4,7 +4,7 @@
 // Ambient occlusion (Graphics: "Ambient occlusion", settings ambient_occlusion; off by default). The Switch version
 // has none in its levels (its engine's SSAO passes stay empty), so this is an addition: XeGTAO-style horizon-based
 // occlusion (Jimenez et al. 2016, "Practical Real-Time Strategies for Accurate Indirect Occlusion"; Intel's XeGTAO)
-// from the scene's depth and the game's camera projection (hle/odyssey_debug.c, the same copy DLSS uses).
+// from the scene's depth and the game's camera projection (the same copy DLSS uses).
 //
 // Where: once per frame, just before the glow's first draw reads the finished HDR scene (exec.c dlss_probe_scene):
 // every opaque surface, the sky, water and effects are in it; the HUD is not. Two steps at the scene's own size
@@ -12,9 +12,9 @@
 //   1. compute: the visibility per pixel (and its distance, for step 2) into an RG16F image;
 //   2. a fullscreen draw into the picture: a depth-aware 5x5 average of step 1 (removes the per-pixel noise),
 //      faded out with distance, multiplied into the colour (blend: dst x src).
-// Tests: ODYSSEY_GTAO=0/1 overrides the setting; ODYSSEY_GTAO_FLIP_AT=<frame>: the other state from that frame on (an
-// A/B of one scene); ODYSSEY_GTAO_DEBUG=1: the picture replaced by the occlusion (white: open, black: occluded);
-// ODYSSEY_GTAO_RADIUS / _STRENGTH / _POWER / _FADE: tuning.
+// Tests: CTOAD_GTAO=0/1 overrides the setting; CTOAD_GTAO_FLIP_AT=<frame>: the other state from that frame on (an
+// A/B of one scene); CTOAD_GTAO_DEBUG=1: the picture replaced by the occlusion (white: open, black: occluded);
+// CTOAD_GTAO_RADIUS / _STRENGTH / _POWER / _FADE: tuning.
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,13 +44,13 @@ static float envf(const char *name, float def) {
 }
 
 // 0 off, 1 Medium (step 1 at half the size each way: about a quarter of the cost), 2 High (full size).
-// ODYSSEY_GTAO=0/1/2 overrides the setting; ODYSSEY_GTAO_FLIP_AT=<frame>: off <-> High from that frame on.
+// CTOAD_GTAO=0/1/2 overrides the setting; CTOAD_GTAO_FLIP_AT=<frame>: off <-> High from that frame on.
 static int gtao_level(void) {
     static int env = -2;
     static long flip_at = -1;
     if (env == -2) {
-        env = getenv("ODYSSEY_GTAO") ? atoi(getenv("ODYSSEY_GTAO")) : -1;
-        flip_at = getenv("ODYSSEY_GTAO_FLIP_AT") ? atol(getenv("ODYSSEY_GTAO_FLIP_AT")) : 0;
+        env = getenv("CTOAD_GTAO") ? atoi(getenv("CTOAD_GTAO")) : -1;
+        flip_at = getenv("CTOAD_GTAO_FLIP_AT") ? atol(getenv("CTOAD_GTAO_FLIP_AT")) : 0;
     }
     int q = env >= 0 ? env : g_settings.ambient_occlusion;
     extern uint64_t renderer_present_count(void);
@@ -296,7 +296,7 @@ static bool make_image(VkCommandBuffer cb, uint32_t w, uint32_t h) {
     return true;
 }
 
-// ODYSSEY_GTAO_TIMING=1: the GPU time of both steps, averaged over 120 frames (read back without waiting)
+// CTOAD_GTAO_TIMING=1: the GPU time of both steps, averaged over 120 frames (read back without waiting)
 #define TSLOTS 8
 static struct { VkQueryPool pool; uint64_t seq[TSLOTS]; unsigned next; bool tried; double sum; int n; } tm;
 static int time_begin(VkCommandBuffer cb) {
@@ -304,7 +304,7 @@ static int time_begin(VkCommandBuffer cb) {
         tm.tried = true;
         VkQueryPoolCreateInfo info = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
             .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 * TSLOTS};
-        if (getenv("ODYSSEY_GTAO_TIMING") && vkCreateQueryPool(g_vk.dev, &info, NULL, &tm.pool) != VK_SUCCESS)
+        if (getenv("CTOAD_GTAO_TIMING") && vkCreateQueryPool(g_vk.dev, &info, NULL, &tm.pool) != VK_SUCCESS)
             tm.pool = VK_NULL_HANDLE;
     }
     if (!tm.pool) return -1;
@@ -340,12 +340,12 @@ void vk_gtao_apply(NvnTexture *color_t, NvnTexture *depth_t, uint64_t key) {
     static int debug = -1;
     static float radius, strength, power, fade, zmode;
     if (debug < 0) {
-        debug = getenv("ODYSSEY_GTAO_DEBUG") && atoi(getenv("ODYSSEY_GTAO_DEBUG"));
-        radius = envf("ODYSSEY_GTAO_RADIUS", 90.0f);      // (game units: Mario is about 160 tall)
-        strength = envf("ODYSSEY_GTAO_STRENGTH", 0.85f);
-        power = envf("ODYSSEY_GTAO_POWER", 1.6f);
-        fade = envf("ODYSSEY_GTAO_FADE", 6000.0f);
-        zmode = envf("ODYSSEY_GTAO_ZMODE", 0.0f);        // (fully faded at twice this distance)
+        debug = getenv("CTOAD_GTAO_DEBUG") && atoi(getenv("CTOAD_GTAO_DEBUG"));
+        radius = envf("CTOAD_GTAO_RADIUS", 90.0f);      // (game units: Mario is about 160 tall)
+        strength = envf("CTOAD_GTAO_STRENGTH", 0.85f);
+        power = envf("CTOAD_GTAO_POWER", 1.6f);
+        fade = envf("CTOAD_GTAO_FADE", 6000.0f);
+        zmode = envf("CTOAD_GTAO_ZMODE", 0.0f);        // (fully faded at twice this distance)
     }
     VkPipeline gp = apply_pipeline(color->format, debug);
     if (!gp) return;

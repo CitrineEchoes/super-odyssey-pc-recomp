@@ -6,11 +6,11 @@
 // measures it: a thread waits for each present id in turn and notes when it completed. Two completions within a few
 // ms of each other: the first image was replaced before it was shown (dropped). A gap of 1.5 refreshes or more: the
 // display showed the previous image again (held). The times of the images shown also go to vi.c, which can lock its
-// timer to them (ODYSSEY_VSYNC_LOCK).
+// timer to them (CTOAD_VSYNC_LOCK).
 //
 // Log every 10 s ([display]): images shown, dropped, held, the spacing of the shown ones (p50 / p99 / max), the time
 // from the present call to the screen, and where on the timer's 60 Hz grid they landed (phase; drifting = the timer
-// and the display disagree). On by default on Linux where the driver has both extensions; ODYSSEY_VK_PRESENT_WAIT=0/1.
+// and the display disagree). On by default on Linux where the driver has both extensions; CTOAD_VK_PRESENT_WAIT=0/1.
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -25,7 +25,7 @@ static PFN_vkWaitForPresentKHR wait_fn;
 static _Atomic uint64_t pw_given;   // the last present id handed out
 static uint64_t pw_done;            // (the thread) the last id it saw complete
 static uint64_t pw_call[256];       // when each id's present was called (id % 256)
-static uint64_t pw_gpu[256];        // (ODYSSEY_LOG_PRESENT_GPU) when its submission finished on the GPU
+static uint64_t pw_gpu[256];        // (CTOAD_LOG_PRESENT_GPU) when its submission finished on the GPU
 void vk_pacing_gpu_done(uint64_t val, uint64_t t) { pw_gpu[val % 256] = t; }
 static pthread_mutex_t pw_mx = PTHREAD_MUTEX_INITIALIZER;  // held while waiting on a swapchain: create_swapchain
                                                             // takes it before destroying the old one
@@ -37,7 +37,7 @@ int64_t vi_vsync_phase_ns(uint64_t t);        // (where t lands on the timer's g
 
 static void *pw_thread(void *arg);
 bool vk_pacing_want(void) {
-    const char *e = getenv("ODYSSEY_VK_PRESENT_WAIT");
+    const char *e = getenv("CTOAD_VK_PRESENT_WAIT");
     return !e || atoi(e);  // (Windows too, since 2026-11-16: the display lock below needs it; NVIDIA / AMD drivers have it)
 }
 void vk_pacing_init(void) {
@@ -133,10 +133,10 @@ static void note(uint64_t id, uint64_t t, bool ok) {
                 else g_refresh_ns += ((int64_t)dt - (int64_t)g_refresh_ns) / 64;
             }
         }
-        {   // ODYSSEY_LOG_SHOWN=1 (frame pacing tests): each image the display showed - when, the spacing from the one
+        {   // CTOAD_LOG_SHOWN=1 (frame pacing tests): each image the display showed - when, the spacing from the one
             // before, and the time since its present call ("[shown] t dt lat", ms)
             static int log_shown = -1;
-            if (log_shown < 0) log_shown = getenv("ODYSSEY_LOG_SHOWN") && atoi(getenv("ODYSSEY_LOG_SHOWN"));
+            if (log_shown < 0) log_shown = getenv("CTOAD_LOG_SHOWN") && atoi(getenv("CTOAD_LOG_SHOWN"));
             uint64_t c = pw_call[id % 256];
             if (log_shown) LOG("[shown] %.3f %.3f %.3f\n", t / 1e6, st.last_shown ? (t - st.last_shown) / 1e6 : 0.0,
                                c && t > c ? (t - c) / 1e6 : -1.0);

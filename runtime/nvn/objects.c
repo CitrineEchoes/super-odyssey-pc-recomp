@@ -122,14 +122,14 @@ NVN(nvnQueueGetTotalCommandMemoryUsed) { RET(0); }
 NVN(nvnQueueGetTotalControlMemoryUsed) { RET(0); }
 NVN(nvnQueueGetTotalComputeMemoryUsed) { RET(0); }
 NVN(nvnQueueResetMemoryUsageCounts) { (void)c; }
-// ODYSSEY_SYNC_TRACE=1: the game thread's frame as a timeline, averaged over 120 frames - when it submits its lists,
+// CTOAD_SYNC_TRACE=1: the game thread's frame as a timeline, averaged over 120 frames - when it submits its lists,
 // when it waits on a fence (and from where), how long, how far behind the render thread was then, and the present's
 // throttle wait (the render thread one frame behind at most). Where the game and the render thread take turns.
 static int st_on = -1;
 static uint64_t st_f0, st_frames, st_first, st_last, st_nsub, st_lists, st_sync_at, st_sync_ns, st_nsync, st_lag,
     st_thr_ns, st_frame_ns, st_cur_first, st_cur_last;
 static uint64_t st_lr[4];
-static bool st_enabled(void) { if (st_on < 0) st_on = getenv("ODYSSEY_SYNC_TRACE") != NULL; return st_on; }
+static bool st_enabled(void) { if (st_on < 0) st_on = getenv("CTOAD_SYNC_TRACE") != NULL; return st_on; }
 static void st_submit(int n) {
     if (!st_enabled() || !st_f0) return;
     uint64_t t = plat_now_ns() - st_f0;
@@ -206,21 +206,21 @@ void renderer_flush(void);
 NVN(nvnSyncWait) {  // NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED
     static int flush = -1;
     static uint64_t n;
-    if (flush < 0) flush = getenv("ODYSSEY_SYNC_FLUSH") ? 1 : 0;
-    if (ENV_ON("ODYSSEY_LOG_SYNC") && n++ % 60 == 0) LOG("[nvn] SyncWait #%llu (lr %llx)\n", (unsigned long long)n, c->x[30]);
-    static int whole = -1;  // ODYSSEY_SYNC_ALL=1: old behaviour, wait for all submitted work
-    if (whole < 0) whole = getenv("ODYSSEY_SYNC_ALL") ? 1 : 0;
+    if (flush < 0) flush = getenv("CTOAD_SYNC_FLUSH") ? 1 : 0;
+    if (ENV_ON("CTOAD_LOG_SYNC") && n++ % 60 == 0) LOG("[nvn] SyncWait #%llu (lr %llx)\n", (unsigned long long)n, c->x[30]);
+    static int whole = -1;  // CTOAD_SYNC_ALL=1: old behaviour, wait for all submitted work
+    if (whole < 0) whole = getenv("CTOAD_SYNC_ALL") ? 1 : 0;
     // The render thread first: the fence's lists may still be queued. Only up to the fence itself (its ticket): the
     // game waits on the frame before's fence while it has queued the next frame's lists already, and waiting for all of
     // those too (rq_drain) made the game thread and the render thread take turns instead of overlapping - on a Steam
-    // Deck ~7 ms of every frame in busy views. ODYSSEY_SYNC_DRAIN=1: everything queued, as before.
+    // Deck ~7 ms of every frame in busy views. CTOAD_SYNC_DRAIN=1: everything queued, as before.
     static int drain = -1;
-    if (drain < 0) drain = getenv("ODYSSEY_SYNC_DRAIN") ? atoi(getenv("ODYSSEY_SYNC_DRAIN")) != 0 : 0;
+    if (drain < 0) drain = getenv("CTOAD_SYNC_DRAIN") ? atoi(getenv("CTOAD_SYNC_DRAIN")) != 0 : 0;
     NvnSync *fs = sync_of(A(0));
     uint64_t st_t0 = st_enabled() ? plat_now_ns() : 0, st_lag_ = fs->ticket > rq_done_ticket() ? fs->ticket - rq_done_ticket() : 0;
     if (!drain && !flush && !whole && rq_enabled() && fs->ticket) rq_wait(fs->ticket);
     else rq_drain();
-    // Early fences (ODYSSEY_SYNC_EARLY=1/0; on by default on Linux): once the render thread has translated the fenced
+    // Early fences (CTOAD_SYNC_EARLY=1/0; on by default on Linux): once the render thread has translated the fenced
     // work, the game's memory it read is copied already (uniforms, vertices - on Linux -, textures), so the game may
     // go on before the GPU has run it - except for what the GPU writes into game memory (shader stores, compute
     // results, linear targets): the GPU is waited for up to the last such submission before the fence. The game
@@ -233,7 +233,7 @@ NVN(nvnSyncWait) {  // NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED
     // on Windows until it has been played more.
     static int env = -2;
     if (env == -2) {
-        const char *e = getenv("ODYSSEY_SYNC_EARLY");
+        const char *e = getenv("CTOAD_SYNC_EARLY");
         env = !e || !*e ? -1 : atoi(e) != 0;  // (empty: as unset)
     }
     int early = env >= 0 ? env : g_settings.early_fences != 0;  // (Auto: on everywhere - owner 2026-11-16)
@@ -297,7 +297,7 @@ NVN(nvnMemoryPoolInitialize) {
     p->size = G(uint64_t, A(1), 0x18);
     p->flags = G(uint32_t, A(1), 8);
     SET_HOST(A(0), p);
-    // (the stats line, ODYSSEY_LOG_MEM: where the pools in the guest heap end and how much they hold - the GPU reaches only
+    // (the stats line, CTOAD_LOG_MEM: where the pools in the guest heap end and how much they hold - the GPU reaches only
     // pools, but the heap's import covers all of it. 2026-11-19: 0.9-1.6 GB of pools reaching 3115 of a 3120 MB heap.)
     if (p->storage >= HEAP_BASE && p->storage + p->size > g_nvn_pool_heap_end && !(p->flags & 0x200))
         g_nvn_pool_heap_end = p->storage + p->size;
@@ -464,7 +464,7 @@ static void builder_layout(uint64_t b, TexLayout *t) {
     // from the driver default: NVNpackagedTextureLayout's low word is log2(GOBs per block).
     uint64_t pl = G(uint64_t, b, 0x50);
     if (pl && (uint32_t)pl <= 5) t->block_height_log2 = (uint32_t)pl;
-    if (pl && ENV_ON("ODYSSEY_LOG_PACKAGED")) {
+    if (pl && ENV_ON("CTOAD_LOG_PACKAGED")) {
         static int n;
         if (n++ < 4000) LOG("[nvn] packaged layout %016llx fmt %#x %ux%u lv %u -> default bh %u\n", pl, G(uint32_t, b, 0x20), t->width, t->height, t->levels, t->block_height_log2);
     }
@@ -591,8 +591,8 @@ static uint64_t tex_desc_hash(const NvnTexture *t) {
 static _Atomic uint64_t g_tex_inits;
 uint64_t nvn_texture_inits(void) { return atomic_load(&g_tex_inits); }
 static NvnTexture *tex_by_desc(NvnTexture *n) {
-    static int off = -1;  // ODYSSEY_NO_TEX_DEDUP=1 (debug): every initialization its own host texture, as before
-    if (off < 0) off = getenv("ODYSSEY_NO_TEX_DEDUP") != NULL;
+    static int off = -1;  // CTOAD_NO_TEX_DEDUP=1 (debug): every initialization its own host texture, as before
+    if (off < 0) off = getenv("CTOAD_NO_TEX_DEDUP") != NULL;
     if (off) { atomic_fetch_add(&g_tex_inits, 1); n->live = 1; tex_set_add(n); return n; }
     uint64_t h = tex_desc_hash(n);
     pthread_mutex_lock(&g_tex_lock);
@@ -669,7 +669,7 @@ int nvn_untouched_textures(NvnTexture **out, int max, uint64_t max_bytes) {
     return n;
 }
 
-// (debug, ODYSSEY_TEX_TRACE) the most recently initialized host texture with that storage address
+// (debug, CTOAD_TEX_TRACE) the most recently initialized host texture with that storage address
 NvnTexture *tex_trace_find(uint64_t addr) {
     // (the fog and paint maps' CPU reads ask this several times a frame for the same few addresses, and each ask
     // walked the whole texture table: 1.0% of the game's CPU time on a Steam Deck in Cap Kingdom. An answer holds
@@ -677,9 +677,9 @@ NvnTexture *tex_trace_find(uint64_t addr) {
     static struct { uint64_t addr, inits; NvnTexture *t; } memo[8];
     static unsigned memo_next;
     uint64_t inits = atomic_load(&g_tex_inits);
-    // ODYSSEY_TEX_FIND_VERIFY=1 (tests): every kept answer is checked against a walk of the table
+    // CTOAD_TEX_FIND_VERIFY=1 (tests): every kept answer is checked against a walk of the table
     static int verify = -1;
-    if (verify < 0) verify = getenv("ODYSSEY_TEX_FIND_VERIFY") != NULL;
+    if (verify < 0) verify = getenv("CTOAD_TEX_FIND_VERIFY") != NULL;
     NvnTexture *kept = NULL;
     for (int i = 0; i < 8; i++)
         if (memo[i].t && memo[i].addr == addr && memo[i].inits == inits && memo[i].t->addr == addr && memo[i].t->backend) { kept = memo[i].t; break; }
@@ -721,7 +721,7 @@ void nvn_log_overlapping_textures(const NvnTexture *self, uint64_t addr, uint64_
 }
 
 NVN(nvnTextureInitialize) {
-    if (ENV_ON("ODYSSEY_LOG_TEXLIFE")) {  // (debug) an object initialized again while it still holds a live texture
+    if (ENV_ON("CTOAD_LOG_TEXLIFE")) {  // (debug) an object initialized again while it still holds a live texture
         NvnTexture *old = HOST(NvnTexture, A(0));
         static uint64_t reinit, total;
         total++;
@@ -735,7 +735,7 @@ NVN(nvnTextureInitialize) {
     if (t->flags & 2)
         LOG("[nvn] video texture %p: %ux%u fmt %#x flags %#x target %u addr %llx stride %llu\n", t, t->width, t->height,
             t->format, t->flags, t->target, t->addr, t->stride);
-    if (t->target == 2 && ENV_ON("ODYSSEY_LOG_TEXELS")) {  // (3D textures: color grading maps)
+    if (t->target == 2 && ENV_ON("CTOAD_LOG_TEXELS")) {  // (3D textures: color grading maps)
         static int n;
         LOG("[nvn] 3D texture %p: %ux%ux%u fmt %#x flags %#x addr %llx (guest %llx, lr %llx)\n", (void *)t, t->width, t->height, t->depth,
             t->format, t->flags, (unsigned long long)t->addr, (unsigned long long)A(0), (unsigned long long)c->x[30]);
@@ -746,7 +746,7 @@ NVN(nvnTextureInitialize) {
 }
 NVN(nvnTextureFinalize) {
     NvnTexture *t = HOST(NvnTexture, A(0));
-    if (ENV_ON("ODYSSEY_LOG_TEXLIFE")) {
+    if (ENV_ON("CTOAD_LOG_TEXLIFE")) {
         static uint64_t fin, copies;
         fin++;
         if (t && tex_set_has(t) && t->guest_obj != A(0) && copies++ < 20)
@@ -820,7 +820,7 @@ NVN(nvnTextureWriteTexels) {
     NvnTexture *t = HOST(NvnTexture, A(0));
     const int32_t *r = AP(2);  // xoffset, yoffset, zoffset, width, height, depth
     LevelLayout l = tegra_level(&t->layout, 0);
-    if (ENV_ON("ODYSSEY_LOG_TEXELS")) {
+    if (ENV_ON("CTOAD_LOG_TEXELS")) {
         const uint32_t *d = AP(3);
         LOG("[nvn] WriteTexels %p %ux%ux%u fmt %#x target %u addr %llx view %llx region %d,%d,%d %dx%dx%d data %08x %08x %08x %08x\n",
             (void *)t, t->width, t->height, t->depth, t->format, t->target, (unsigned long long)t->addr, (unsigned long long)A(1),
@@ -911,7 +911,7 @@ RT_ON_RESET(desc_pools_reset) { memset(g_texture_pools, 0, sizeof g_texture_pool
 
 static NvnDescPool *desc_pool_init(uint64_t guest, uint64_t pool, uint64_t off, int count, size_t entry, NvnDescPool **reg,
                                    uint64_t lr) {
-    if (ENV_ON("ODYSSEY_LOG_POOLS")) {
+    if (ENV_ON("CTOAD_LOG_POOLS")) {
         extern uint64_t renderer_present_count(void);
         LOG("[nvn] %s pool %llx initialized: memory %llx+%#llx, %d entries (frame %llu, lr %llx)\n",
             reg == g_sampler_pools ? "sampler" : "texture", (unsigned long long)guest, (unsigned long long)HOST(NvnPool, pool)->storage,
@@ -942,7 +942,7 @@ static void register_texture(Cpu *c) {
     NvnDescPool *d = HOST(NvnDescPool, A(0));
     int id = (int)A(1);
     static int log_pools = -1;
-    if (log_pools < 0) log_pools = getenv("ODYSSEY_LOG_POOLS") != NULL;
+    if (log_pools < 0) log_pools = getenv("CTOAD_LOG_POOLS") != NULL;
     static _Atomic unsigned long long nreg;
     if (log_pools && ++nreg % 1000 == 0) {
         extern uint64_t renderer_present_count(void);
@@ -954,8 +954,8 @@ static void register_texture(Cpu *c) {
     e->tex = HOST(NvnTexture, A(2));
     e->has_view = A(3) != 0;
     if (e->has_view) memcpy(&e->view, AP(3), sizeof e->view);
-    static int log_swz = -1;  // ODYSSEY_LOG_SWIZZLE=1: the component swizzle of two-channel (BC5, RG8) textures registered
-    if (log_swz < 0) log_swz = getenv("ODYSSEY_LOG_SWIZZLE") != NULL;
+    static int log_swz = -1;  // CTOAD_LOG_SWIZZLE=1: the component swizzle of two-channel (BC5, RG8) textures registered
+    if (log_swz < 0) log_swz = getenv("CTOAD_LOG_SWIZZLE") != NULL;
     if (log_swz && e->tex && (e->tex->format == 0x4B || e->tex->format == 0x4C || e->tex->format == 0x0D)) {
         static int n;
         if (n++ < 300)
@@ -978,9 +978,9 @@ NVN(nvnSamplerPoolGetMemoryPool) { RET(G(uint64_t, A(0), 8)); }
 NVN(nvnSamplerPoolGetMemoryOffset) { RET(G(uint64_t, A(0), 16)); }
 NVN(nvnSamplerPoolGetSize) { RET(G(uint32_t, A(0), 24)); }
 static void log_sampler_registration(Cpu *c, int id, const NvnSamplerDesc *sd, const char *how) {
-    static char ids[256];  // ODYSSEY_LOG_SAMPLER_IDS=<id>[,<id>...] | all: who registers these sampler ids, with what
+    static char ids[256];  // CTOAD_LOG_SAMPLER_IDS=<id>[,<id>...] | all: who registers these sampler ids, with what
     static int init;
-    if (!init) { init = 1; const char *e = getenv("ODYSSEY_LOG_SAMPLER_IDS"); snprintf(ids, sizeof ids, ",%s,", e ? e : ""); }
+    if (!init) { init = 1; const char *e = getenv("CTOAD_LOG_SAMPLER_IDS"); snprintf(ids, sizeof ids, ",%s,", e ? e : ""); }
     if (ids[1] == ',') return;
     char key[16];
     snprintf(key, sizeof key, ",%d,", id);
@@ -1069,13 +1069,13 @@ static void set_shaders(Cpu *c, int stride) {
         p->stage_mask |= 1u << stage;
     }
     if ((p->stage_mask & 3) == 3) {
-        static int logp = -1;  // (ODYSSEY_LOG_PROGS=1: when programs are set up, against their first draw: exec.c)
-        if (logp < 0) logp = getenv("ODYSSEY_LOG_PROGS") != NULL;
+        static int logp = -1;  // (CTOAD_LOG_PROGS=1: when programs are set up, against their first draw: exec.c)
+        if (logp < 0) logp = getenv("CTOAD_LOG_PROGS") != NULL;
         if (logp) {
             extern uint64_t renderer_present_count(void);
             LOG("[prog] set vs=%llx fs=%llx frame %llu\n", (unsigned long long)p->stages[0].code_addr,
                 (unsigned long long)p->stages[1].code_addr, (unsigned long long)renderer_present_count());
-            if (getenv("ODYSSEY_LOG_PROGS")[0] == '2') {  // =2: and who sets it up (the guest call chain)
+            if (getenv("CTOAD_LOG_PROGS")[0] == '2') {  // =2: and who sets it up (the guest call chain)
                 char chain[1024];
                 int n = 0;
                 uint64_t off, fp = c->x[29], ret = c->x[30];
@@ -1181,29 +1181,29 @@ NVN(nvnQueueAcquireTexture) {
 // before the display took it, so a game runs at 60 fps / interval. Here the present waits for that many vsyncs of
 // the 60 Hz display timer (runtime/hle/vi.c) since the last one; a game that already waits for the vsync itself
 // (Link's Awakening) finds them passed. Counted as blocked time (the frame pacing statistics: vulkan/exec.c).
-// ODYSSEY_PRESENT_INTERVAL=<n> overrides the game's interval (0: no limit).
+// CTOAD_PRESENT_INTERVAL=<n> overrides the game's interval (0: no limit).
 // The frame is done before that wait: backend_frame_done gets it with the time its present is due (frame
 // interpolation makes the frame's in-between image while this thread waits).
 NVN(nvnQueuePresentTexture) {
     NvnWindow *w = HOST(NvnWindow, A(1));
     static int forced = -2;
-    if (forced == -2) forced = getenv("ODYSSEY_PRESENT_INTERVAL") ? atoi(getenv("ODYSSEY_PRESENT_INTERVAL")) : -1;
+    if (forced == -2) forced = getenv("CTOAD_PRESENT_INTERVAL") ? atoi(getenv("CTOAD_PRESENT_INTERVAL")) : -1;
     int interval = forced >= 0 ? forced : w->interval;
     // Snapshot Mode at the full frame rate (settings snapshot_full_rate, #123): the game presents every second vsync
     // there (interval 2: 30 FPS); every vsync instead
     if (forced < 0 && interval == 2 && g_settings.snapshot_full_rate) interval = 1;
     int i = (int)A(2);
     NvnTexture *tex = i >= 0 && i < w->num ? HOST(NvnTexture, w->textures[i]) : NULL;
-    // ODYSSEY_LOG_GAME_TIME=1: the game thread's time from the end of one present to the next present (its frame without
+    // CTOAD_LOG_GAME_TIME=1: the game thread's time from the end of one present to the next present (its frame without
     // the present's vsync wait: logic, recording, and with the render thread its waits for it), averaged over 10 s
     static int gt_log = -1;
     static uint64_t gt_out, gt_sum, gt_n;
-    if (gt_log < 0) gt_log = getenv("ODYSSEY_LOG_GAME_TIME") != NULL;
+    if (gt_log < 0) gt_log = getenv("CTOAD_LOG_GAME_TIME") != NULL;
     if (gt_log && gt_out && plat_now_ns() - gt_out < 100000000ull) {
         gt_sum += plat_now_ns() - gt_out;
         if (++gt_n == 600) { LOG("[game-time] %.2f ms a frame outside its present\n", gt_sum / 600.0 / 1e6); gt_sum = gt_n = 0; }
     }
-    {   // ODYSSEY_SAMPLE_AT=<frame>: the game thread sampled from there (runtime/sampler.c, Linux)
+    {   // CTOAD_SAMPLE_AT=<frame>: the game thread sampled from there (runtime/sampler.c, Linux)
         extern uint64_t renderer_present_count(void);
         sampler_frame(renderer_present_count());
     }

@@ -8,22 +8,22 @@ APP=${APP:-/home/deck/sopr/build/dist/Captain Toad PC Recomp-0.2.10-linux-x86_64
 OUT=${OUT:-$HOME/sopr/bench/run}
 mkdir -p "$OUT"
 export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 DISPLAY=:0
-export ODYSSEY_NO_CONFIG=1 ODYSSEY_DATA_ROOT=$F ODYSSEY_SAVE_DIR=$OUT/save ODYSSEY_WINDOW=1280x800 ODYSSEY_NO_UPDATE_CHECK=1
-export ODYSSEY_PREPARE=0 ODYSSEY_SETTINGS=$OUT/set.ini ODYSSEY_VK_PROF=1 ODYSSEY_SYNC_EARLY=${EARLY:-} ODYSSEY_VK_NO_GMEM=${NOGMEM:-} ODYSSEY_HANDHELD=${HANDHELD:-} ODYSSEY_VK_PRESENT=${PRESENT:-mailbox} ODYSSEY_VK_IMAGES=${IMAGES:-} ODYSSEY_HITCH_MS=${HITCH_MS:-50} ODYSSEY_LOG_GATE_MS=${GATE_MS:-} ODYSSEY_LOG_SLOW_FRAMES=40 ODYSSEY_WARP=${WARP:-world:CapWorldHomeStage@1200}
-export ODYSSEY_INPUT="${INPUT:-600:A:8,750:A:8,900:A:8,1050:A:8,2300:STICK_UP:240,2600:RSTICK_LEFT:150,2800:STICK_UP:300}"
-[ "$FULL" = 1 ] && unset ODYSSEY_WINDOW ODYSSEY_HIDDEN
-export ODYSSEY_LOG_PROGRAMS=${LOGP:-} ODYSSEY_SAMPLE_AT=${SAMPLE_AT:-2300} ODYSSEY_SAMPLE_FRAMES=${SAMPLE_FRAMES:-600} ODYSSEY_WINDOW_SHOT=${SHOT:-3300} ODYSSEY_WINDOW_SHOT_PATH=$OUT/shot.png ODYSSEY_EXIT_AFTER_SHOT=1
+export CTOAD_NO_CONFIG=1 CTOAD_DATA_ROOT=$F CTOAD_SAVE_DIR=$OUT/save CTOAD_WINDOW=1280x800 CTOAD_NO_UPDATE_CHECK=1
+export CTOAD_PREPARE=0 CTOAD_SETTINGS=$OUT/set.ini CTOAD_VK_PROF=1 CTOAD_SYNC_EARLY=${EARLY:-} CTOAD_VK_NO_GMEM=${NOGMEM:-} CTOAD_HANDHELD=${HANDHELD:-} CTOAD_VK_PRESENT=${PRESENT:-mailbox} CTOAD_VK_IMAGES=${IMAGES:-} CTOAD_HITCH_MS=${HITCH_MS:-50} CTOAD_LOG_GATE_MS=${GATE_MS:-} CTOAD_LOG_SLOW_FRAMES=40 CTOAD_WARP=${WARP:-world:CapWorldHomeStage@1200}
+export CTOAD_INPUT="${INPUT:-600:A:8,750:A:8,900:A:8,1050:A:8,2300:STICK_UP:240,2600:RSTICK_LEFT:150,2800:STICK_UP:300}"
+[ "$FULL" = 1 ] && unset CTOAD_WINDOW CTOAD_HIDDEN
+export CTOAD_LOG_PROGRAMS=${LOGP:-} CTOAD_SAMPLE_AT=${SAMPLE_AT:-2300} CTOAD_SAMPLE_FRAMES=${SAMPLE_FRAMES:-600} CTOAD_WINDOW_SHOT=${SHOT:-3300} CTOAD_WINDOW_SHOT_PATH=$OUT/shot.png CTOAD_EXIT_AFTER_SHOT=1
 # SHOTS=<frame>,<frame>,...: the window saved at each of those frames too ($OUT/shot_<frame>.png): where a scripted
 # route really went
 if [ -n "${SHOTS:-}" ]; then
     h=""; for f in ${SHOTS//,/ }; do h="$h${h:+,}$f:shot:shot_$f"; done
-    export ODYSSEY_HOST_INPUT="$h"
+    export CTOAD_HOST_INPUT="$h"
 fi
 # GAME_ENV=A=1,B=2: any other game settings (comma-separated)
 [ -n "${GAME_ENV:-}" ] && export ${GAME_ENV//,/ }
 # (a setting left empty above is dropped: the game may read "" as 0 / off instead of its default - early fences were
 # off in every bench before 2026-11-15 unless EARLY=1 was given)
-for v in $(env | grep -o '^ODYSSEY_[A-Z0-9_]*=$' | tr -d =); do unset "$v"; done
+for v in $(env | grep -o '^CTOAD_[A-Z0-9_]*=$' | tr -d =); do unset "$v"; done
 # SAVE=<a .tar or a save folder>: start from that save (copied; the original is never written)
 rm -rf "$OUT/save"; mkdir -p "$OUT/save"
 SAVE=${SAVE:-/home/deck/sopr/bench/savecomplete.tar}
@@ -50,8 +50,8 @@ PY
 )
     [ -n "$ID" ] || { echo "no Steam shortcut to play-dev.sh: add it once (see play-dev.sh)" >> "$OUT/run.log"; echo DONE >> "$OUT/run.log"; exit 1; }
     rm -f "$OUT/game-exited" "$OUT/run.log"
-    { echo "OUT=$OUT"; export -p | sed -n 's/^declare -x \(ODYSSEY_[A-Z0-9_]*=\)/export \1/p' | grep -v '^export ODYSSEY_WINDOW='; } > /home/deck/sopr/bench/next-run.env
-    [ "$FULL" = 1 ] || echo "export ODYSSEY_WINDOW=1280x800" >> /home/deck/sopr/bench/next-run.env
+    { echo "OUT=$OUT"; export -p | sed -n 's/^declare -x \(CTOAD_[A-Z0-9_]*=\)/export \1/p' | grep -v '^export CTOAD_WINDOW='; } > /home/deck/sopr/bench/next-run.env
+    [ "$FULL" = 1 ] || echo "export CTOAD_WINDOW=1280x800" >> /home/deck/sopr/bench/next-run.env
     [ -n "${TMO:-}" ] && echo "TMO=$TMO" >> /home/deck/sopr/bench/next-run.env  # (the run's time limit, play-dev.sh)
     steam -ifrunning "steam://rungameid/$ID" > /dev/null 2>&1 &
     # GS_SHOT=<seconds>: also what gamescope shows (the composited screen, as the owner sees it) that long after start

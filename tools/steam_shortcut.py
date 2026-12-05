@@ -17,7 +17,7 @@ import uuid
 import zlib
 
 NAME = 'Captain Toad PC Recomp'
-MARKER = 'SuperOdysseyDataRoot'
+MARKER = 'SuperOdysseyDataRoot'  # (the key earlier builds wrote: kept, so their shortcut is found and updated, not doubled)
 LIMIT = 16 * 1024 * 1024
 
 
@@ -196,7 +196,7 @@ def digest(data):
 
 
 def atomic_write(path, data, mode=0o600):
-    fd, temporary = tempfile.mkstemp(prefix='.superodyssey-', dir=path.parent)
+    fd, temporary = tempfile.mkstemp(prefix='.captaintoad-', dir=path.parent)
     try:
         with os.fdopen(fd, 'wb') as stream:
             stream.write(data)
@@ -229,7 +229,7 @@ def add(root, appimage, data_root, receipt, selected=None):
     def quote_path(value):
         return '"' + str(value).replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$').replace('`', '\\`') + '"'
     exe = quote_path(appimage)
-    launch = 'env ' + shlex.quote('ODYSSEY_DATA_ROOT=' + str(data_root)) + ' %command%'
+    launch = 'env ' + shlex.quote('CTOAD_DATA_ROOT=' + str(data_root)) + ' %command%'
     values = {'AppName': NAME, 'Exe': exe, 'StartDir': quote_path(appimage.parent),
               'LaunchOptions': launch, MARKER: str(data_root)}
     matches = []
@@ -269,7 +269,7 @@ def add(root, appimage, data_root, receipt, selected=None):
     after = encode(entries, ending)
     if len(after) > LIMIT:
         raise ValueError('Updated Steam shortcuts would exceed the size limit')
-    backup = config / ('shortcuts.superodyssey-' + uuid.uuid4().hex + '.bak') if before is not None else None
+    backup = config / ('shortcuts.captaintoad-' + uuid.uuid4().hex + '.bak') if before is not None else None
     if backup:
         with backup.open('xb') as stream:
             stream.write(before)
@@ -294,7 +294,7 @@ def undo(receipt):
         raise ValueError('Steam shortcuts changed since this operation; nothing was overwritten.')
     if transaction['backup']:
         backup = Path(transaction['backup'])
-        if backup.parent != path.parent or backup.is_symlink() or not backup.name.startswith('shortcuts.superodyssey-'):
+        if backup.parent != path.parent or backup.is_symlink() or not backup.name.startswith('shortcuts.captaintoad-'):
             raise ValueError('Invalid shortcut backup path')
         before = backup.read_bytes()
         if digest(before) != transaction['before']:

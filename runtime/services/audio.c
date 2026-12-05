@@ -105,11 +105,11 @@ static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ?
 // 5.1 (#35): the channels the game is told its TV output has (IAudioDevice GetActiveChannelCount) and the renderer's
 // output: 6 (FL FR FC LFE BL BR - the device sink's order and SDL's) with Audio output 5.1, or Auto on a device that
 // has 6 or more channels; else 2 (the game's 5.1 mix, if any, folded down to stereo). Fixed at the first ask (the game
-// reads it once). ODYSSEY_AUDIO_CHANNELS=2/6 overrides.
+// reads it once). CTOAD_AUDIO_CHANNELS=2/6 overrides.
 static int audio_channels(void) {
     static int n;
     if (n) return n;
-    const char *e = getenv("ODYSSEY_AUDIO_CHANNELS");
+    const char *e = getenv("CTOAD_AUDIO_CHANNELS");
     if (e && *e) n = atoi(e) == 6 ? 6 : 2;
     else if (g_settings.audio_output == AUDIO_OUT_SURROUND) n = 6;
     else if (g_settings.audio_output == AUDIO_OUT_STEREO) n = 2;
@@ -217,12 +217,12 @@ static int voice_prepare(Renderer *r, Voice *v) {
         for (int c = 0; c < nch; c++) memset(&r->chst[v->chan_ids[c] % r->voices], 0, sizeof(ChanState));
         // A new voice starts at its own mix volumes (the console: VoiceInfo::ResetResources -> the channel resource's
         // previous mix = its mix). Its first 5 ms ramped from whatever the last voice on that channel resource left -
-        // a far NPC's footstep began at a near sound's volume: a tick at each one (#97). ODYSSEY_AUDIO_STALE_MIX=1: as before.
+        // a far NPC's footstep began at a near sound's volume: a tick at each one (#97). CTOAD_AUDIO_STALE_MIX=1: as before.
         static int stale = -1;
-        if (stale < 0) stale = getenv("ODYSSEY_AUDIO_STALE_MIX") != NULL;
+        if (stale < 0) stale = getenv("CTOAD_AUDIO_STALE_MIX") != NULL;
         for (int c = 0; c < nch; c++) {
             ChanRes *cr = &r->chres[v->chan_ids[c] % r->voices];
-            if (getenv("ODYSSEY_AUDIO_CLICKS")) {
+            if (getenv("CTOAD_AUDIO_CLICKS")) {
                 float worst = 0, pm = 0, mm = 0;
                 for (unsigned k = 0; k < sizeof cr->mix / sizeof cr->mix[0]; k++) {
                     if (fabsf(cr->prev[k] - cr->mix[k]) > worst) worst = fabsf(cr->prev[k] - cr->mix[k]);
@@ -521,7 +521,7 @@ static void delay_update(Effect *fx, const uint8_t *e) {
         }
         delay_gains(fx);
         fx->dl_ready = true;
-        if (getenv("ODYSSEY_AUDIO_LOG"))
+        if (getenv("CTOAD_AUDIO_LOG"))
             LOG("[audren] delay init: ch %u, %u of max %u ms at %u kHz, gains in %.3f feedback %.3f out %.3f dry %.3f, spread "
                 "%.3f, low pass %.3f\n", ch, t, tmax, sr, fx->dl_in_gain, fx->dl_fb_raw, fx->dl_out_gain, fx->dl_dry,
                 1.0f - fx->dl_base / (fx->dl_fb ? fx->dl_fb : 1), fx->dl_lp_fb / 0.95f);
@@ -559,7 +559,7 @@ static void effect_update(Effect *fx, const uint8_t *e) {
     if (e[1] || !fx->rv.ready) {
         memcpy(fx->rv.raw, d, sizeof fx->rv.raw);
         memcpy(&fx->rv.p, d, sizeof fx->rv.p);
-        if (getenv("ODYSSEY_AUDIO_LOG"))
+        if (getenv("CTOAD_AUDIO_LOG"))
             LOG("[audren] reverb init: ch %u rate %d early %d/%d pre %d late %d/%d decay %d hf %d col %d gains %d/%d/%d\n",
                 ch, fx->rv.p.sample_rate, fx->rv.p.early_mode, fx->rv.p.early_gain, fx->rv.p.pre_delay,
                 fx->rv.p.late_mode, fx->rv.p.late_gain, fx->rv.p.decay_time, fx->rv.p.hf_decay_ratio,
@@ -573,17 +573,17 @@ static void effect_update(Effect *fx, const uint8_t *e) {
 }
 
 static bool aux_range_ok(uint64_t a, uint64_t size) { return a >= GUEST_LO && size <= GUEST_HI - a; }
-static double aux_si, aux_so;  // (ODYSSEY_AUDIO_LOG: levels sent / returned)
+static double aux_si, aux_so;  // (CTOAD_AUDIO_LOG: levels sent / returned)
 
 // An aux effect as the DSP runs it (Ryujinx AuxiliaryBufferCommand): per channel the frame's samples (int32, the
 // mix buffers' 16-bit scale) go to the send ring at its DSP write offset + channel * N, and the processed ones come
 // back from the return ring at its DSP read offset + channel * N; then both offsets move on by channels * N.
-// ODYSSEY_NO_AUX=1: passed through instead (as before).
+// CTOAD_NO_AUX=1: passed through instead (as before).
 static void aux_process(Effect *fx, Mix *m, uint32_t N) {
     uint32_t cnt = fx->aux_count, ch = fx->aux_ch;
     uint64_t bytes = 0x80 + (uint64_t)cnt * 4;
     static int off = -1;
-    if (off < 0) off = getenv("ODYSSEY_NO_AUX") != NULL;
+    if (off < 0) off = getenv("CTOAD_NO_AUX") != NULL;
     bool ok = !off && fx->enabled && cnt && ch && aux_range_ok(fx->aux_send, bytes) && aux_range_ok(fx->aux_ret, bytes);
     uint32_t *sinfo = ok ? (uint32_t *)(uintptr_t)(fx->aux_send + 0x40) : NULL, *rinfo = ok ? (uint32_t *)(uintptr_t)(fx->aux_ret + 0x40) : NULL;
     int32_t *sdata = ok ? (int32_t *)(uintptr_t)(fx->aux_send + 0x80) : NULL, *rdata = ok ? (int32_t *)(uintptr_t)(fx->aux_ret + 0x80) : NULL;
@@ -591,7 +591,7 @@ static void aux_process(Effect *fx, Mix *m, uint32_t N) {
     // The game's audio thread processes what it reads from the send ring and writes the result to the return ring
     // (its CPU write offset @ return + 4). When that thread runs late - a hitch while shaders compile, a slower PC -
     // this frame's return isn't there yet, and reading it anyway plays samples from one ring lap ago: the knocking
-    // and crackling of #15 (gone with ODYSSEY_NO_AUX=1). Then the frame passes the dry signal through and the read
+    // and crackling of #15 (gone with CTOAD_NO_AUX=1). Then the frame passes the dry signal through and the read
     // offset waits, so the return stays in step once the game catches up (as the DSP side's protocol allows: the
     // game's writes stop at the DSP read offset).
     static uint64_t late, frames;
@@ -602,7 +602,7 @@ static void aux_process(Effect *fx, Mix *m, uint32_t N) {
         frames++;
         if (need && avail < need) { waiting = true; late++; }
         static int log = -1;
-        if (log < 0) log = getenv("ODYSSEY_AUDIO_LOG") != NULL;
+        if (log < 0) log = getenv("CTOAD_AUDIO_LOG") != NULL;
         if (log && waiting && (late <= 8 || late % 100 == 0))
             LOG("[audren] aux: return not written yet (%u of %u samples), dry for this frame (%llu of %llu frames)\n",
                 avail, need, (unsigned long long)late, (unsigned long long)frames);
@@ -635,7 +635,7 @@ static void aux_process(Effect *fx, Mix *m, uint32_t N) {
         if (!waiting) rinfo[0] = (uint32_t)((r0 + (uint64_t)ch * N) % cnt);
         static int log = -1;
         static uint32_t n;
-        if (log < 0) log = getenv("ODYSSEY_AUDIO_LOG") != NULL;
+        if (log < 0) log = getenv("CTOAD_AUDIO_LOG") != NULL;
         if (log && ++n % 50 == 0) {  // (levels sent and returned over 50 frames, both sides' offsets: CPU @0, DSP @0x40)
             const uint32_t *scpu = (const uint32_t *)(uintptr_t)fx->aux_send, *rcpu = (const uint32_t *)(uintptr_t)fx->aux_ret;
             LOG("[audren] aux: ch %u ring %u, sent rms %.1f returned rms %.1f; send cpu r/w %u/%u dsp r/w %u/%u; return cpu "
@@ -649,7 +649,7 @@ static void aux_process(Effect *fx, Mix *m, uint32_t N) {
 // A delay as Ryujinx' DelayCommand runs it: each channel's delay line is fed with the input (in gain) plus the
 // delayed signal through a feedback matrix (base gain on the channel itself, cross gain to its neighbours; mono:
 // feedback only), through a one-pole low pass; out = input * dry + delayed * out gain. (Ryujinx scales by 64 and
-// back: linear, left out.) Disabled or ODYSSEY_NO_DELAY=1: input to output.
+// back: linear, left out.) Disabled or CTOAD_NO_DELAY=1: input to output.
 static void delay_process(Effect *fx, Mix *m, uint32_t N) {
     int ch = fx->dl_ch;
     float *in[6], *out[6];
@@ -659,7 +659,7 @@ static void delay_process(Effect *fx, Mix *m, uint32_t N) {
         out[c] = m->buf + (fx->dl_out[c] % MIXBUF_MAX) * N;
     }
     static int off = -1;
-    if (off < 0) off = getenv("ODYSSEY_NO_DELAY") != NULL;
+    if (off < 0) off = getenv("CTOAD_NO_DELAY") != NULL;
     if (!fx->enabled || off) {
         for (int c = 0; c < ch; c++) if (in[c] != out[c]) memcpy(out[c], in[c], N * sizeof(float));
         return;
@@ -716,9 +716,9 @@ static void apply_effects(Renderer *r, int32_t mix_id, Mix *m) {
             }
             if (!ok) continue;
             static int no_reverb = -1;
-            if (no_reverb < 0) no_reverb = getenv("ODYSSEY_NO_REVERB") ? 1 : 0;
+            if (no_reverb < 0) no_reverb = getenv("CTOAD_NO_REVERB") ? 1 : 0;
             static int toggle = -1;
-            if (toggle < 0) toggle = getenv("ODYSSEY_REVERB_TOGGLE") ? atoi(getenv("ODYSSEY_REVERB_TOGGLE")) : 0;
+            if (toggle < 0) toggle = getenv("CTOAD_REVERB_TOGGLE") ? atoi(getenv("CTOAD_REVERB_TOGGLE")) : 0;
             int off = no_reverb || !g_settings.reverb || (toggle && (r->elapsed_frames / toggle) % 2);
             if (fx->enabled && !off) reverb_process(&fx->rv, in, out, N);
             else
@@ -731,7 +731,7 @@ static int hf_log = -1;
 static double hf[1024];
 
 static void render_frame(Renderer *r, float *stereo, int nch) {
-    if (hf_log < 0) hf_log = getenv("ODYSSEY_AUDIO_HF") ? 1 : 0;
+    if (hf_log < 0) hf_log = getenv("CTOAD_AUDIO_HF") ? 1 : 0;
     uint32_t N = r->sample_count;
     for (uint32_t m = 0; m < r->nmix; m++)
         if (r->mix[m].buf) memset(r->mix[m].buf, 0, sizeof(float) * MIXBUF_MAX * N);
@@ -741,7 +741,7 @@ static void render_frame(Renderer *r, float *stereo, int nch) {
     static uint64_t clk_frame[1024];
     static float clk_last[1024];
     static uint8_t clk_seen[1024];
-    if (clk < 0) clk = getenv("ODYSSEY_AUDIO_CLICKS") != NULL;
+    if (clk < 0) clk = getenv("CTOAD_AUDIO_CLICKS") != NULL;
     for (uint32_t vi = 0; vi < r->voices; vi++) {
         Voice *v = &r->voice[vi];
         if (!v->in_use) continue;
@@ -794,7 +794,7 @@ static void render_frame(Renderer *r, float *stereo, int nch) {
                 double e = (q1 * q1 + q2 * q2 - q1 * q2 * cw) * v->volume * v->volume / N;
                 hf[vi] += e;
             }
-            if (clk && c == 0 && dst) {  // ODYSSEY_AUDIO_CLICKS=1: where a voice's own signal jumps (tests)
+            if (clk && c == 0 && dst) {  // CTOAD_AUDIO_CLICKS=1: where a voice's own signal jumps (tests)
                 float g = 0;
                 for (uint32_t b = 0; b < dst->bufs && b < MIXBUF_MAX; b++) if (fabsf(v->volume * cr->mix[b]) > g) g = fabsf(v->volume * cr->mix[b]);
                 float g0 = 0;
@@ -815,7 +815,7 @@ static void render_frame(Renderer *r, float *stereo, int nch) {
             }
             if (!dst) continue;
             static int solo = -2;
-            if (solo == -2) solo = getenv("ODYSSEY_AUDIO_SOLO") ? atoi(getenv("ODYSSEY_AUDIO_SOLO")) : -1;
+            if (solo == -2) solo = getenv("CTOAD_AUDIO_SOLO") ? atoi(getenv("CTOAD_AUDIO_SOLO")) : -1;
             if (solo >= 0 && (int)vi != solo) continue;
             for (uint32_t b = 0; b < dst->bufs && b < MIXBUF_MAX; b++) {
                 float g0 = v->prev_volume * cr->prev[b], g1 = v->volume * cr->mix[b];
@@ -886,8 +886,8 @@ static void render_frame(Renderer *r, float *stereo, int nch) {
         if (nch == 6) {  // (5.1: each channel as the game mixed it; a stereo mix keeps the other four silent)
             static float peak[6];
             static uint32_t frames;
-            static int lv = -1;  // ODYSSEY_AUDIO_LEVELS=1: each channel's peak every ~2 s
-            if (lv < 0) lv = getenv("ODYSSEY_AUDIO_LEVELS") != NULL;
+            static int lv = -1;  // CTOAD_AUDIO_LEVELS=1: each channel's peak every ~2 s
+            if (lv < 0) lv = getenv("CTOAD_AUDIO_LEVELS") != NULL;
             for (int c = 0; c < 6; c++) {
                 stereo[i * 6 + c] = clampf(ch[c] / 32768.f, -1, 1);
                 if (lv && fabsf(stereo[i * 6 + c]) > peak[c]) peak[c] = fabsf(stereo[i * 6 + c]);
@@ -909,10 +909,10 @@ static void render_frame(Renderer *r, float *stereo, int nch) {
     }
 }
 
-// Output gain: menu volume times ODYSSEY_AUDIO_GAIN (applied live).
+// Output gain: menu volume times CTOAD_AUDIO_GAIN (applied live).
 static void apply_gain(SDL_AudioStream *st) {
     static double env = -1;
-    if (env < 0) env = getenv("ODYSSEY_AUDIO_GAIN") ? atof(getenv("ODYSSEY_AUDIO_GAIN")) : 1.0;
+    if (env < 0) env = getenv("CTOAD_AUDIO_GAIN") ? atof(getenv("CTOAD_AUDIO_GAIN")) : 1.0;
     float g = g_settings.mute_unfocused && g_app_unfocused ? 0.0f : (float)(env * g_settings.volume);
     if (st && SDL_GetAudioStreamGain(st) != g) SDL_SetAudioStreamGain(st, g);
 }
@@ -945,16 +945,16 @@ static void *renderer_tick(void *arg) {
     uint64_t next = 0;
     struct timespec now;
     int target = 4 * frame_bytes;  // queued audio to keep ahead of the device: >= 2 device periods
-    // (#83 / #84 crackling) ODYSSEY_AUDIO_QUEUE=<device periods> ahead (default 2: Windows 25 ms); ODYSSEY_AUDIO_PRIO=1:
+    // (#83 / #84 crackling) CTOAD_AUDIO_QUEUE=<device periods> ahead (default 2: Windows 25 ms); CTOAD_AUDIO_PRIO=1:
     // this thread at the vsync timer's priority. Measured 2026-11-17 (1.0.0, Match display, title + a load, 3 runs each,
     // gaps counted by the device: device_pull): 2 periods 0 / 6 / 5, 3 periods 9 / 4 / 2, 3 + catch-up 7 / 0 / 0 - no
     // clear gain; the gaps come at loads whatever the depth (a long stall, not a short queue).
-    int periods = getenv("ODYSSEY_AUDIO_QUEUE") ? atoi(getenv("ODYSSEY_AUDIO_QUEUE")) : 2;
+    int periods = getenv("CTOAD_AUDIO_QUEUE") ? atoi(getenv("CTOAD_AUDIO_QUEUE")) : 2;
     if (periods < 1 || periods > 8) periods = 2;
     // The mixer at the vsync timer's priority (it sleeps most of the time): during a heavy load the thread itself
     // went unscheduled for 17 - 49 ms now and then. With the clock-bounded wait below, three runs each: gaps 0 / 0 / 0
-    // at this priority, 2 / 1 without (2026-11-17). ODYSSEY_AUDIO_PRIO=0: the normal priority.
-    if (!getenv("ODYSSEY_AUDIO_PRIO") || atoi(getenv("ODYSSEY_AUDIO_PRIO"))) plat_thread_realtime((uint64_t)N * 1000000000ull / r->sample_rate);
+    // at this priority, 2 / 1 without (2026-11-17). CTOAD_AUDIO_PRIO=0: the normal priority.
+    if (!getenv("CTOAD_AUDIO_PRIO") || atoi(getenv("CTOAD_AUDIO_PRIO"))) plat_thread_realtime((uint64_t)N * 1000000000ull / r->sample_rate);
     uint64_t dry = 0, dry_total = 0, dry_t0 = 0, blocks = 0;
     uint64_t w_sync = 0, w_lock = 0, w_mix = 0, w_gap = 0, last_put = 0, w_klock = 0;  // (the window's longest waits, ns)
     int period_bytes = 0;  // (one device period, as the game's samples: the queue grows by it - below)
@@ -985,23 +985,23 @@ static void *renderer_tick(void *arg) {
         // The game's audio thread answers each frame's signal (its aux processing, then RequestUpdate) before the next
         // frame is mixed - a few ms at most; a frame mixed sooner, as when the device queue is being topped up, had its
         // aux return played from the previous ring lap (#15). If the game stays away longer (a hitch), the frame goes
-        // ahead without it (aux_process then passes the dry signal through). ODYSSEY_AUDIO_NO_SYNC=1: as before.
+        // ahead without it (aux_process then passes the dry signal through). CTOAD_AUDIO_NO_SYNC=1: as before.
         static int nosync = -1;
-        if (nosync < 0) nosync = getenv("ODYSSEY_AUDIO_NO_SYNC") != NULL;
+        if (nosync < 0) nosync = getenv("CTOAD_AUDIO_NO_SYNC") != NULL;
         // Catching up: with the device's queue under half its target, this block is mixed at once. Waiting up to 4 ms
         // for a game that answers late (a load, #83 / #84) made each 5 ms block cost ~5 ms, so a drained queue never
-        // refilled and the next hiccup was a gap. ODYSSEY_AUDIO_CATCHUP=1 (tests; off: measured no clear gain).
+        // refilled and the next hiccup was a gap. CTOAD_AUDIO_CATCHUP=1 (tests; off: measured no clear gain).
         static int catchup = -1;
-        if (catchup < 0) catchup = getenv("ODYSSEY_AUDIO_CATCHUP") && atoi(getenv("ODYSSEY_AUDIO_CATCHUP")) != 0;  // (tests: no clear gain)
+        if (catchup < 0) catchup = getenv("CTOAD_AUDIO_CATCHUP") && atoi(getenv("CTOAD_AUDIO_CATCHUP")) != 0;  // (tests: no clear gain)
         bool low = catchup && r->stream && SDL_GetAudioStreamQueued(r->stream) < target / 2;
         uint64_t t_sync = plat_now_ns();
         // The wait is bounded by the clock: at most 4 ms, and it ends as soon as the device's queue is down to one
         // period's worth. It was 16 sleeps of 0.25 ms - 4 ms on Linux, but Windows sleeps 1-2 ms at the least and much
         // longer while the PC is busy, so with the game's audio thread away (a load) the mixer waited 17 / 29 / 90 ms
         // (measured 2026-11-17, game 1.0.0, the title's start and the Continue load) and the 25 ms queue ran dry: the
-        // crackling of #83 / #84. ODYSSEY_AUDIO_SYNC_OLD=1: the 16 sleeps, as before (tests).
+        // crackling of #83 / #84. CTOAD_AUDIO_SYNC_OLD=1: the 16 sleeps, as before (tests).
         static int sync_old = -1;
-        if (sync_old < 0) sync_old = getenv("ODYSSEY_AUDIO_SYNC_OLD") != NULL;
+        if (sync_old < 0) sync_old = getenv("CTOAD_AUDIO_SYNC_OLD") != NULL;
         if (sync_old) {
             for (int i = 0; !nosync && !low && i < 16 && r->state == 0 && atomic_load(&r->updates) < r->signals && !r->quit; i++) {
                 struct timespec ts = {0, 250000};
@@ -1046,9 +1046,9 @@ static void *renderer_tick(void *arg) {
                 // The queue grows by a device period after 10 s that ran dry 3 times or more, up to 6 periods (~75 ms
                 // on Windows): a slow CPU loading the next kingdom kept the game's audio thread away longer than the
                 // 25 ms queue lasts, and the travel cutscenes stuttered throughout (#209, Ryzen 5 4500U). A PC that
-                // never runs dry keeps the short queue. ODYSSEY_AUDIO_GROW=0: fixed, as before.
+                // never runs dry keeps the short queue. CTOAD_AUDIO_GROW=0: fixed, as before.
                 static int grow = -1;
-                if (grow < 0) grow = !getenv("ODYSSEY_AUDIO_GROW") || atoi(getenv("ODYSSEY_AUDIO_GROW"));
+                if (grow < 0) grow = !getenv("CTOAD_AUDIO_GROW") || atoi(getenv("CTOAD_AUDIO_GROW"));
                 if (grow && dry >= 3 && period_bytes > 0 && periods < 6) {
                     periods++;
                     target += period_bytes;
@@ -1111,7 +1111,7 @@ static void update_voice(Renderer *r, Voice *v, const uint8_t *p, uint8_t *out) 
         const uint8_t *b = p + 36 + f * 12;
         if (b[0] && !v->bq_on[f]) {
             v->bq_reset[f] = 1;
-            if (getenv("ODYSSEY_AUDIO_LOG")) {
+            if (getenv("CTOAD_AUDIO_LOG")) {
                 int16_t k[5];
                 memcpy(k, b + 2, 10);
                 LOG("[audren] v%ld biquad%d on: %d %d %d / %d %d\n", (long)(v - r->voice), f, k[0], k[1], k[2], k[3], k[4]);
@@ -1150,7 +1150,7 @@ static void update_voice(Renderer *r, Voice *v, const uint8_t *p, uint8_t *out) 
             }
             wb->sent = 0;
             static int dumped;
-            if (getenv("ODYSSEY_AUDIO_DUMPWB") && !dumped && wb->size > 0x100000 && v->fmt == 6 && v->ds_addr) {
+            if (getenv("CTOAD_AUDIO_DUMPWB") && !dumped && wb->size > 0x100000 && v->fmt == 6 && v->ds_addr) {
                 dumped = 1;
                 FILE *f = fopen("build/wb_dump.bin", "wb");
                 if (f) {
@@ -1167,7 +1167,7 @@ static void update_voice(Renderer *r, Voice *v, const uint8_t *p, uint8_t *out) 
                 }
             }
             static int vlog = -1;
-            if (vlog < 0) vlog = getenv("ODYSSEY_AUDIO_LOG") ? 1 : 0;
+            if (vlog < 0) vlog = getenv("CTOAD_AUDIO_LOG") ? 1 : 0;
             if (vlog)
                 LOG("[audren] f%llu v%ld wb%d fmt %u rate %u ch %u pitch %.3f vol %.3f mix %d res %u addr %llx size %llx "
                     "[%u,%u) loop %u/%d eos %u ctx %llx ds %llx\n", (unsigned long long)r->elapsed_frames,
@@ -1227,7 +1227,7 @@ static void request_update(Renderer *r, IpcReq *req, IpcResp *resp) {
     {
         static int dump_n = -1;
         static long count;
-        if (dump_n < 0) dump_n = getenv("ODYSSEY_AUDIO_DUMP") ? 1 : 0;
+        if (dump_n < 0) dump_n = getenv("CTOAD_AUDIO_DUMP") ? 1 : 0;
         count++;
         if (dump_n && (count == 300 || count == 2000 || count == 6000 || count == 12000)) {
             char path[64];
@@ -1248,9 +1248,9 @@ static void request_update(Renderer *r, IpcReq *req, IpcResp *resp) {
     // (#209: the mixer - a realtime thread - waits on this lock, and the game's thread holding it, at its own normal
     // priority, was switched out by a busy CPU in the middle: held 188 ms on two cores while a kingdom loaded, the sound
     // ran dry throughout the travel cutscene. The game's thread now runs this short section at the mixer's priority.
-    // ODYSSEY_AUDIO_BOOST=0: as before.)
+    // CTOAD_AUDIO_BOOST=0: as before.)
     static int boost_on = -1;
-    if (boost_on < 0) boost_on = !getenv("ODYSSEY_AUDIO_BOOST") || atoi(getenv("ODYSSEY_AUDIO_BOOST"));
+    if (boost_on < 0) boost_on = !getenv("CTOAD_AUDIO_BOOST") || atoi(getenv("CTOAD_AUDIO_BOOST"));
     int boost_old = boost_on ? plat_thread_boost_begin() : 0;
     pthread_mutex_lock(&r->lock);
     uint64_t t_held = plat_now_ns();  // (how long the game's update holds the mixer's lock: g_update_hold_max)
@@ -1292,7 +1292,7 @@ static void request_update(Renderer *r, IpcReq *req, IpcResp *resp) {
             LOG("[audren] effect type %u used%s: slot %u mix %d enabled %u\n", e[0], e[0] >= 2 && e[0] <= 4 ? "" : " (not implemented)", i,
                 *(const int32_t *)(e + 4), e[2]);
         }
-        if (e[0] && getenv("ODYSSEY_AUDIO_LOG")) {
+        if (e[0] && getenv("CTOAD_AUDIO_LOG")) {
             static uint8_t last[16][0xC0];
             if (i < 16 && memcmp(last[i], e, 0xC0)) {
                 memcpy(last[i], e, 0xC0);
@@ -1357,8 +1357,8 @@ static void request_update(Renderer *r, IpcReq *req, IpcResp *resp) {
 }
 
 static void renderer_open_output(Renderer *r) {
-    if (getenv("ODYSSEY_AUDIO_WAV")) {
-        r->wav = fopen(getenv("ODYSSEY_AUDIO_WAV"), "wb");
+    if (getenv("CTOAD_AUDIO_WAV")) {
+        r->wav = fopen(getenv("CTOAD_AUDIO_WAV"), "wb");
         if (r->wav) wav_header(r->wav, 0);
     }
     if (!SDL_WasInit(SDL_INIT_AUDIO)) return;
@@ -1367,7 +1367,7 @@ static void renderer_open_output(Renderer *r) {
     r->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
     if (!r->stream) { LOG("[audren] SDL audio open failed: %s\n", SDL_GetError()); return; }
     SDL_SetAudioStreamGetCallback(r->stream, device_pull, NULL);  // (counts the device's pulls it found short: gaps)
-    if (getenv("ODYSSEY_AUDIO_GAIN")) SDL_SetAudioStreamGain(r->stream, (float)atof(getenv("ODYSSEY_AUDIO_GAIN")));
+    if (getenv("CTOAD_AUDIO_GAIN")) SDL_SetAudioStreamGain(r->stream, (float)atof(getenv("CTOAD_AUDIO_GAIN")));
     SDL_ResumeAudioStreamDevice(r->stream);
 }
 
@@ -1608,7 +1608,7 @@ static void *audout_thread(void *arg) {
 
 static void audio_out(Service *s, IpcReq *req, IpcResp *resp) {
     AudioOut *a = s->state;
-    if (getenv("ODYSSEY_AUDIO_LOG") && req->cmd != 3 && req->cmd != 7) {
+    if (getenv("CTOAD_AUDIO_LOG") && req->cmd != 3 && req->cmd != 7) {
         IpcBuf *ob = out_buf(req, 0);
         LOG("[audout] cmd %u out %llx/%llx\n", req->cmd, ob ? (unsigned long long)ob->addr : 0ull,
             ob ? (unsigned long long)ob->size : 0ull);
@@ -1621,7 +1621,7 @@ static void audio_out(Service *s, IpcReq *req, IpcResp *resp) {
         IpcBuf *b = in_buf(req, 0);
         uint64_t tag = IN(uint64_t, 0);
         uint64_t size = b && b->size >= 0x28 ? ((uint64_t *)(uintptr_t)b->addr)[3] : 0;
-        if (getenv("ODYSSEY_AUDIO_LOG") && b)
+        if (getenv("CTOAD_AUDIO_LOG") && b)
             LOG("[audout] append tag %llx buf %llx size %llx: %llx %llx %llx %llx %llx\n", (unsigned long long)tag,
                 (unsigned long long)b->addr, (unsigned long long)b->size, ((unsigned long long *)(uintptr_t)b->addr)[0],
                 ((unsigned long long *)(uintptr_t)b->addr)[1], ((unsigned long long *)(uintptr_t)b->addr)[2],
@@ -1647,7 +1647,7 @@ static void audio_out(Service *s, IpcReq *req, IpcResp *resp) {
         if (n > max) n = max;
         if (b && b->size) memset((void *)(uintptr_t)b->addr, 0, b->size);  // SDK reads entry 0 even when n == 0
         for (int i = 0; i < n; i++) ((uint64_t *)(uintptr_t)b->addr)[i] = a->released[i];
-        if (getenv("ODYSSEY_AUDIO_LOG") && n) LOG("[audout] released %d (first %llx)\n", n, (unsigned long long)a->released[0]);
+        if (getenv("CTOAD_AUDIO_LOG") && n) LOG("[audout] released %d (first %llx)\n", n, (unsigned long long)a->released[0]);
         memmove(a->released, a->released + n, (a->released_n - n) * 8);
         a->released_n -= n;
         pthread_mutex_unlock(&a->lock);
@@ -1683,12 +1683,12 @@ SERVICE("audout:u", audout_u) {
         a->state = 1;
         pthread_mutex_init(&a->lock, NULL);
         a->event = kernel_create_event_pair(&a->ev_w, &a->ev_r);
-        if (getenv("ODYSSEY_AUDOUT_WAV")) a->wav = fopen(getenv("ODYSSEY_AUDOUT_WAV"), "wb");
+        if (getenv("CTOAD_AUDOUT_WAV")) a->wav = fopen(getenv("CTOAD_AUDOUT_WAV"), "wb");
         if (SDL_WasInit(SDL_INIT_AUDIO)) {
             SDL_AudioSpec spec = {SDL_AUDIO_S16, (int)a->channels, (int)a->rate};
             a->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
             if (a->stream) {
-                if (getenv("ODYSSEY_AUDIO_GAIN")) SDL_SetAudioStreamGain(a->stream, (float)atof(getenv("ODYSSEY_AUDIO_GAIN")));
+                if (getenv("CTOAD_AUDIO_GAIN")) SDL_SetAudioStreamGain(a->stream, (float)atof(getenv("CTOAD_AUDIO_GAIN")));
                 SDL_ResumeAudioStreamDevice(a->stream);
             }
         }

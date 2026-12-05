@@ -21,11 +21,11 @@ typedef struct { VkFormat vf; uint8_t expand_rgb, alpha_one; } VkFmt;
 
 // DEPTH24_STENCIL8 as itself where the GPU has it for everything the game does with depth (NVIDIA, Intel): half the
 // bytes of D32_SFLOAT_S8_UINT (4 instead of 8 per pixel) for every depth test, clear and copy - the game copies its
-// full-size depth twice a frame. AMD has no D24S8 attachments: D32S8 there (and on Metal). ODYSSEY_VK_D24=0: D32S8.
+// full-size depth twice a frame. AMD has no D24S8 attachments: D32S8 there (and on Metal). CTOAD_VK_D24=0: D32S8.
 static VkFormat depth24_stencil8(void) {
     static VkFormat f;
     if (!f) {
-        const char *e = getenv("ODYSSEY_VK_D24");
+        const char *e = getenv("CTOAD_VK_D24");
         VkFormatProperties p;
         vkGetPhysicalDeviceFormatProperties(g_vk.phys, VK_FORMAT_D24_UNORM_S8_UINT, &p);
         VkFormatFeatureFlags want = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
@@ -102,10 +102,10 @@ static VkFmt fmt_of(uint32_t f) {
     case 0x49: return (VkFmt){VK_FORMAT_BC4_UNORM_BLOCK};
     case 0x4A: return (VkFmt){VK_FORMAT_BC4_SNORM_BLOCK};
     case 0x4B: return (VkFmt){VK_FORMAT_BC5_UNORM_BLOCK};
-    // 0x4C = signed RGTC2; ODYSSEY_BC5_UNORM=1 decodes it unsigned (see metal.m / notes/PLAN.md)
+    // 0x4C = signed RGTC2; CTOAD_BC5_UNORM=1 decodes it unsigned (see metal.m / notes/PLAN.md)
     case 0x4C: {  // (looked up once: getenv on every texture lookup was 11% of the render thread - Windows locks and scans)
         static int unorm = -1;
-        if (unorm < 0) unorm = getenv("ODYSSEY_BC5_UNORM") != NULL;
+        if (unorm < 0) unorm = getenv("CTOAD_BC5_UNORM") != NULL;
         return (VkFmt){unorm ? VK_FORMAT_BC5_UNORM_BLOCK : VK_FORMAT_BC5_SNORM_BLOCK};
     }
     case 0x4D: return (VkFmt){VK_FORMAT_BC7_UNORM_BLOCK};
@@ -184,23 +184,23 @@ static bool tex_scalable(const NvnTexture *t) {
     // enlarged on its own, its blur lost its reach and showed grids around small highlights. Bloom quality High
     // (#102) enlarges it with the picture, and its draws read through glowTap (exec.c glow_chain, translate.c) - each
     // read the area of one game texel - so the glow keeps its shape, computed per output pixel. Decided as each target
-    // is made (the game makes them at each area load). ODYSSEY_BLOOM_SCALE=0/1 overrides (tests).
+    // is made (the game makes them at each area load). CTOAD_BLOOM_SCALE=0/1 overrides (tests).
     static int bloom_env = -2;
-    if (bloom_env == -2) bloom_env = getenv("ODYSSEY_BLOOM_SCALE") ? atoi(getenv("ODYSSEY_BLOOM_SCALE")) : -1;
+    if (bloom_env == -2) bloom_env = getenv("CTOAD_BLOOM_SCALE") ? atoi(getenv("CTOAD_BLOOM_SCALE")) : -1;
     // (only when the picture is larger than the game's: smaller - a Steam Deck in Handheld mode, a low internal
     // resolution - keeps the chain at the game's size, as before)
     bool bloom_full = (bloom_env >= 0 ? bloom_env != 0 : g_settings.bloom_quality == 1) && g_rs_x > 1.01f && g_rs_y > 1.01f;
     if (!bloom_full && t->format == 0x3f && t->width <= 400 && t->height <= 228) return false;
     bool r = output_scale_texture(t);
-    {   // ODYSSEY_SCALE_SKIP=<w>x<h>:<format>:<flags> (tests): that kind of target kept at the game's size
+    {   // CTOAD_SCALE_SKIP=<w>x<h>:<format>:<flags> (tests): that kind of target kept at the game's size
         static int sw = -1, sh, sf, sfl;
-        if (sw < 0) { const char *e = getenv("ODYSSEY_SCALE_SKIP"); sw = 0; if (e) sscanf(e, "%dx%d:%x:%x", &sw, &sh, &sf, &sfl); }
+        if (sw < 0) { const char *e = getenv("CTOAD_SCALE_SKIP"); sw = 0; if (e) sscanf(e, "%dx%d:%x:%x", &sw, &sh, &sf, &sfl); }
         if (r && sw && (int)t->width == sw && (int)t->height == sh && (int)t->format == sf && (int)t->flags == sfl) r = false;
     }
-    {   // ODYSSEY_LOG_SCALED=<frame>: the screen-sized targets made from that frame on (which ones get the picture's shape)
+    {   // CTOAD_LOG_SCALED=<frame>: the screen-sized targets made from that frame on (which ones get the picture's shape)
         static long from = -2;
         static int n;
-        if (from == -2) from = getenv("ODYSSEY_LOG_SCALED") ? atol(getenv("ODYSSEY_LOG_SCALED")) : -1;
+        if (from == -2) from = getenv("CTOAD_LOG_SCALED") ? atol(getenv("CTOAD_LOG_SCALED")) : -1;
         if (from >= 0 && r && (long)renderer_present_count() >= from && n++ < 200)
             LOG("[tex] scaled target %ux%u fmt %#x flags %#x target %u (texture %llu, frame %llu)\n", t->width, t->height,
                 t->format, t->flags, t->target, (unsigned long long)t->debug_id, (unsigned long long)renderer_present_count());
@@ -208,23 +208,23 @@ static bool tex_scalable(const NvnTexture *t) {
     return r;
 }
 
-// Shadow quality (settings shadow_quality; ODYSSEY_SHADOW_SCALE=<1..4> for tests): the game's shadow maps - square
+// Shadow quality (settings shadow_quality; CTOAD_SHADOW_SCALE=<1..4> for tests): the game's shadow maps - square
 // depth-only 2D (array) targets - drawn at 1x / 2x / 4x their size, through the same scaling as the screen-sized
 // targets (viewports, copies, size queries), so shadow edges are that much finer. At most 8192 a side. Applies to
 // shadow maps the game creates from then on (it does at each kingdom load).
 static float shadow_factor(void) {
     static int env = -1;
-    if (env < 0) env = getenv("ODYSSEY_SHADOW_SCALE") ? atoi(getenv("ODYSSEY_SHADOW_SCALE")) : 0;
+    if (env < 0) env = getenv("CTOAD_SHADOW_SCALE") ? atoi(getenv("CTOAD_SHADOW_SCALE")) : 0;
     int q = env > 0 ? env : g_settings.shadow_quality == 2 ? 4 : g_settings.shadow_quality == 1 ? 2 : 1;
     return q >= 4 ? 4.0f : q >= 2 ? 2.0f : 1.0f;
 }
 // Half-size effects (tests): the game draws some effects into half-size (800x450) targets - Sand's dust and sand clouds
 // over a half-size copy of the depth, the Wooded Kingdom's light shafts' source - and lays them over its picture.
-// ODYSSEY_HALF_FULL=1 draws those at the picture's full size. Tried as a setting for 1.0.0 and left out: in Sand,
-// Wooded, Seaside, Metro, Snow and Cap it made no visible difference (ODYSSEY_LOG_SMALL_TARGETS lists such passes).
+// CTOAD_HALF_FULL=1 draws those at the picture's full size. Tried as a setting for 1.0.0 and left out: in Sand,
+// Wooded, Seaside, Metro, Snow and Cap it made no visible difference (CTOAD_LOG_SMALL_TARGETS lists such passes).
 static float half_effects_factor(const NvnTexture *t) {
     static int env = -2;
-    if (env == -2) env = getenv("ODYSSEY_HALF_FULL") ? atoi(getenv("ODYSSEY_HALF_FULL")) : 0;
+    if (env == -2) env = getenv("CTOAD_HALF_FULL") ? atoi(getenv("CTOAD_HALF_FULL")) : 0;
     return env && t && t->width == 800 && t->height == 450 ? 2.0f : 1.0f;
 }
 
@@ -251,10 +251,10 @@ bool renderer_texture_first_write(NvnTexture *t) {
 static uint32_t g_level_gen = 1;  // (a new generation drops what renderer_texture_frame_fresh tracks)
 
 // (Link's Awakening's pits and generated rooms: its scene targets were cleared at their first use in each frame. Odyssey
-// keeps content across frames in some of its screen-sized targets, which are scaled now: off unless ODYSSEY_FRAME_CLEAR=1.)
+// keeps content across frames in some of its screen-sized targets, which are scaled now: off unless CTOAD_FRAME_CLEAR=1.)
 bool renderer_texture_frame_fresh(NvnTexture *t) {
     static int on = -1;
-    if (on < 0) on = getenv("ODYSSEY_FRAME_CLEAR") != NULL;
+    if (on < 0) on = getenv("CTOAD_FRAME_CLEAR") != NULL;
     TexBackend *b = t ? (TexBackend *)t->backend : NULL;
     uint64_t total_frames = renderer_present_count();
     if (!on || !b || !b->scalable || b->frame_cleared == total_frames + 1) return false;
@@ -265,7 +265,7 @@ bool renderer_texture_frame_fresh(NvnTexture *t) {
 bool renderer_texture_level_fresh(NvnTexture *t) {
     TexBackend *b = t ? (TexBackend *)t->backend : NULL;
     static int keep = -1;
-    if (keep < 0) keep = getenv("ODYSSEY_KEEP_TARGETS") != NULL;
+    if (keep < 0) keep = getenv("CTOAD_KEEP_TARGETS") != NULL;
     if (!b || keep || b->level_gen == g_level_gen) return false;
     if (!b->scalable) { b->level_gen = g_level_gen; return false; }
     bool fresh = b->level_gen != 0;
@@ -312,7 +312,7 @@ void vk_collect_dead(void) {
     uint64_t done = vk_completed_seq();
     int k = 0;
     static int log_dead = -1;
-    if (log_dead < 0) log_dead = getenv("ODYSSEY_LOG_DEAD") != NULL;
+    if (log_dead < 0) log_dead = getenv("CTOAD_LOG_DEAD") != NULL;
     for (int i = 0; i < ndead; i++) {
         if (dead[i].seq > done) { dead[k++] = dead[i]; continue; }
         if (log_dead && dead[i].view)
@@ -381,7 +381,7 @@ static void create_image(NvnTexture *t, TexBackend *b) {
         // targets get half floats (views follow b->format, copies to other formats blit, uploads / readbacks convert:
         // guest_format), and the last copy into the window dithers (exec.c draw_). What is drawn into them stays in
         // 0..1 as before (the tonemapper's colors come from its 8x8x8 grading map; anti-aliasing and layouts blend those),
-        // so only the precision differs. Off (menu "Smooth gradients", ODYSSEY_DEBAND=0): as the game made them.
+        // so only the precision differs. Off (menu "Smooth gradients", CTOAD_DEBAND=0): as the game made them.
         const VkFormatFeatureFlags blit = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
         b->debandable = b->scalable && vf == VK_FORMAT_A2B10G10R10_UNORM_PACK32 && type == VK_IMAGE_TYPE_2D && layers == 1 &&
                         levels == 1 && samples == 1 && format_supports(vf, blit) &&
@@ -408,9 +408,9 @@ static void create_image(NvnTexture *t, TexBackend *b) {
         // vkCmdBeginRendering of the game's first G-buffer pass - its normals target, R16G16_SNORM, was made without
         // colour-attachment use and still drawn into). Such a texture gets a float format the driver can draw into, the
         // same values (-1..1); the game's bytes go through guest_format, converted, as for the deband targets above.
-        // ODYSSEY_TEST_NO_RENDER_FMT=<VkFormat>: behave as if that format couldn't be drawn into (tests).
+        // CTOAD_TEST_NO_RENDER_FMT=<VkFormat>: behave as if that format couldn't be drawn into (tests).
         static int test_fmt = -2;
-        if (test_fmt == -2) { const char *e = getenv("ODYSSEY_TEST_NO_RENDER_FMT"); test_fmt = e ? atoi(e) : -1; }
+        if (test_fmt == -2) { const char *e = getenv("CTOAD_TEST_NO_RENDER_FMT"); test_fmt = e ? atoi(e) : -1; }
         VkFormat sub = VK_FORMAT_UNDEFINED;
         switch (vf) {
         case VK_FORMAT_R8_SNORM: sub = VK_FORMAT_R16_SFLOAT; break;
@@ -460,7 +460,7 @@ static void create_image(NvnTexture *t, TexBackend *b) {
         ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
         r = vmaCreateImage(g_vk.vma, &ci, &ai, &b->image, &b->mem, NULL);
     }
-    if (getenv("ODYSSEY_LOG_IMAGES"))
+    if (getenv("CTOAD_LOG_IMAGES"))
         LOG("[img] %p: nvn %p fmt %#x target %u %ux%ux%u (guest %ux%ux%u) layers %u levels %u samples %u flags %#x usage %#x vk fmt %d -> %d nvn flags %#x%s (frame %llu%s%s)\n",
             (void *)b->image, (void *)t, t->format, t->target, tw, th, depth, t->width, t->height, t->depth, layers, levels, samples,
             (unsigned)flags, (unsigned)usage, (int)vf, (int)r, t->flags, b->scalable ? " scalable" : "",
@@ -537,7 +537,7 @@ static void defer(Dead d) {
     if (ndead == cap_dead) { cap_dead = cap_dead ? cap_dead * 2 : 256; dead = realloc(dead, cap_dead * sizeof *dead); }
     d.seq = vk_pending_seq();
     static int log_dead = -1;
-    if (log_dead < 0) log_dead = getenv("ODYSSEY_LOG_DEAD") != NULL;
+    if (log_dead < 0) log_dead = getenv("CTOAD_LOG_DEAD") != NULL;
     if (log_dead && d.view) {
         LOG("[dead] view %p deferred at %llu (thread %lu)\n", (void *)d.view, (unsigned long long)d.seq, (unsigned long)(uintptr_t)pthread_self());
     }
@@ -547,7 +547,7 @@ static void defer(Dead d) {
 void vk_defer_image(VkImage img, VmaAllocation mem) { defer((Dead){.img = img, .mem = mem}); }
 void vk_defer_view(VkImageView v) { defer((Dead){.view = v}); }
 
-void vk_dl_note_upload(void *img, uint32_t w, uint32_t h, uint32_t lv);  // (exec.c: ODYSSEY_VK_DEVLOST_TRACE)
+void vk_dl_note_upload(void *img, uint32_t w, uint32_t h, uint32_t lv);  // (exec.c: CTOAD_VK_DEVLOST_TRACE)
 
 static uint32_t level_w(const TexBackend *b, uint32_t lv) { uint32_t v = b->width >> lv; return v ? v : 1; }
 static uint32_t level_h(const TexBackend *b, uint32_t lv) { uint32_t v = b->height >> lv; return v ? v : 1; }
@@ -596,11 +596,11 @@ static void live_remove(TexBackend *b) {
 // Where the game's textures go. Integrated graphics with a small "GPU" heap (a BIOS carve-out: 256 MB on a Ryzen
 // 4600G, beside a 3.5 GB system heap - both the same RAM): the system heap. Every texture went to the 256 MB one, the
 // driver over-committed it to ~700 MB and then refused one more - "out of memory" with the system heap nearly unused
-// (#147). Otherwise the GPU's own memory, as before. ODYSSEY_VK_TEX_HOST=1 / =0 forces it (tests).
+// (#147). Otherwise the GPU's own memory, as before. CTOAD_VK_TEX_HOST=1 / =0 forces it (tests).
 VmaMemoryUsage vk_tex_memory_usage(void) {
     static int host = -1;
     if (host < 0) {
-        const char *e = getenv("ODYSSEY_VK_TEX_HOST");
+        const char *e = getenv("CTOAD_VK_TEX_HOST");
         VkPhysicalDeviceMemoryProperties pm;
         vkGetPhysicalDeviceMemoryProperties(g_vk.phys, &pm);
         uint64_t local = 0, sys = 0;
@@ -622,7 +622,7 @@ bool vk_hdr_picture(void) { return g_vk.sc_hdr; }
 
 bool vk_deband(void) {
     static int env = -2;
-    if (env == -2) env = getenv("ODYSSEY_DEBAND") ? atoi(getenv("ODYSSEY_DEBAND")) != 0 : -1;
+    if (env == -2) env = getenv("CTOAD_DEBAND") ? atoi(getenv("CTOAD_DEBAND")) != 0 : -1;
     return env >= 0 ? env : g_settings.deband;
 }
 
@@ -640,9 +640,9 @@ static TexBackend *tex_backend(NvnTexture *t) {
             // FSR on (anything that changes the internal resolution; owner, 0.5.4), or no backdrop at all.
             // Colour images only (a blit can't scale depth; those are redrawn every frame). The old image stays
             // alive until the submissions that use it are done (destroy_image defers it).
-            // ODYSSEY_RESCALE_KEEP=0: re-created empty, as before.
+            // CTOAD_RESCALE_KEEP=0: re-created empty, as before.
             static int keep = -1;
-            if (keep < 0) { const char *e = getenv("ODYSSEY_RESCALE_KEEP"); keep = !e || !*e || atoi(e) != 0; }
+            if (keep < 0) { const char *e = getenv("CTOAD_RESCALE_KEEP"); keep = !e || !*e || atoi(e) != 0; }
             VkImage old = b->image;
             VkFormat old_format = b->format;
             uint32_t ow = b->width, oh = b->height, ol = b->levels, on = b->layers;
@@ -676,7 +676,7 @@ static TexBackend *tex_backend(NvnTexture *t) {
     vk_collect_dead();
     b = calloc(1, sizeof *b);
     b->scalable = tex_scalable(t);
-    if (getenv("ODYSSEY_LOG_DEPTH_TEX") && renderer_format_is_depth(t->format))
+    if (getenv("CTOAD_LOG_DEPTH_TEX") && renderer_format_is_depth(t->format))
         LOG("[tex] depth %ux%ux%u target %u fmt %#x flags %#x samples %u scalable %d\n", t->width, t->height, t->depth,
             t->target, t->format, t->flags, t->samples, b->scalable);
     if (!b->scalable && tex_shadow_map(t) && shadow_factor() > 1) {
@@ -753,10 +753,10 @@ static uint64_t hash_full(const uint8_t *p, uint64_t n) {
 // texture in use is sampled like this every 8th frame; a change the samples miss is caught by the full hash, at the
 // latest 120 frames later.) 1024 words spread evenly, in two chains: it was 4096 single bytes in one FNV chain -
 // 4096 cache lines touched and 4096 multiplies in a row for every texture over 256 KB, 3.5% of all the CPU time a
-// Steam Deck spent on the game in Cap Kingdom (perf, 2026-11-18). ODYSSEY_TEX_SAMPLE_OLD=1: as before (tests).
+// Steam Deck spent on the game in Cap Kingdom (perf, 2026-11-18). CTOAD_TEX_SAMPLE_OLD=1: as before (tests).
 static uint64_t fnv_sample(const uint8_t *p, uint64_t n) {
     static int old = -1;
-    if (old < 0) old = getenv("ODYSSEY_TEX_SAMPLE_OLD") != NULL;
+    if (old < 0) old = getenv("CTOAD_TEX_SAMPLE_OLD") != NULL;
     if (old) {
         uint64_t h = 1469598103934665603ull;
         uint64_t step = n > 4096 ? n / 4096 : 1;
@@ -863,7 +863,7 @@ static void upload_pending(TexBackend *b) {
 // compute decoder (astc_gpu.c, from PrimeRecomp) turns them into RGBA8 texels behind them, copied into the image -
 // the same bytes as the CPU decoder (astc.c), which ran on the render thread at a texture's first use (~10 ms per
 // 1024x1024; the title screen's first frames stood ~600 ms). Without resizable BAR the decoder works in GPU scratch
-// (video memory), the blocks copied there. False: the CPU decoder (ODYSSEY_ASTC_CPU=1: always).
+// (video memory), the blocks copied there. False: the CPU decoder (CTOAD_ASTC_CPU=1: always).
 static bool upload_astc_gpu(NvnTexture *t, TexBackend *b, VkCommandBuffer cb, uint32_t layers, uint32_t levels,
                             uint64_t layer_size, uint64_t total, bool linear) {
     if (!vk_astc_gpu_ready()) return false;
@@ -877,7 +877,7 @@ static bool upload_astc_gpu(NvnTexture *t, TexBackend *b, VkCommandBuffer cb, ui
     }
     in_sz *= layers, out_sz *= layers;
     static int scratch = -2;
-    if (scratch == -2) scratch = getenv("ODYSSEY_ASTC_SCRATCH") ? atoi(getenv("ODYSSEY_ASTC_SCRATCH")) : -1;
+    if (scratch == -2) scratch = getenv("CTOAD_ASTC_SCRATCH") ? atoi(getenv("CTOAD_ASTC_SCRATCH")) : -1;
     VkSpan s = {0}, w = {0};  // s: the blocks as the CPU writes them, w: where the decoder works (blocks, then texels)
     if (scratch > 0 || (scratch < 0 && vk_transient_sysmem())) {
         w = vk_gpu_scratch(in_sz + out_sz, vk_astc_gpu_align());
@@ -894,7 +894,7 @@ static bool upload_astc_gpu(NvnTexture *t, TexBackend *b, VkCommandBuffer cb, ui
                 if (!nvn_linear_copy_rows(blocks, (uint64_t)l.wb * l.hb * 16, src, total, t->stride, (uint64_t)l.wb * 16, l.hb))
                     memset(blocks, 0, (uint64_t)l.wb * l.hb * 16);
             } else tegra_deswizzle(src, blocks, l.wb, l.hb, 1, 16, l.block_height_log2, l.block_depth_log2);
-            vk_astc_gpu_check_note(blocks, l.w, l.h, bw, bh, b->astc_srgb);  // (ODYSSEY_ASTC_CHECK)
+            vk_astc_gpu_check_note(blocks, l.w, l.h, bw, bh, b->astc_srgb);  // (CTOAD_ASTC_CHECK)
             in += (uint64_t)l.wb * l.hb * 16;
         }
     if (w.buf != s.buf || w.off != s.off) vk_astc_gpu_stage(cb, s, w, in_sz);
@@ -954,16 +954,16 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
     if (full_hash_budget_frame != frame) { full_hash_budget_frame = frame; full_hash_budget = 4 << 20; }
     const uint8_t *mem = (const uint8_t *)(uintptr_t)t->addr;
     static int always_full = -1;
-    if (always_full < 0) always_full = getenv("ODYSSEY_TEX_FULLHASH") ? 1 : 0;
+    if (always_full < 0) always_full = getenv("CTOAD_TEX_FULLHASH") ? 1 : 0;
     bool full = b->dynamic || !b->uploaded || always_full || repatch;
     bool periodic = frame - b->full_frame >= 120 && full_hash_budget >= total;  // (safety net: a full hash now and then)
     if (!full && periodic) { full = true; full_hash_budget -= total; }
     // The OS's page write tracking (exec.c vk_pages_changed, shared with the vertex cache): texture memory the CPU
     // hasn't written since the last check is not hashed at all (dynamic textures were fully hashed every frame,
-    // ~2.4 MB a frame in the overworld). The periodic full hash stays as a safety net. ODYSSEY_VK_TEX_WATCH=0: off.
+    // ~2.4 MB a frame in the overworld). The periodic full hash stays as a safety net. CTOAD_VK_TEX_WATCH=0: off.
     bool by_watch = false;  // (made full because the pages were written)
     static int watch = -1;
-    if (watch < 0) { const char *e = getenv("ODYSSEY_VK_TEX_WATCH"); watch = !e || atoi(e) != 0; }
+    if (watch < 0) { const char *e = getenv("CTOAD_VK_TEX_WATCH"); watch = !e || atoi(e) != 0; }
     if (watch && !always_full) {
         extern int vk_pages_changed(uint64_t addr, uint64_t size, uint32_t since, uint32_t *now);
         uint32_t now = 0;
@@ -1005,7 +1005,7 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
     b->data_hash = h;
     b->uploaded = true;
     b->prefetched = t_prefetch;
-    if ((t->target == 8 || t->target == 9) && getenv("ODYSSEY_LOG_CUBES")) {  // (where cube map contents come from)
+    if ((t->target == 8 || t->target == 9) && getenv("CTOAD_LOG_CUBES")) {  // (where cube map contents come from)
         static int n;
         if (n++ < 200)
             LOG("[cube] upload %p %ux%u f%#x levels %u layers %u addr %llx size %#llx hash %016llx flags %#x (frame %llu)\n", (void *)t,
@@ -1014,9 +1014,9 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
     }
     bool snorm_sub = b->guest_format == mf.vf && !b->debandable && !b->hdr_window;  // (create_image: SNORM drawn as floats)
     if (b->format != mf.vf && !b->astc_bw && !snorm_sub) return;  // unsupported format: nothing sensible to copy
-    // ODYSSEY_LOG_UPLOAD_MS=<ms>: uploads that took longer (texture, format, size, the ASTC decode's share)
+    // CTOAD_LOG_UPLOAD_MS=<ms>: uploads that took longer (texture, format, size, the ASTC decode's share)
     static double log_up = -2;
-    if (log_up == -2) log_up = getenv("ODYSSEY_LOG_UPLOAD_MS") ? atof(getenv("ODYSSEY_LOG_UPLOAD_MS")) : -1;
+    if (log_up == -2) log_up = getenv("CTOAD_LOG_UPLOAD_MS") ? atof(getenv("CTOAD_LOG_UPLOAD_MS")) : -1;
     uint64_t up_t0 = log_up >= 0 ? SDL_GetTicksNS() : 0, astc_ns = 0;
     VkCommandBuffer cb = vk_upload_cmd();
     uint32_t layers = t->layout.layers ? t->layout.layers : 1;
@@ -1223,7 +1223,7 @@ TexBackend *vk_tex(NvnTexture *t, bool for_render) {
         b->gfx_wseq = renderer_fence_seq(), b->gpu_wgen++;
         extern bool rq_paint_window(void), renderer_paint_texture(const NvnTexture *t);
         static int v = -1, n;
-        if (v < 0) v = getenv("ODYSSEY_PAINT_SYNC_VERIFY") != NULL;
+        if (v < 0) v = getenv("CTOAD_PAINT_SYNC_VERIFY") != NULL;
         if (v && rq_paint_window() && renderer_paint_texture(t) && n++ < 12)
             LOG("[paint-verify] MISSED UPLOAD: texture %llx %ux%u obj %p gpu_owned %d paint_map %d pending %d for_render %d\n", (unsigned long long)t->addr, t->width, t->height,
                 (void *)t, b->gpu_owned, b->paint_map, b->paint_cpu_pending, for_render);
@@ -1256,11 +1256,11 @@ static TexBackend *vk_tex_(NvnTexture *t, bool for_render) {
 // of it, half of that turning the Switch's block layout into rows). Now a few milliseconds of each present go to
 // textures it has created but not drawn yet, so a loading screen uploads them. One uploaded ahead is looked at again at
 // its first use (written since - the memory tracking, else its hash - uploads again). Not textures the size of the
-// render targets (drawn into, not from memory) and not depth; in play only small ones. ODYSSEY_TEX_PREFETCH=0: off;
+// render targets (drawn into, not from memory) and not depth; in play only small ones. CTOAD_TEX_PREFETCH=0: off;
 // =<ms>: the budget (3).
 void vk_tex_prefetch(void) {
     static double budget = -1;
-    if (budget < 0) { const char *e = getenv("ODYSSEY_TEX_PREFETCH"); budget = e ? atof(e) : 3.0; }
+    if (budget < 0) { const char *e = getenv("CTOAD_TEX_PREFETCH"); budget = e ? atof(e) : 3.0; }
     if (budget <= 0) return;
     extern int nvn_untouched_textures(NvnTexture **out, int max, uint64_t max_bytes);
     extern uint64_t nvn_texture_inits(void);
@@ -1283,9 +1283,9 @@ void vk_tex_prefetch(void) {
         if (tex_scalable(t) || renderer_format_is_depth(t->format) || !t->layout.fmt || !t->layout.fmt->bpb) {
             // ("Faster kingdom arrival" / arrival_precreate) a render target or depth buffer the stage made: its image
             // made now, while it loads (nothing to upload) - they were made at the stage's first frame, ~6 ms of that
-            // frame's recording (Mushroom Kingdom, 2026-11-20). ODYSSEY_ARRIVAL_PRECREATE=0: off.
+            // frame's recording (Mushroom Kingdom, 2026-11-20). CTOAD_ARRIVAL_PRECREATE=0: off.
             static int pre = -2;
-            if (pre == -2) { const char *e = getenv("ODYSSEY_ARRIVAL_PRECREATE"); pre = e ? atoi(e) != 0 : -1; }
+            if (pre == -2) { const char *e = getenv("CTOAD_ARRIVAL_PRECREATE"); pre = e ? atoi(e) != 0 : -1; }
             bool on = pre >= 0 ? pre : g_settings.fast_arrival && g_settings.arrival_precreate;
             t->no_prefetch = true;
             if (on && loading && (tex_scalable(t) || renderer_format_is_depth(t->format))) {
@@ -1326,10 +1326,10 @@ void renderer_mark_gpu_owned(NvnTexture *t) {  // (the GPU writes it: in the gra
     if (!vk_recording_cq()) b->gfx_wseq = renderer_fence_seq();
     else b->cq_wgen = b->gpu_wgen;
     if (b->paint_map && !vk_recording_cq()) { extern void vk_paint_map_written(void); vk_paint_map_written(); }
-    {   // ODYSSEY_PAINT_SYNC_VERIFY=1: a paint map written by an item the ask ahead of the queue went in front of
+    {   // CTOAD_PAINT_SYNC_VERIFY=1: a paint map written by an item the ask ahead of the queue went in front of
         extern bool rq_paint_window(void);
         static int v = -1, n;
-        if (v < 0) v = getenv("ODYSSEY_PAINT_SYNC_VERIFY") != NULL;
+        if (v < 0) v = getenv("CTOAD_PAINT_SYNC_VERIFY") != NULL;
         extern bool renderer_paint_texture(const NvnTexture *t);
         if (v && renderer_paint_texture(t) && rq_paint_window() && n++ < 12)
             LOG("[paint-verify] MISSED WRITER: texture %llx %ux%u obj %p from renderer_mark_gpu_owned%+lld (cq %d)\n", (unsigned long long)t->addr, t->width, t->height, (void *)t,
@@ -1588,24 +1588,24 @@ VkSampler vk_sampler(NvnSamplerDesc *d) {
             float lv = fminf((float)level, g_vk.props.limits.maxSamplerAnisotropy);
             if (!si.anisotropyEnable || si.maxAnisotropy < lv) { si.anisotropyEnable = VK_TRUE; si.maxAnisotropy = lv; }
         }
-        // Texture detail (settings texture_detail, read at start; ODYSSEY_TEX_BIAS=<f> for tests): the same surface
+        // Texture detail (settings texture_detail, read at start; CTOAD_TEX_BIAS=<f> for tests): the same surface
         // textures pick a sharper mip level - 0.5 (High) or 1 (Ultra) level - so they stay crisp at a distance and at
         // high resolutions. (More shimmer on fine patterns without anti-aliasing.)
         static float bias = 1;
-        if (bias > 0) bias = getenv("ODYSSEY_TEX_BIAS") ? -fabsf((float)atof(getenv("ODYSSEY_TEX_BIAS")))
+        if (bias > 0) bias = getenv("CTOAD_TEX_BIAS") ? -fabsf((float)atof(getenv("CTOAD_TEX_BIAS")))
                            : g_settings.texture_detail == 2 ? -1.0f : g_settings.texture_detail == 1 ? -0.5f : 0.0f;
         if (bias < 0 && mf >= 2 && si.minFilter == VK_FILTER_LINEAR && tiles && !d->compare_mode)
             si.mipLodBias = fmaxf(si.mipLodBias + bias, -4.0f);
     }
     static float lodmin = -1;
-    if (lodmin < 0) lodmin = getenv("ODYSSEY_LOD_MIN") ? (float)atof(getenv("ODYSSEY_LOD_MIN")) : 0;
+    if (lodmin < 0) lodmin = getenv("CTOAD_LOD_MIN") ? (float)atof(getenv("CTOAD_LOD_MIN")) : 0;
     if (lodmin > 0 && mf > 1) si.minLod = fmaxf(si.minLod, lodmin);
     static int stest = -1;
-    if (stest < 0) stest = getenv("ODYSSEY_SAMPLER_TEST") != NULL;
+    if (stest < 0) stest = getenv("CTOAD_SAMPLER_TEST") != NULL;
     if (stest && mf > 1) { si.minLod = 0; si.maxLod = VK_LOD_CLAMP_NONE; si.anisotropyEnable = VK_TRUE; si.maxAnisotropy = 16; }
     if (d->compare_mode) {
         si.compareEnable = VK_TRUE;
-        si.compareOp = getenv("ODYSSEY_NO_SHADOW") ? VK_COMPARE_OP_ALWAYS : compare_op(d->compare_func);
+        si.compareOp = getenv("CTOAD_NO_SHADOW") ? VK_COMPARE_OP_ALWAYS : compare_op(d->compare_func);
     }
     VkSamplerCustomBorderColorCreateInfoEXT cb = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT};
     if (border) {

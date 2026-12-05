@@ -55,10 +55,10 @@ HLE_FUNC("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", swk
         initial[i] = ch < 0x80 ? (char)ch : '?';
     }
     char text[96];
-    // (scripted runs: ODYSSEY_SWKBD_TEXT="a;b;..." answers the keyboards in order, without showing one)
+    // (scripted runs: CTOAD_SWKBD_TEXT="a;b;..." answers the keyboards in order, without showing one)
     static const char *script;
     static int script_init;
-    if (!script_init) { script_init = 1; script = getenv("ODYSSEY_SWKBD_TEXT"); }
+    if (!script_init) { script_init = 1; script = getenv("CTOAD_SWKBD_TEXT"); }
     int ok;
     if (script && *script) {
         const char *end = strchr(script, ';');

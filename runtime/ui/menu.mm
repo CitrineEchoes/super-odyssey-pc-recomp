@@ -199,10 +199,10 @@ static const char *rec_pad_button(int b) {
 }
 // the raw event, before the menu decides anything (menu_handle_event's first line)
 static void rec_event(const SDL_Event *e) {
-    static bool env_checked;  // ODYSSEY_MENU_RECORD=1 (e.g. Steam's launch options): recording from the start
+    static bool env_checked;  // CTOAD_MENU_RECORD=1 (e.g. Steam's launch options): recording from the start
     if (!env_checked) {
         env_checked = true;
-        const char *v = getenv("ODYSSEY_MENU_RECORD");
+        const char *v = getenv("CTOAD_MENU_RECORD");
         if (v && atoi(v)) rec_start();
     }
     if (!g_rec.load()) return;
@@ -281,7 +281,7 @@ bool menu_live_picture(float x0, float y0, float x1, float y1) {
 static void set_open(bool open);
 extern "C" void menu_test_open(void) {
     set_open(true);
-    if (getenv("ODYSSEY_MENU_TAB")) { extern int g_tab_request_ext; g_tab_request_ext = atoi(getenv("ODYSSEY_MENU_TAB")); }
+    if (getenv("CTOAD_MENU_TAB")) { extern int g_tab_request_ext; g_tab_request_ext = atoi(getenv("CTOAD_MENU_TAB")); }
 }
 
 void menu_tabs_focus(bool first_tab);
@@ -419,10 +419,10 @@ static void sync_mouse_cursor(bool ui_active) {
         push(q);
     }
     g_draw_mouse_cursor.store(draw_cursor);
-    bool game_ptr = input_pointer_visible();  // (asked every frame: its ODYSSEY_LOG_MOUSE line in unfocused tests too)
+    bool game_ptr = input_pointer_visible();  // (asked every frame: its CTOAD_LOG_MOUSE line in unfocused tests too)
     bool show = !focused || (ui_active && !draw_cursor) || (!ui_active && game_ptr);
     static int log_cursor = -1;
-    if (log_cursor < 0) log_cursor = getenv("ODYSSEY_LOG_CURSOR") != NULL;
+    if (log_cursor < 0) log_cursor = getenv("CTOAD_LOG_CURSOR") != NULL;
     static int last = -1;
     int state = (mouse_window != NULL) | focused << 1 | draw_cursor << 2 | show << 3 | ui_active << 4 |
                 (mouse_window && SDL_GetWindowRelativeMouseMode(mouse_window)) << 5;
@@ -663,7 +663,7 @@ void menu_apply_window_requests(void *win) {
     }
     static bool first = true;
     bool apply = g_want_window_apply.exchange(false) ||
-                 (first && !getenv("ODYSSEY_WINDOW") && !getenv("ODYSSEY_HIDDEN"));
+                 (first && !getenv("CTOAD_WINDOW") && !getenv("CTOAD_HIDDEN"));
     first = false;
     if (!apply) return;
 
@@ -895,8 +895,8 @@ static void init(void) {
     // the menu window itself: Roboto Medium (third_party/imgui/misc/fonts, Apache 2.0); the FPS counter, overlays and
     // on-screen keyboard keep the fonts above
     char menu_font[1024];
-    if (const char *f = getenv("ODYSSEY_MENU_FONT")) strlcpy(menu_font, f, sizeof menu_font);  // (test) another face
-    if (getenv("ODYSSEY_MENU_FONT") ||
+    if (const char *f = getenv("CTOAD_MENU_FONT")) strlcpy(menu_font, f, sizeof menu_font);  // (test) another face
+    if (getenv("CTOAD_MENU_FONT") ||
         rt_resource("Roboto-Medium.ttf", "third_party/imgui/misc/fonts/Roboto-Medium.ttf", menu_font, sizeof menu_font)) {
         g_menu_font = io.Fonts->AddFontFromFileTTF(menu_font, 36, &cfg);
         if (g_menu_font) merge(36);
@@ -1341,10 +1341,10 @@ static void tab_display(void) {
         }
     }
 #endif
-#ifndef __APPLE__  // (Vulkan: runtime/hle/odyssey_wide.c)
+#ifndef __APPLE__  // (Vulkan)
     opt_section("Screen shape");
     // (Captain Toad: only Console mode - the picture's shape, field of view, wide HUD and dynamic resolution are
-    // Odyssey's own code, odyssey_wide.c / odyssey_draw.c / odyssey_120.c; settings.c keeps them at the Switch's)
+    // Odyssey's own code, not ported; settings.c keeps them at the Switch's)
     {
         static const char *modes[] = {"Docked (TV)", "Handheld"};
         opt_choice("Console mode", &g_settings.console_mode, modes, 2, CONSOLE_DOCKED,  /* (the Deck too since 2026-11-16) */
@@ -1623,7 +1623,7 @@ static void tab_performance(void) {
                       : "NVIDIA graphics cards only: not available with this one.");
     }
 #endif
-#ifndef __APPLE__  // (Vulkan: runtime/hle/odyssey_120.c, nvn/interp.c)
+#ifndef __APPLE__  // (Vulkan: nvn/interp.c)
 #endif
     opt_section("Discord");
     opt_toggle("Discord activity", &g_settings.discord_presence, false,
@@ -1807,8 +1807,8 @@ static void tab_quit(float scale) {
     opt_section("Quit");
     if (opt_action("Quit to Desktop", "", "Closes " RT_APP_NAME " after confirmation.")) g_quit_prompt = true;
     opt_section("Settings");  // (the start page's Restore defaults, #173, in game too: restore_dialog)
-    static bool test_once;  // (ODYSSEY_TEST_RESTORE_AUTO=1, tests: asked and confirmed once the tab shows)
-    if (!test_once && getenv("ODYSSEY_TEST_RESTORE_AUTO")) test_once = true, g_restore_prompt = true;
+    static bool test_once;  // (CTOAD_TEST_RESTORE_AUTO=1, tests: asked and confirmed once the tab shows)
+    if (!test_once && getenv("CTOAD_TEST_RESTORE_AUTO")) test_once = true, g_restore_prompt = true;
     if (opt_action("Restore defaults", g_restore_note[0] ? "Done" : "",
                    g_restore_note[0] ? g_restore_note :
                    "Every setting goes back to the default: the game looks and runs as on the Switch, fullscreen at your "
@@ -1878,7 +1878,7 @@ static void restore_dialog_ingame(float scale) {
     }
     ImGui::SetItemDefaultFocus();  // (Cancel first: a stray press doesn't reset everything)
     ImGui::SameLine();
-    if (ImGui::Button(tr("Restore defaults")) || getenv("ODYSSEY_TEST_RESTORE_AUTO")) {
+    if (ImGui::Button(tr("Restore defaults")) || getenv("CTOAD_TEST_RESTORE_AUTO")) {
         char backup[600];
         g_restore_ok = settings_restore_switch(backup, sizeof backup);
         if (g_restore_ok && game_is_captain_toad()) { ct_settings(); settings_save(); }
@@ -1977,8 +1977,8 @@ static void tab_about(void) {
 
     opt_section("Controller");
     opt_toggle("Motion controls", &g_settings.motion, true,
-               "The controller's gyro and accelerometer for the game's motion moves: shake it to throw Cappy at a target, "
-               "spin him, or tilt where the game asks. Needs a controller with motion sensors (PlayStation, Switch Pro, "
+               "The controller's gyro and accelerometer for the game's motion moves: tilt or shake it where the game "
+               "asks. Needs a controller with motion sensors (PlayStation, Switch Pro, "
                "Steam Deck).");
     opt_toggle("Invert gyro X", &g_settings.motion_invert_x, false,
                "If a motion move goes the wrong way on your controller: X turns tilting forward / back the other way "
@@ -1986,8 +1986,8 @@ static void tab_about(void) {
     opt_toggle("Invert gyro Y", &g_settings.motion_invert_y, false,
                "If a motion move goes the wrong way on your controller: Y turns turning left / right the other way round.");
     opt_int_slider("Gyro sensitivity", &g_settings.motion_gyro_sens, 25, 400, 5, 100, "%d%%",
-                   "How far turning the controller turns what the game aims with motion (first-person views, aiming "
-                   "Cappy). 100% is the controller's own movement.");
+                   "How far turning the controller turns what the game aims with motion. 100% is the controller's own "
+                   "movement.");
     {   // Calibrate gyro (runtime/hle/input.c input_motion_calibrate)
         int st = input_motion_calibration();
         if (st == 1 || st < 0) opt_disable_next();
@@ -2110,14 +2110,14 @@ static void tab_about(void) {
     {   // (two presses: the first asks, so a stray press doesn't undo the player's setup)
         static double asked_at = -10, done_at = -10;
         double now = ImGui::GetTime();
-        static bool test_once;  // (ODYSSEY_TEST_RESTORE_CONTROLS=1, tests: both presses once the page shows)
-        if (!test_once && getenv("ODYSSEY_TEST_RESTORE_CONTROLS")) test_once = true, asked_at = now;
+        static bool test_once;  // (CTOAD_TEST_RESTORE_CONTROLS=1, tests: both presses once the page shows)
+        if (!test_once && getenv("CTOAD_TEST_RESTORE_CONTROLS")) test_once = true, asked_at = now;
         bool asking = now - asked_at < 4, done = now - done_at < 4;
         if (opt_action("Restore control defaults", asking ? "Press again to confirm" : done ? "Done" : "",
                        "Vibration, motion (gyro), sticks and deadzones, the mouse and the controller type go back to "
                        "their defaults - as on the Switch where the Switch has the setting. Your button bindings stay "
                        "(the buttons above the table reset those). Press twice: the first press asks.") ||
-            (asking && getenv("ODYSSEY_TEST_RESTORE_CONTROLS"))) {
+            (asking && getenv("CTOAD_TEST_RESTORE_CONTROLS"))) {
             if (asking) {
                 settings_restore_controls();
                 { ct_settings(); settings_save(); }
@@ -2229,8 +2229,8 @@ extern "C" int menu_keyboard_run(const char *initial, int max_len, char *out, in
     g_kbd_max = max_len > 0 && max_len < (int)sizeof g_kbd_text / 4 ? max_len : 8;
     input_reset();
     g_kbd = 1;
-    // (test) ODYSSEY_KBD_AUTO=<text>: answer at once
-    if (getenv("ODYSSEY_KBD_AUTO")) { snprintf(g_kbd_text, sizeof g_kbd_text, "%s", getenv("ODYSSEY_KBD_AUTO")); g_kbd = 2; }
+    // (test) CTOAD_KBD_AUTO=<text>: answer at once
+    if (getenv("CTOAD_KBD_AUTO")) { snprintf(g_kbd_text, sizeof g_kbd_text, "%s", getenv("CTOAD_KBD_AUTO")); g_kbd = 2; }
     while (g_kbd.load() == 1 && !g_rt_unwind) {  // ~60 Hz (a reboot cancels)
         uint64_t t0 = SDL_GetTicks();
         backend_represent();
@@ -2254,7 +2254,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     Tab tabs[16];
     int ntabs = 0;
     if (prelaunch) tabs[ntabs++] = {"Prelaunch", -1, true};
-    // (ids: the pages below; 5-7 were Link's Awakening's and stay unused, so ODYSSEY_MENU_TAB numbers keep meaning;
+    // (ids: the pages below; 5-7 were Link's Awakening's and stay unused, so CTOAD_MENU_TAB numbers keep meaning;
     // the old Video page is Display (0), Graphics (3) and Performance (4) now)
     static const char *names[] = {"Display", "Audio", "Mods", "Graphics", "Performance", NULL, NULL, NULL, "Controls", "Quit",
                                   "Updates", "Language", "Overlay"};
@@ -2273,8 +2273,8 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     // L/R (or Q/E) switch tabs, skipping greyed-out ones (not while typing: Q / E are letters then, and the on-screen
     // keyboard has the controller)
     if (g_tab_request_ext >= 0) { g_tab_request = g_tab_request_ext; g_tab_request_ext = -1; }
-    {   // ODYSSEY_MENU_TAB2=<id> (tests): that tab 30 frames after the menu opened - a page turn to look at
-        static const char *tab2 = getenv("ODYSSEY_MENU_TAB2");
+    {   // CTOAD_MENU_TAB2=<id> (tests): that tab 30 frames after the menu opened - a page turn to look at
+        static const char *tab2 = getenv("CTOAD_MENU_TAB2");
         static int frames;
         if (tab2 && ++frames == 30) g_tab_request = g_focus_tab = atoi(tab2), g_focus_frames = 0;  // (the cursor along, as L / R)
     }
@@ -2304,7 +2304,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     // categories in a column on the left, the page on the right. The controller's cursor on a category shows its page
     // at once; A / Enter / a click (or Right) goes into the page; B / Esc in a page comes back here (the menu window:
     // menu_sidebar_focused), B / Esc here closes. L / R (Q / E) switch categories from anywhere.
-    // (branch menu-odyssey-look: the categories as tabs along the top, L / R (Q / E) drawn at its ends; the
+    // (the categories as tabs along the top, L / R (Q / E) drawn at its ends; the
     // controller's cursor on a tab shows its page, Down / A / a click goes into it, B / Esc in a page comes back up)
     g_sidebar_was = g_sidebar_focused;
     float fs0 = ImGui::GetFontSize(), item_h = fs0 * 1.85f, bar_pad = 7 * scale;
@@ -2495,7 +2495,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     case 10: tab_updates(scale); break;
     case 11: tab_language(); break;
     }
-    static const char *scroll_test = getenv("ODYSSEY_MENU_SCROLL");  // test hook: page scroll, 0..1
+    static const char *scroll_test = getenv("CTOAD_MENU_SCROLL");  // test hook: page scroll, 0..1
     if (scroll_test) ImGui::SetScrollY(ImGui::GetScrollMaxY() * (float)atof(scroll_test));
     ImGui::EndChild();
     g_book_gutter = 0;
@@ -2512,7 +2512,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
             if (clean) g_snap_w = 1 - g_snap_w;
         }
         last_k = cur;
-        static const char *hold = getenv("ODYSSEY_MENU_FLIP_AT");  // (test: hold the turn at this point, 0..1)
+        static const char *hold = getenv("CTOAD_MENU_FLIP_AT");  // (test: hold the turn at this point, 0..1)
         float t = hold && t0 > 0 ? (float)atof(hold) : (float)((ImGui::GetTime() - t0) / 0.45);
         if (t >= 0 && t < 1) {
             float e = t * t * (3 - 2 * t), a = e * 3.14159265f, c = cosf(a), sn = sinf(a);
@@ -2583,11 +2583,11 @@ static float hint_bar_height(float scale) { return menu_hint_bar_height(scale); 
 // PlayStation: the cross / circle shapes; Switch: a light disc with the letter, as the game's own icons), its
 // shoulder buttons as bumper shapes, Menu / Options / Plus; the keyboard's keys as key caps, the arrows as arrows.
 // One token of a hint ("LB", "Cross", "Left", "Enter"...): draws it at `at` in a box `h` high, returns its width.
-// ODYSSEY_MENU_HINTS=pad0 / pad1 / pad2 / keys: the bar as with a Switch / Xbox / PlayStation controller or the keyboard (tests).
+// CTOAD_MENU_HINTS=pad0 / pad1 / pad2 / keys: the bar as with a Switch / Xbox / PlayStation controller or the keyboard (tests).
 static int hint_force(void) {
     static int v = -2;
     if (v == -2) {
-        const char *e = getenv("ODYSSEY_MENU_HINTS");
+        const char *e = getenv("CTOAD_MENU_HINTS");
         v = !e ? -1 : !strcmp(e, "keys") ? 3 : !strncmp(e, "pad", 3) && e[3] >= '0' && e[3] <= '2' ? e[3] - '0' : -1;
     }
     return v;
@@ -2897,7 +2897,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     bool close_after = false;
     if (int zd = g_zoom_dir.load()) {
         double p = zoom_progress();
-        static const char *hold = getenv("ODYSSEY_MENU_ZOOM_AT");  // (test: hold the opening at this point, 0..1)
+        static const char *hold = getenv("CTOAD_MENU_ZOOM_AT");  // (test: hold the opening at this point, 0..1)
         if (hold && zd == 1) p = atof(hold);
         if (p >= 1 && zd == -1) close_after = true, zoom = 0;
         else if (p >= 1) g_zoom_dir = 0;
@@ -3029,7 +3029,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         around(ImGui::GetBackgroundDrawList(), ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 130), 0);
         // a window in the middle with the game around it: about 68% x 80% of the picture; on small screens (the Steam
         // Deck's 1280 x 800) nearly all of it, so the sidebar leaves the rows room (0.4.1)
-        // (branch menu-odyssey-look, owner 2026-11-20: the whole screen, the game seen only in the live picture)
+        // (owner 2026-11-20: the whole screen, the game seen only in the live picture)
         float w = io.DisplaySize.x, h = io.DisplaySize.y;
         ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);

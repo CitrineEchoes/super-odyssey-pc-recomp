@@ -280,7 +280,7 @@ static void *migrate_thread(void *a) {
 void vk_shader_cache_migrate(void) {
     static bool started;
     struct stat st;
-    if (started || stat("cache/spirv", &st) != 0 || getenv("ODYSSEY_NO_PACK_MIGRATE")) return;
+    if (started || stat("cache/spirv", &st) != 0 || getenv("CTOAD_NO_PACK_MIGRATE")) return;
     started = true;
     pthread_t t;
     if (pthread_create(&t, NULL, migrate_thread, NULL) == 0) pthread_detach(t);
@@ -345,7 +345,7 @@ static uint32_t *no_contraction(uint32_t *spv, size_t *nwords) {
 // load inside: ~1,250 calls in a median vertex shader, about half its instructions. The driver inlines and cleans them
 // up for every library it builds; here the call becomes the one instruction the helper holds (its Bitcast / conversion,
 // or the value itself), taking the value its argument variable was given just before. Deterministic and local: the
-// depth pre-pass and colour pass shaders still compute the same position the same way. ODYSSEY_SPV_INLINE=0: off.
+// depth pre-pass and colour pass shaders still compute the same position the same way. CTOAD_SPV_INLINE=0: off.
 static bool unary_op(uint32_t op) {
     switch (op) {
     case 83: case 124:                                   // CopyObject Bitcast
@@ -396,7 +396,7 @@ static uint32_t *inline_trivial(uint32_t *spv, size_t *nwords) {
         i += wc;
     }
     static int on = -1;
-    if (on < 0) on = !getenv("ODYSSEY_SPV_INLINE") || atoi(getenv("ODYSSEY_SPV_INLINE"));
+    if (on < 0) on = !getenv("CTOAD_SPV_INLINE") || atoi(getenv("CTOAD_SPV_INLINE"));
     if (!ntrivial || !on) { free(tmpl); free(stored); return spv; }
     // 2. their calls: [5 words] Call type result fn arg -> [4 words] op type result value
     uint32_t *out = malloc(n * 4);
@@ -479,13 +479,13 @@ static uint32_t *spv_slim(uint32_t *spv, size_t *nwords) {
 // compiler per thread (a shared one behind a lock serialised all the pipeline workers).
 // No spirv-opt by default: it rewrote the depth pre-pass and colour-pass vertex shaders differently enough that
 // their depths stopped matching (EQUAL test: black holes in foliage), and it was most of the compile time; the
-// driver optimises anyway. ODYSSEY_VK_OPT=1 turns it back on (experiments).
+// driver optimises anyway. CTOAD_VK_OPT=1 turns it back on (experiments).
 static uint32_t *vk_glsl_to_spirv_(const char *src, int stage, const char *name, size_t *nwords);
 uint32_t *vk_glsl_to_spirv(const char *src, int stage, const char *name, size_t *nwords) {
-    // ODYSSEY_SHADER_SALT=<n> (tests): every graphics shader gets a never-taken branch with n in it, so neither the
+    // CTOAD_SHADER_SALT=<n> (tests): every graphics shader gets a never-taken branch with n in it, so neither the
     // SPIR-V cache nor the driver's own cache knows it - each first use compiles as on a fresh install
     static int salt = -1;
-    if (salt < 0) salt = getenv("ODYSSEY_SHADER_SALT") ? atoi(getenv("ODYSSEY_SHADER_SALT")) : 0;
+    if (salt < 0) salt = getenv("CTOAD_SHADER_SALT") ? atoi(getenv("CTOAD_SHADER_SALT")) : 0;
     char *salted = NULL;
     if (salt && stage != STAGE_COMPUTE) {
         const char *end = strrchr(src, '}');
@@ -519,12 +519,12 @@ static uint32_t *vk_glsl_to_spirv_(const char *src, int stage, const char *name,
     uint64_t h = vk_spirv_source_key(src, stage);
     vk_spirv_last_key = h;
     static int nocache = -1;
-    if (nocache < 0) nocache = getenv("ODYSSEY_VK_NO_SPIRV_CACHE") != NULL;
+    if (nocache < 0) nocache = getenv("CTOAD_VK_NO_SPIRV_CACHE") != NULL;
     uint32_t *out = nocache ? NULL : cache_load(h, nwords);
     if (out) return out;
-    {   // ODYSSEY_DUMP_GLSL=<folder> (diagnostics): each source compiled here (not from the cache) as <key>.glsl
+    {   // CTOAD_DUMP_GLSL=<folder> (diagnostics): each source compiled here (not from the cache) as <key>.glsl
         static const char *dump = (const char *)1;
-        if (dump == (const char *)1) dump = getenv("ODYSSEY_DUMP_GLSL");
+        if (dump == (const char *)1) dump = getenv("CTOAD_DUMP_GLSL");
         if (dump) {
             char path[1024];
             snprintf(path, sizeof path, "%s/%016llx.glsl", dump, (unsigned long long)h);
@@ -536,7 +536,7 @@ static uint32_t *vk_glsl_to_spirv_(const char *src, int stage, const char *name,
     if (!comp) comp = shaderc_compiler_initialize();
     shaderc_compile_options_t o = shaderc_compile_options_initialize();
     shaderc_compile_options_set_target_env(o, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_3);
-    shaderc_compile_options_set_optimization_level(o, getenv("ODYSSEY_VK_OPT") ? shaderc_optimization_level_performance
+    shaderc_compile_options_set_optimization_level(o, getenv("CTOAD_VK_OPT") ? shaderc_optimization_level_performance
                                                                                   : shaderc_optimization_level_zero);
     shaderc_compilation_result_t r = shaderc_compile_into_spv(comp, src, strlen(src), kind_of(stage), name, "main", o);
     shaderc_compile_options_release(o);
@@ -549,7 +549,7 @@ static uint32_t *vk_glsl_to_spirv_(const char *src, int stage, const char *name,
         memcpy(out, shaderc_result_get_bytes(r), n);
         *nwords = n / 4;
         out = inline_trivial(out, nwords);
-        if (!getenv("ODYSSEY_SPV_SLIM") || atoi(getenv("ODYSSEY_SPV_SLIM"))) out = spv_slim(out, nwords);
+        if (!getenv("CTOAD_SPV_SLIM") || atoi(getenv("CTOAD_SPV_SLIM"))) out = spv_slim(out, nwords);
         if (stage == STAGE_VERTEX) out = no_contraction(out, nwords);
         if (!nocache) cache_store(h, out, *nwords);
     }
@@ -1020,7 +1020,7 @@ VkShaderModule vk_builtin_shader(const char *name) {
 
 // The release's pipeline seed ships zstd-compressed (pipeline-seed.bin.zst: 5.9 MB of recipes, 70 KB packed - the
 // repository refuses files over 5 MB). Unpacked into cache/graphics-pipelines.bin before a full preparation (device.c prep_seed),
-// and by `SuperOdysseyRecomp --unpack-seed <out>` for tools/release.sh's seed check.
+// and by `CaptainToadRecomp --unpack-seed <out>` for tools/release.sh's seed check.
 bool vk_seed_unpack(const char *src, const char *dst) {
     FILE *f = fopen(src, "rb");
     if (!f) return false;

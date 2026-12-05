@@ -35,7 +35,7 @@
 // The guest heap in huge pages (2 MB, transparent huge pages): the renderer imports the heap as one GPU buffer
 // (nvn/vulkan/exec.c gmem_import), and the amdgpu kernel driver walks such an imported range page by page on every
 // submission - 3.1 GB in 4 KB pages took 4.3 ms per submission on a Steam Deck, 45% of the render thread. madvise lets
-// the kernel assemble huge pages there (by default it only does where asked). ODYSSEY_THP=0: as before.
+// the kernel assemble huge pages there (by default it only does where asked). CTOAD_THP=0: as before.
 // madvise alone isn't enough when memory is fragmented: a Steam Deck session had 96 MB of huge pages in all and
 // ~3 ms per submission. A thread of its own asks the kernel to assemble the heap's used part into huge pages
 // (MADV_COLLAPSE, Linux 6.1+: it compacts memory to do it), now and then - 20 s after start, then every 60 s.
@@ -73,7 +73,7 @@ static void *heap_collapse_thread(void *a) {
     return NULL;
 }
 static void heap_huge_pages(uint64_t lo, uint64_t hi) {
-    const char *e = getenv("ODYSSEY_THP");
+    const char *e = getenv("CTOAD_THP");
     if (e && !atoi(e)) return;
     uint64_t a = HEAP_BASE > lo ? HEAP_BASE : lo, b = HEAP_BASE + HEAP_MAX < hi ? HEAP_BASE + HEAP_MAX : hi;
     if (a < b && madvise((void *)(uintptr_t)a, b - a, MADV_HUGEPAGE) != 0)
@@ -184,7 +184,7 @@ void plat_thread_boost_end(int old) { (void)old; }
 void plat_thread_guest_priority(bool high) { setpriority(PRIO_PROCESS, (id_t)gettid(), high ? -5 : 0); }
 
 // ---- process
-// Started from a desktop there is no terminal: stdout / stderr go to SuperOdysseyRecomp.log in the default data folder,
+// Started from a desktop there is no terminal: stdout / stderr go to CaptainToadRecomp.log in the default data folder,
 // or RecompLauncher's when the data root goes there (runtime/paths.h; rt_paths_init runs later). Processes started by this one (the
 // re-exec for a fresh address layout) append to the same log.
 static char g_log_path[1024];
@@ -194,7 +194,7 @@ const char *plat_log_path(void) { return g_log_path; }
 static void log_to_file_without_terminal(void) {
     if (isatty(STDERR_FILENO)) return;
     char dir[900];
-    const char *env = getenv("ODYSSEY_DATA_ROOT"), *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    const char *env = getenv("CTOAD_DATA_ROOT"), *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
     struct stat st;
     if (env && *env) snprintf(dir, sizeof dir, "%s", env);
     else if (stat("extracted", &st) == 0 && S_ISDIR(st.st_mode)) return;  // dev mode: wherever stderr goes already
@@ -207,13 +207,13 @@ static void log_to_file_without_terminal(void) {
         if (*c == '/') { *c = 0; mkdir(dir, 0755); *c = '/'; }
     mkdir(dir, 0755);
     snprintf(g_log_path, sizeof g_log_path, "%s/%s.log", dir, plat_log_name());
-    bool append = getenv("ODYSSEY_LOG_APPEND") != NULL;
+    bool append = getenv("CTOAD_LOG_APPEND") != NULL;
     if (!freopen(g_log_path, append ? "a" : "w", stderr)) { g_log_path[0] = 0; return; }
     fflush(stdout);
     g_parent_stdout = dup(STDOUT_FILENO);  // (plat_parent_line: RecompLauncher reads the setup step's lines there)
     if (g_parent_stdout >= 0) fcntl(g_parent_stdout, F_SETFD, FD_CLOEXEC);
     dup2(STDERR_FILENO, STDOUT_FILENO);
-    setenv("ODYSSEY_LOG_APPEND", "1", 1);
+    setenv("CTOAD_LOG_APPEND", "1", 1);
 }
 
 void plat_parent_line(const char *line) {
@@ -242,7 +242,7 @@ static void require_cpu(void) {}
 
 // Freed memory handed back to the system every 30 s (a low-priority thread): glibc keeps what was freed in its arenas
 // for reuse, and the game's area loads free and allocate in bursts across many threads - the process's memory in RAM
-// crept up ~25 MB a minute on a Steam Deck with nothing in use (2026-11-16). ODYSSEY_HEAP_TRIM=0 turns it off; each
+// crept up ~25 MB a minute on a Steam Deck with nothing in use (2026-11-16). CTOAD_HEAP_TRIM=0 turns it off; each
 // trim's time is logged the first few times.
 uint64_t plat_heap_held_bytes(void);
 static void *heap_trim_thread(void *arg) {
@@ -267,7 +267,7 @@ void plat_init(void) {
     if (!getenv("MALLOC_ARENA_MAX")) mallopt(M_ARENA_MAX, 4);
     log_to_file_without_terminal();
     require_cpu();
-    const char *e = getenv("ODYSSEY_HEAP_TRIM");
+    const char *e = getenv("CTOAD_HEAP_TRIM");
     if (!e || atoi(e) != 0) {
         pthread_t t;
         if (pthread_create(&t, NULL, heap_trim_thread, NULL) == 0) pthread_detach(t);
@@ -318,7 +318,7 @@ void plat_exec(char *const argv[]) {
 // ---- diagnostics
 // Exported symbols only (the Makefile links with -rdynamic); frames in the generated code are left to the caller,
 // which maps them to guest functions (runtime/dispatch.c). Static runtime functions come out as the nearest guest
-// function, so backtrace lines also give the offset in the executable (addr2line -fe SuperOdysseyRecomp <offset>).
+// function, so backtrace lines also give the offset in the executable (addr2line -fe CaptainToadRecomp <offset>).
 const char *plat_symbol(uint64_t pc, uint64_t *offset) {
     Dl_info di = {0};
     if (!dladdr((void *)(uintptr_t)pc, &di)) return NULL;
@@ -485,7 +485,7 @@ void plat_print_backtrace(void) {
         if (!s && ours) s = rt_host_fn_name(pc, &off);
         const char *mod = di.dli_fname ? (strrchr(di.dli_fname, '/') ? strrchr(di.dli_fname, '/') + 1 : di.dli_fname) : "?";
         uint64_t moff = pc - (uint64_t)(uintptr_t)di.dli_fbase;
-        if (s && ours) fprintf(stderr, "  #%-2d %016llx %s+%llx (SuperOdysseyRecomp+%llx)\n", i, (unsigned long long)pc, s,
+        if (s && ours) fprintf(stderr, "  #%-2d %016llx %s+%llx (CaptainToadRecomp+%llx)\n", i, (unsigned long long)pc, s,
                                (unsigned long long)off, (unsigned long long)moff);
         else if (s) fprintf(stderr, "  #%-2d %016llx %s+%llx (%s)\n", i, (unsigned long long)pc, s, (unsigned long long)off, mod);
         else fprintf(stderr, "  #%-2d %016llx %s+%llx\n", i, (unsigned long long)pc, mod, (unsigned long long)moff);
@@ -516,8 +516,8 @@ static void crash_handler(int sig, siginfo_t *si, void *ctx) {
     int g = sig == SIGSEGV ? renderer_guard_fault(fa, false, false) : 0;
 #endif
     if (g) {
-        static int log = -1, n;  // ODYSSEY_LOG_GUARD=1: where the first 40 came from
-        if (log < 0) log = getenv("ODYSSEY_LOG_GUARD") != NULL;
+        static int log = -1, n;  // CTOAD_LOG_GUARD=1: where the first 40 came from
+        if (log < 0) log = getenv("CTOAD_LOG_GUARD") != NULL;
         if (log && n++ < 40) {
             uint64_t off = 0;
             const char *s = plat_symbol(pc, &off);

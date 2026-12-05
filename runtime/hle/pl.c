@@ -1,5 +1,5 @@
 // nn::pl shared system fonts. The Switch's system fonts are not part of the game; in order of preference:
-//  1. ODYSSEY_FONT=<file> (.ttf / .otf / .ttc face 0 / .bfttf)
+//  1. CTOAD_FONT=<file> (.ttf / .otf / .ttc face 0 / .bfttf)
 //  2. a dump from the user's own console in fonts/: nintendo_udsg-r_std_003.bfttf (Standard, Morisawa UD Shin Go)
 //     and nintendo_ext_003.bfttf (NintendoExt button glyphs); plain .ttf versions of those names also work
 //  3. a Japanese gothic like UD Shin Go (much closer to the game's look than Arial): Hiragino Sans W4 on macOS,
@@ -123,7 +123,7 @@ RT_ON_RESET(pl_reset) {
 static void load_fonts(void) {
     if (g_fonts_loaded) return;
     g_fonts_loaded = 1;
-    const char *env = getenv("ODYSSEY_FONT");
+    const char *env = getenv("CTOAD_FONT");
     const char *std[] = {env, "fonts/nintendo_udsg-r_std_003.bfttf", "fonts/nintendo_udsg-r_std_003.ttf",
                          "fonts/nintendo_udsgr_std_003.ttf", "fonts/nintendo_udsgr_std_003.bfttf",
                          "/System/Library/Fonts/ヒラギノ角ゴシック W4.ttc", "C:/Windows/Fonts/YuGothR.ttc",

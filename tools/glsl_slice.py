@@ -1,4 +1,4 @@
-"""Backward slice of a translated shader (build/glsl/*.glsl, ODYSSEY_SAVE_MSL=1): only the statements a target
+"""Backward slice of a translated shader (build/glsl/*.glsl, CTOAD_SAVE_MSL=1): only the statements a target
 depends on, in program order. Straight-line code only (the non-branchy translation), enough for vertex positions.
 Usage: glsl_slice.py <file.glsl> [target regex, default gl_Position]"""
 import re

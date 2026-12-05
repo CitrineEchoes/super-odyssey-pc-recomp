@@ -187,7 +187,7 @@ int main(void) {
         printf("FAIL  a temporary folder under %%TEMP%%\n");
         return 2;
     }
-    _putenv_s("ODYSSEY_SAVE_DIR", root);  // open_host_fs's scratch root (as the benches use)
+    _putenv_s("CTOAD_SAVE_DIR", root);  // open_host_fs's scratch root (as the benches use)
 
     Service *fsp = service_lookup("fsp-srv");
     check(fsp && !strcmp(fsp->name, "fsp-srv"), "service_lookup(\"fsp-srv\") found the service");

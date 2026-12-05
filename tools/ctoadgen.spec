@@ -1,6 +1,6 @@
 # PyInstaller spec: the game code generator (tools/gen.py and its modules) as a standalone onedir helper, so the setup
 # page can build the game code on the player's machine without Python (runtime/gamebuild.c).
-# `make gen-helper` -> build/helper/odysseygen/ (odysseygen[.exe] + _internal/). Same command line as gen.py.
+# `make gen-helper` -> build/helper/ctoadgen/ (ctoadgen[.exe] + _internal/). Same command line as gen.py.
 import glob
 import importlib.util
 import os
@@ -36,9 +36,9 @@ exe = EXE(
     a.scripts,
     [('hash_seed=0', None, 'OPTION')],  # (the same output every run)
     exclude_binaries=True,
-    name='odysseygen',
+    name='ctoadgen',
     console=True,  # stderr = the progress lines the runtime reads (no window: CREATE_NO_WINDOW)
     strip=sys.platform == 'darwin',
     upx=False,
 )
-coll = COLLECT(exe, a.binaries, a.datas, strip=sys.platform == 'darwin', upx=False, name='odysseygen')
+coll = COLLECT(exe, a.binaries, a.datas, strip=sys.platform == 'darwin', upx=False, name='ctoadgen')

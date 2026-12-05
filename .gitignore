@@ -15,7 +15,6 @@ save/
 /*.bat
 /powermoon.ini
 /settings.ini
-/odyssey.ini
 /larecomp.ini
 
 # tools and Python environments (machine-specific)
@@ -39,12 +38,10 @@ logs/
 *.log
 crash-*.txt
 *.dmp
-# externe Referenz-Checkouts (OdysseyDecomp liegt außerhalb oder hier, nie versioniert)
+# reference checkouts, never versioned
 /ref/
-extracted141/
-generated141/
 
-# Super Odyssey PC Recomp: locally built tools (hactool), never versioned
+# locally built tools, never versioned
 /toolchain/
 # local assistant settings
 /.claude/settings.local.json

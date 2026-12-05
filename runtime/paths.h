@@ -3,9 +3,9 @@
 // Data root: everything the app writes or the user brings - extracted/ (game files), save/, cache/ (shaders /
 // pipelines), fonts/ (system fonts), settings.ini. rt_paths_init() picks it and makes it the
 // working directory, so the rest of the runtime opens those by their relative names. In order:
-//   1. ODYSSEY_DATA_ROOT (tests, scratch installs)
-//   2. dev / portable mode: the starting directory has extracted/ (a source checkout: `./build/SuperOdysseyRecomp`, the
-//      test scripts), or the executable's parent has (build/SuperOdysseyRecomp.exe started from Explorer or a shortcut)
+//   1. CTOAD_DATA_ROOT (tests, scratch installs)
+//   2. dev / portable mode: the starting directory has extracted/ (a source checkout: `./build/CaptainToadRecomp`, the
+//      test scripts), or the executable's parent has (build/CaptainToadRecomp.exe started from Explorer or a shortcut)
 //   3. the folder chosen in the installer ("Install the game to", DATA_FOLDER_FILE: Windows, Linux), else
 //      macOS: ~/Library/Application Support/io.github.captaintoadrecomp (the .app bundle itself is never written to)
 //      Windows: the folder of the .exe (portable, no installer); refuses to start, with a message, if not writable

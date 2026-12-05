@@ -100,14 +100,14 @@ uint64_t nvn_record_bytes(void) { return atomic_load(&g_rec_bytes); }
 // Freed blocks kept for the next ones of the same size: the game hands a command buffer new memory many times a frame
 // (nvnCommandBufferAddCommandMemory), each a block of 8x its size - allocated and freed every time, large ones were
 // fresh pages from the system each time (~8% of the game thread's busy time in the allocator, 2026-11-21). At most
-// BLOCK_CACHE blocks and BLOCK_CACHE_BYTES kept. ODYSSEY_NO_BLOCK_CACHE=1: as before.
+// BLOCK_CACHE blocks and BLOCK_CACHE_BYTES kept. CTOAD_NO_BLOCK_CACHE=1: as before.
 #define BLOCK_CACHE 64
 #define BLOCK_CACHE_BYTES (256ull << 20)
 static ArenaBlock *g_block_cache[BLOCK_CACHE];
 static int g_nblock_cache;
 static size_t g_block_cache_bytes;
 static pthread_mutex_t g_block_lock = PTHREAD_MUTEX_INITIALIZER;
-static bool block_cache_on(void) { return !ENV_ON("ODYSSEY_NO_BLOCK_CACHE"); }
+static bool block_cache_on(void) { return !ENV_ON("CTOAD_NO_BLOCK_CACHE"); }
 
 static ArenaBlock *block_new(size_t cap) {
     ArenaBlock *b = NULL;
@@ -273,7 +273,7 @@ NVN(nvnCommandBufferAddCommandMemory) {
     pthread_mutex_lock(&g_list_lock);
     // (lists begun in this memory end once records overwrite them: lists_overwritten)
     static int log_lists = -1;
-    if (log_lists < 0) log_lists = getenv("ODYSSEY_LOG_LISTS") != NULL;
+    if (log_lists < 0) log_lists = getenv("CTOAD_LOG_LISTS") != NULL;
     if (log_lists) LOG("[lists] cb %llx memory %llx+%llx (was %llx+%llx, used %llx)\n", (unsigned long long)A(0), (unsigned long long)mem,
                        (unsigned long long)size, (unsigned long long)cb->mem, (unsigned long long)cb->size, (unsigned long long)cb->used);
     cb->next_list = list_next(mem, mem + size);
@@ -330,7 +330,7 @@ static CmdRec *rec(Cpu *c, NvnCmdBuf *cb, uint32_t op, uint32_t extra) {
     return r;
 }
 
-// (runtime/hle/odyssey_hud.c) the game's layout drawing begins / ends in this command buffer: the renderer draws the HUD
+// the game's layout drawing begins / ends in this command buffer: the renderer draws the HUD
 // at the output resolution (exec.c "HUD layer")
 void nvn_ui_mark(Cpu *c, uint64_t guest_cmdbuf, int on, uint64_t anchored) {
     if (guest_cmdbuf < 0x1000) return;
@@ -356,10 +356,10 @@ NVN(nvnCommandBufferBeginRecording) {
     } else list_insert((ListStart){cb->start, r, cb->arena, false});
     atomic_fetch_add(&g_list_gen, 1);
     cb->arena->live++;
-    {   // ODYSSEY_LOG_LIST_COUNT=1: how many lists are kept
+    {   // CTOAD_LOG_LIST_COUNT=1: how many lists are kept
         static int lc = -1;
         static uint64_t begins;
-        if (lc < 0) lc = getenv("ODYSSEY_LOG_LIST_COUNT") != NULL;
+        if (lc < 0) lc = getenv("CTOAD_LOG_LIST_COUNT") != NULL;
         if (lc && ++begins % 20000 == 0) LOG("[lists] %d lists kept\n", g_nlists);
     }
     pthread_mutex_unlock(&g_list_lock);
@@ -375,7 +375,7 @@ NVN(nvnCommandBufferEndRecording) {
     plat_heap_check("EndRecording");
     static int log_end = -1;  // (not getenv at every list: on Windows it searches the environment by string each call -
                               // 8.7% of the game thread in New Donk City's slow frames, which record thousands of lists)
-    if (log_end < 0) log_end = getenv("ODYSSEY_LOG_LISTS") != NULL;
+    if (log_end < 0) log_end = getenv("CTOAD_LOG_LISTS") != NULL;
     if (log_end)
         LOG("[lists] cb %llx recorded %llx .. %llx (lr %llx)\n", (unsigned long long)A(0), (unsigned long long)cb->start,
             (unsigned long long)(cb->mem + cb->used), (unsigned long long)c->x[30]);
@@ -624,10 +624,10 @@ NVN(nvnCommandBufferClearTextureui) { clear_texture(c, 2); }
 PLAIN(nvnCommandBufferClearBuffer, CMD_CLEAR_BUFFER, "ppu")
 // DiscardColor(cmdbuf, index): the target's contents become undefined. On the Switch a discarded (compressed)
 // target reads back cleared; areas the game then leaves undrawn (e.g. a pit after a floor tile falls away) stay
-// black there. Treated as a clear to (0,0,0,0) (ODYSSEY_KEEP_DISCARD=1: old no-op behaviour).
+// black there. Treated as a clear to (0,0,0,0) (CTOAD_KEEP_DISCARD=1: old no-op behaviour).
 NVN(nvnCommandBufferDiscardColor) {
     static int keep = -1, logged;
-    if (keep < 0) keep = getenv("ODYSSEY_KEEP_DISCARD") != NULL;
+    if (keep < 0) keep = getenv("CTOAD_KEEP_DISCARD") != NULL;
     if (logged < 5) { logged++; LOG("[nvn] DiscardColor index %llu%s\n", (unsigned long long)c->x[1], keep ? " (kept)" : " -> clear"); }
     if (keep) return;
     Snap s = snap_args(c, "i");
@@ -641,10 +641,10 @@ NVN(nvnCommandBufferDiscardDepthStencil) { (void)c; }
 // ---- draws (all integer arguments fit in x1..x7)
 NVN(nvnCommandBufferDrawArrays) { Snap s = snap_args(c, "iii"); CmdRec *r = record(c, CMD_DRAW_ARRAYS, 0, &s); r->x[3] = 0; r->x[4] = 1; }
 NVN(nvnCommandBufferDrawArraysInstanced) { Snap s = snap_args(c, "iiiii"); record(c, CMD_DRAW_ARRAYS, 0, &s); }
-// Debug: ODYSSEY_TRACE_COUNT=<n> logs the guest call chain of indexed draws with n indices.
+// Debug: CTOAD_TRACE_COUNT=<n> logs the guest call chain of indexed draws with n indices.
 static void trace_draw(Cpu *c, uint64_t count) {
     static long want = -2;
-    if (want == -2) want = getenv("ODYSSEY_TRACE_COUNT") ? atol(getenv("ODYSSEY_TRACE_COUNT")) : -1;
+    if (want == -2) want = getenv("CTOAD_TRACE_COUNT") ? atol(getenv("CTOAD_TRACE_COUNT")) : -1;
     if (want < 0 || (long)count != want) return;
     static int n;
     if (n++ > 40) return;

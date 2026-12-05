@@ -304,7 +304,7 @@ static void *work(void *) {
     g_cancel = 0;
     if (!gamebuild_available()) {
         fail("The game code builder is missing", "Download Captain Toad PC Recomp again and keep everything in its folder "
-                                                 "together (the zig and odysseygen folders).");
+                                                 "together (the zig and ctoadgen folders).");
         return NULL;
     }
     if (!g_code_only) {
@@ -324,7 +324,7 @@ static void *work(void *) {
                  "quarantine or change the zig folder.");
         else
             fail("The game code didn't build", "Make sure there's about 2 GB free and try again. If it happens again, "
-                 "report it with SuperOdysseyRecomp.log.");
+                 "report it with CaptainToadRecomp.log.");
         return NULL;
     }
     if (!setup_ready(root.c_str())) { fail("Game files incomplete", "Choose your game again."); return NULL; }
@@ -420,7 +420,7 @@ extern "C" int setup_prepare_cli(const char *game) {
 // preparation filled it - so ~24,800 programs found only there (exec.c pc_worker) were compiled again while playing:
 // ~1,800-2,000 libraries in the owner's new-user tests (2026-11-19), against 5 over 3 ms from a new process.
 // Windows: the new process is waited for (plat_exec), so a launcher waiting on this one still works.
-// ODYSSEY_PREP_NO_RESTART=1: played on here, the prepared pipeline cache file taken in.
+// CTOAD_PREP_NO_RESTART=1: played on here, the prepared pipeline cache file taken in.
 #ifndef __APPLE__
 extern "C" void vk_prepare_take_cache(void);
 #endif
@@ -428,15 +428,15 @@ static void restart_after_prep(void) {
 #ifndef __APPLE__
     if (!g_prepared_here) return;
     g_prepared_here = false;
-    if (!getenv("ODYSSEY_PREP_NO_RESTART")) {
+    if (!getenv("CTOAD_PREP_NO_RESTART")) {
         LOG("[setup] shaders prepared: the game starts again in a new process, straight into the game\n");
         if (SDL_Window *w = ui_window()) SDL_HideWindow(w);
 #ifdef _WIN32
-        _putenv_s("ODYSSEY_NO_CONFIG", "1");
-        _putenv_s("ODYSSEY_CONFIG", ""), _putenv_s("ODYSSEY_PREP_PAGE_TEST", "");  // (tests' switches: the page again)
+        _putenv_s("CTOAD_NO_CONFIG", "1");
+        _putenv_s("CTOAD_CONFIG", ""), _putenv_s("CTOAD_PREP_PAGE_TEST", "");  // (tests' switches: the page again)
 #else
-        setenv("ODYSSEY_NO_CONFIG", "1", 1);
-        unsetenv("ODYSSEY_CONFIG"), unsetenv("ODYSSEY_PREP_PAGE_TEST");
+        setenv("CTOAD_NO_CONFIG", "1", 1);
+        unsetenv("CTOAD_CONFIG"), unsetenv("CTOAD_PREP_PAGE_TEST");
 #endif
         plat_exec(NULL);
         LOG("[setup] the new process didn't start: playing on in this one\n");
@@ -513,11 +513,11 @@ static std::string fit(std::string s, float w) {
 }
 
 // one choice: its label and the chosen value (or a hint) on the left, the buttons on the right
-// ODYSSEY_SETUP_DOCS=1 (a screenshot for the documentation): the page as the documentation describes it - the game
+// CTOAD_SETUP_DOCS=1 (a screenshot for the documentation): the page as the documentation describes it - the game
 // as its extracted folder, then the install folder; nothing else changes
 static bool setup_docs_view(void) {
     static int on = -1;
-    if (on < 0) on = getenv("ODYSSEY_SETUP_DOCS") != NULL;
+    if (on < 0) on = getenv("CTOAD_SETUP_DOCS") != NULL;
     return on;
 }
 static void row(const char *label, const std::string &value, const char *empty, float colw, float scale, int which,
@@ -892,7 +892,7 @@ static void config_page(float scale, ImFont *font, ImFont *big) {
     ImGui::Begin("##config", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                        ImGuiWindowFlags_NoBackground);
     ImGui::PushFont(font);
-    // (branch menu-odyssey-look, owner 2026-11-20: the start page fills the screen in pitch black, as the menu in game;
+    // (owner 2026-11-20: the start page fills the screen in pitch black, as the menu in game;
     // the animated pixel-art backdrop stays for the installation page only - setup_page)
     float pad = 28 * scale;
     float cardw = io.DisplaySize.x, cardh = io.DisplaySize.y;
@@ -1019,14 +1019,14 @@ static void page_frame(SDL_Window *w, const char *shot) {
 
 bool config_run(void) {
     // (test runs and --play: straight into the game)
-    const char *skip_vars[] = {"ODYSSEY_NO_CONFIG", "ODYSSEY_INPUT", "ODYSSEY_HOST_INPUT", "ODYSSEY_WARP", "ODYSSEY_HIDDEN",
-                               "ODYSSEY_EXIT_AFTER_SHOT", "ODYSSEY_SETUP_EXIT_WHEN_DONE", "ODYSSEY_BIND_TEST"};
+    const char *skip_vars[] = {"CTOAD_NO_CONFIG", "CTOAD_INPUT", "CTOAD_HOST_INPUT", "CTOAD_WARP", "CTOAD_HIDDEN",
+                               "CTOAD_EXIT_AFTER_SHOT", "CTOAD_SETUP_EXIT_WHEN_DONE", "CTOAD_BIND_TEST"};
     // --play (RecompLauncher starts the game so, and Steam launch options): no settings - but a full shader preparation
     // that is due runs here, on the page's progress card, then the game starts. It had a small window of its own
     // (vk_prepare_before_start), stuck at "0 / 0" while the shaders were read, which players took for an old version.
     bool play_prep = false;
 #ifndef __APPLE__
-    if (getenv("ODYSSEY_PLAY")) {
+    if (getenv("CTOAD_PLAY")) {
         bool test = false;
         for (size_t i = 1; i < sizeof skip_vars / sizeof *skip_vars; i++) test |= getenv(skip_vars[i]) && *getenv(skip_vars[i]);
         if (!test) { settings_load(); play_prep = vk_prepare_due(); }
@@ -1034,7 +1034,7 @@ bool config_run(void) {
     }
 #endif
     for (const char *v : skip_vars)
-        if (const char *e = getenv(v); e && *e && !(v == skip_vars[0] && !strcmp(e, "0")) && !getenv("ODYSSEY_PREP_PAGE_TEST") &&
+        if (const char *e = getenv(v); e && *e && !(v == skip_vars[0] && !strcmp(e, "0")) && !getenv("CTOAD_PREP_PAGE_TEST") &&
                                        !(v == skip_vars[0] && play_prep)) {
             LOG("[config] page skipped: %s is set%s\n", v, v == skip_vars[0] ? " (or --play)" : "");
             return true;
@@ -1043,14 +1043,14 @@ bool config_run(void) {
     // file, so the default - shown - always won and unticking it did nothing, on every platform: issue #74, owner's
     // Steam Deck 2026-11-16)
     settings_load();
-    const char *force = getenv("ODYSSEY_CONFIG");  // (1: shown even when turned off; 0: never)
+    const char *force = getenv("CTOAD_CONFIG");  // (1: shown even when turned off; 0: never)
 #ifndef __APPLE__
     bool prep_due = vk_prepare_due();  // (shown for that even when the page is turned off: no window of its own)
 #else
     bool prep_due = false;
 #endif
     LOG("[config] show at start %d, shaders to prepare %d%s\n", g_settings.config_at_start, prep_due,
-        force ? " (ODYSSEY_CONFIG)" : "");
+        force ? " (CTOAD_CONFIG)" : "");
     {   // the last session crashed (its notice not shown yet): this page shows once for it, even when turned off
         bool seen = true;
         g_crash_notice = diagnostics_last_crash_info(g_crash_path, sizeof g_crash_path, g_crash_reason, sizeof g_crash_reason,
@@ -1064,7 +1064,7 @@ bool config_run(void) {
     g_videos_missing = setup_ready("extracted") && !is_dir("extracted/romfs/MovieData");
     if (g_videos_missing) LOG("[config] this install has no game videos (extracted/romfs/MovieData): they show black\n");
     if (force ? atoi(force) == 0 : !g_settings.config_at_start && !prep_due && !g_crash_notice) {
-        LOG("[config] page not shown (%s)\n", force ? "ODYSSEY_CONFIG=0" : "turned off, nothing to ask");
+        LOG("[config] page not shown (%s)\n", force ? "CTOAD_CONFIG=0" : "turned off, nothing to ask");
         return true;
     }
     ui_window_init();
@@ -1084,9 +1084,9 @@ bool config_run(void) {
     g_config_result = 0;
     g_config = true;
     menu_setup_mode(true);
-    static const char *shot = getenv("ODYSSEY_CONFIG_SHOT");  // (test) <frame>: the page as build/config.png, then Play
-    if (getenv("ODYSSEY_MENU_TAB")) { extern int g_tab_request_ext; g_tab_request_ext = atoi(getenv("ODYSSEY_MENU_TAB")); }  // (tests: that tab)
-    if (const char *v = getenv("ODYSSEY_CONFIG_VIEW"); v && !strcmp(v, "settings")) g_cfg_settings = true, g_cfg_focus = 0;  // (tests)
+    static const char *shot = getenv("CTOAD_CONFIG_SHOT");  // (test) <frame>: the page as build/config.png, then Play
+    if (getenv("CTOAD_MENU_TAB")) { extern int g_tab_request_ext; g_tab_request_ext = atoi(getenv("CTOAD_MENU_TAB")); }  // (tests: that tab)
+    if (const char *v = getenv("CTOAD_CONFIG_VIEW"); v && !strcmp(v, "settings")) g_cfg_settings = true, g_cfg_focus = 0;  // (tests)
     long frame = 0;
     int result = 0;
     {   // controllers: SDL sends their buttons only for opened ones - the game's input (input.c) opens them later, so the
@@ -1124,10 +1124,10 @@ bool config_run(void) {
             next = (next > now && next - now < 100000000ull ? next : now) + 16666667ull;
         }
         frame++;
-        {   // ODYSSEY_CONFIG_PAD_TEST=1 (tests): a virtual controller appears at frame 30, moves down twice (90, 110: the
+        {   // CTOAD_CONFIG_PAD_TEST=1 (tests): a virtual controller appears at frame 30, moves down twice (90, 110: the
             // menu's cursor, build/config_pad.png at 150) and presses Start at 180 (Play)
             static int pad_test = -1;
-            if (pad_test < 0) pad_test = getenv("ODYSSEY_CONFIG_PAD_TEST") != NULL;
+            if (pad_test < 0) pad_test = getenv("CTOAD_CONFIG_PAD_TEST") != NULL;
             static SDL_Joystick *vj;
             if (pad_test && frame == 30) {
                 SDL_VirtualJoystickDesc d;
@@ -1136,10 +1136,10 @@ bool config_run(void) {
                 vj = SDL_OpenJoystick(SDL_AttachVirtualJoystick(&d));
                 LOG("[config] test controller %s\n", vj ? "attached" : SDL_GetError());
             }
-            // (=quit, with ODYSSEY_CONFIG_VIEW=settings ODYSSEY_MENU_TAB=9: down to Quit to Desktop at 90, A at 130,
+            // (=quit, with CTOAD_CONFIG_VIEW=settings CTOAD_MENU_TAB=9: down to Quit to Desktop at 90, A at 130,
             // build/config_quit.png at 160 - its confirmation - then Right and A at 200 / 240: the page closes, #133)
             static int quit_test = -1;
-            if (quit_test < 0) quit_test = pad_test && !strcmp(getenv("ODYSSEY_CONFIG_PAD_TEST"), "quit");
+            if (quit_test < 0) quit_test = pad_test && !strcmp(getenv("CTOAD_CONFIG_PAD_TEST"), "quit");
             int b = quit_test ? (frame == 90 ? SDL_GAMEPAD_BUTTON_DPAD_DOWN : frame == 130 || frame == 240 ? SDL_GAMEPAD_BUTTON_SOUTH :
                                  frame == 200 ? SDL_GAMEPAD_BUTTON_DPAD_RIGHT : -1)
                               : frame == 90 || frame == 110 ? SDL_GAMEPAD_BUTTON_DPAD_DOWN : frame == 180 ? SDL_GAMEPAD_BUTTON_START : -1;
@@ -1152,10 +1152,10 @@ bool config_run(void) {
         }
         bool s = shot && frame == atol(shot);
 #ifndef __APPLE__
-        // ODYSSEY_PREP_PAGE_TEST=1 (tests): the question at frame 60 (build/prep_ask.png), Compile now at 90, the progress
+        // CTOAD_PREP_PAGE_TEST=1 (tests): the question at frame 60 (build/prep_ask.png), Compile now at 90, the progress
         // at 900 (build/prep_run.png), then stopped. =play: Compile now at 90, left to finish, then the game (a new
         // player's path: tools' stutter census)
-        static const char *pt = getenv("ODYSSEY_PREP_PAGE_TEST");
+        static const char *pt = getenv("CTOAD_PREP_PAGE_TEST");
         const char *pshot = NULL;
         if (pt && !strcmp(pt, "play")) {
             if (frame == 30 && g_prep.load() == PREP_NONE) g_prep = PREP_ASK;
@@ -1343,11 +1343,11 @@ bool setup_run(const char *root) {
     }
     menu_setup_mode(true);
     // (tests) the choices as given
-    if (const char *p = getenv("ODYSSEY_SETUP_PICK"); p && *p) choose_game(p);
-    if (const char *d = getenv("ODYSSEY_SETUP_DEST"); d && *d) g_dest = d;
-    if (const char *s = getenv("ODYSSEY_SETUP_START"); s && atoi(s) && !g_pick_game.empty() && g_state.load() == ST_IDLE)
+    if (const char *p = getenv("CTOAD_SETUP_PICK"); p && *p) choose_game(p);
+    if (const char *d = getenv("CTOAD_SETUP_DEST"); d && *d) g_dest = d;
+    if (const char *s = getenv("CTOAD_SETUP_START"); s && atoi(s) && !g_pick_game.empty() && g_state.load() == ST_IDLE)
         g_want_install = true;
-    static const char *shot = getenv("ODYSSEY_SETUP_SHOT");  // (test) <frame>: the page as build/setup.png
+    static const char *shot = getenv("CTOAD_SETUP_SHOT");  // (test) <frame>: the page as build/setup.png
     long frame = 0;
     for (;;) {
         SDL_Event e;
@@ -1385,13 +1385,13 @@ bool setup_run(const char *root) {
                 start_work();
             }
         }
-        if (g_state.load() == ST_DONE && getenv("ODYSSEY_SETUP_EXIT_WHEN_DONE")) {  // (test) end here, the game not started
-            LOG("[setup] done; exiting (ODYSSEY_SETUP_EXIT_WHEN_DONE)\n");
+        if (g_state.load() == ST_DONE && getenv("CTOAD_SETUP_EXIT_WHEN_DONE")) {  // (test) end here, the game not started
+            LOG("[setup] done; exiting (CTOAD_SETUP_EXIT_WHEN_DONE)\n");
             menu_setup_mode(false);
             return false;
         }
         if (g_state.load() == ST_DONE && (g_code_only || g_want_play.exchange(false))) {
-            if (!g_code_only && !getenv("ODYSSEY_WINDOW")) {  // a new install plays in fullscreen (the menu can change it)
+            if (!g_code_only && !getenv("CTOAD_WINDOW")) {  // a new install plays in fullscreen (the menu can change it)
                 g_settings.window_mode = BORDERLESS;
                 settings_save();
                 menu_request_window_apply();
@@ -1448,7 +1448,7 @@ bool setup_run(const char *root) {
 // --configure (runtime/main.c): the configuration program - Captain Toad Configuration.exe on Windows, the AppImage's
 // and the Mac app's "Configure" action. The start page's Settings view alone in a 1280 x 800 window of its own: the
 // same settings and settings.ini, no game (no live picture behind it), saved when closed. Tests:
-// ODYSSEY_CONFIGURE_SHOT=<frame> build/configure.png, then closed; ODYSSEY_CONFIGURE_RESET_TEST=<frame> the Restore
+// CTOAD_CONFIGURE_SHOT=<frame> build/configure.png, then closed; CTOAD_CONFIGURE_RESET_TEST=<frame> the Restore
 // defaults question at that frame (build/configure_reset.png 30 frames on), answered Restore 10 later, the page after it
 // (build/configure_after.png 30 on), then closed.
 extern int g_tab_request_ext;  // (menu.mm: tests open a tab)
@@ -1464,7 +1464,7 @@ extern "C" void configure_run(void) {
     g_config = true;
     g_cfg_settings = true, g_cfg_focus = 0;
     menu_setup_mode(true);
-    if (getenv("ODYSSEY_MENU_TAB")) g_tab_request_ext = atoi(getenv("ODYSSEY_MENU_TAB"));
+    if (getenv("CTOAD_MENU_TAB")) g_tab_request_ext = atoi(getenv("CTOAD_MENU_TAB"));
     {   // controllers, as config_run
         SDL_InitSubSystem(SDL_INIT_GAMEPAD);
         int n = 0;
@@ -1473,7 +1473,7 @@ extern "C" void configure_run(void) {
         SDL_free(ids);
     }
     menu_tabs_focus(false);
-    const char *shot_env = getenv("ODYSSEY_CONFIGURE_SHOT"), *reset_env = getenv("ODYSSEY_CONFIGURE_RESET_TEST");
+    const char *shot_env = getenv("CTOAD_CONFIGURE_SHOT"), *reset_env = getenv("CTOAD_CONFIGURE_RESET_TEST");
     long shot = shot_env ? atol(shot_env) : -1, reset = reset_env ? atol(reset_env) : -1, frame = 0;
     int result = 0;
     while (!result) {

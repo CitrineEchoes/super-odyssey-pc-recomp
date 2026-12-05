@@ -1,6 +1,6 @@
 # The macOS DMG (Apple Silicon, ad-hoc signed; tools/make_dmg.sh) built from a clean checkout on GitHub's machines,
 # kept as a downloadable artifact of each run (Actions > the run > Artifacts), like the Windows zip and the Linux
-# AppImage in build.yml. Nothing is published: releases stay a manual step (tools/release.sh), which tests these
+# AppImage in build.yml. Nothing is published: releases stay a manual step, after testing these
 # packages first - except a manual dispatch with a version (below) publishes the DMG to that release, like the
 # fork's workflow. No game files or game code are involved: the package holds the app and the setup's tools only,
 # and players build the game code from their own copy.
@@ -86,6 +86,6 @@ jobs:
         run: |
           TAG="v${{ github.event.inputs.version }}"
           # create the release if it does not exist yet (the linux/windows jobs may create it first)
-          gh release create "$TAG" --title "Super Odyssey PC Recomp ${{ github.event.inputs.version }}" \
+          gh release create "$TAG" --title "Captain Toad PC Recomp ${{ github.event.inputs.version }}" \
             --notes "Release ${{ github.event.inputs.version }}" 2>/dev/null || true
           gh release upload "$TAG" build/dist/*.dmg --clobber

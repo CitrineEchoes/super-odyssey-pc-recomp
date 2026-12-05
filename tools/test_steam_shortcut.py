@@ -19,7 +19,7 @@ class ShortcutTests(unittest.TestCase):
         self.path = self.config / 'shortcuts.vdf'
         self.game = self.root / "Simon's game folder"
         self.game.mkdir()
-        self.image = self.game / 'Super Odyssey.AppImage'
+        self.image = self.game / 'Captain Toad.AppImage'
         self.image.touch()
         self.receipt = self.game / 'undo.json'
         self.running = patch.object(steam, 'steam_running', return_value=False)
@@ -48,7 +48,7 @@ class ShortcutTests(unittest.TestCase):
         fields = {k: v for _, k, v in entries[0][2]}
         self.assertEqual(shlex.split(fields['Exe']), [str(self.image.resolve())])
         command = fields['LaunchOptions'].replace('%command%', shlex.quote(str(self.image.resolve())))
-        self.assertEqual(shlex.split(command), ['env', 'ODYSSEY_DATA_ROOT=' + str(self.game.resolve()), str(self.image.resolve())])
+        self.assertEqual(shlex.split(command), ['env', 'CTOAD_DATA_ROOT=' + str(self.game.resolve()), str(self.image.resolve())])
         self.assertTrue(struct.unpack('<I', fields['appid'])[0] & 0x80000000)
         steam.undo(self.receipt)
         self.assertFalse(self.path.exists())
