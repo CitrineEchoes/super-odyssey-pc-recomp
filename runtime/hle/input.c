@@ -293,7 +293,7 @@ static bool ct_touch_mode(void) { return game_is_captain_toad() && g_settings.mo
 // mouse is held without a button and turns the view, as in a shooter (input_mouse_window); its cursor is at the middle
 // of the picture, where the view looks (input_ct_mouse_cursor), and the left button is ZR - the game's touch at that
 // cursor, which throws the turnips (the touch screen doesn't: a touch there threw nothing) - not a touch.
-_Atomic uint64_t g_ct_first_person_ns;
+extern _Atomic uint64_t g_ct_first_person_ns;  // (captain_toad.c)
 static bool ct_first_person(void) {
     return ct_touch_mode() && plat_now_ns() - atomic_load(&g_ct_first_person_ns) < 200000000ull;
 }

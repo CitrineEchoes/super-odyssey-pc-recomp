@@ -72,13 +72,29 @@ static void brigade_update(Cpu *c) {
 // and pitch - to the view's pitch too, so it turns at once - with the game's minecart "reverse vertical" option
 // (al::CameraFlagCtrl +4, the poser's +0x88 -> +0x18) as for the stick. The gyro (gyro_cameras) turns the view on top.
 static GuestFn original_subjective_update;
+// The touchpad turns it too (a finger's movement, as the mouse's: the view goes on from where it is, the gyro on top):
+// a swipe across the whole touchpad turns it TOUCHPAD_FP_DEG degrees (times CTOAD_CT_TOUCHPAD_SPEED), up and down as
+// far for the same distance on the touchpad (about half as tall as wide). ct_drc_diff_angle leaves the touchpad to it
+// in first person.
+#define TOUCHPAD_FP_DEG 120.0f
+static float touchpad_speed(void) {
+    static float k = 0;
+    if (!k) { const char *e = getenv("CTOAD_CT_TOUCHPAD_SPEED"); k = e && atoi(e) > 0 ? atoi(e) / 100.0f : 1; }
+    return k;
+}
+_Atomic uint64_t g_ct_first_person_ns;  // (input.c ct_first_person too) the last update of the first-person camera
+static bool first_person_now(void) { return plat_now_ns() - atomic_load(&g_ct_first_person_ns) < 200000000ull; }
 static void subjective_update(Cpu *c) {
-    extern _Atomic uint64_t g_ct_first_person_ns;
+    extern bool input_ct_touchpad(float *dx, float *dy);
     atomic_store(&g_ct_first_person_ns, plat_now_ns());
     uint64_t self = c->x[0];
     extern bool input_mouse_direct(float *dh, float *dv);
-    float dh, dv;
-    if (guest_ptr(self, 0x180) && input_mouse_direct(&dh, &dv) && (dh || dv)) {
+    float dh = 0, dv = 0, tx, ty;
+    if (!input_mouse_direct(&dh, &dv)) dh = dv = 0;
+    input_ct_touchpad(&tx, &ty);
+    dh -= tx * TOUCHPAD_FP_DEG * touchpad_speed();  // (the yaw grows to the left)
+    dv += ty * TOUCHPAD_FP_DEG * 0.5f * touchpad_speed();
+    if (guest_ptr(self, 0x180) && (dh || dv)) {
         float *f = (float *)(uintptr_t)self;  // (index = offset / 4)
         uint64_t holder = *(uint64_t *)(uintptr_t)(self + 0x88), flags = guest_ptr(holder, 0x20) ? *(uint64_t *)(uintptr_t)(holder + 0x18) : 0;
         if (guest_ptr(flags, 5) && ((const uint8_t *)(uintptr_t)flags)[4]) dv = -dv;
@@ -93,7 +109,7 @@ static void subjective_update(Cpu *c) {
         if (lg < 0) lg = getenv("CTOAD_LOG_CAMERA") != NULL;
         static unsigned n;
         if (lg && n++ % 10 == 0)
-            LOG("[ct-camera] first person: mouse %.2f %.2f: yaw %.2f, pitch %.2f (view %.2f, range %.1f..%.1f)\n", dh, dv,
+            LOG("[ct-camera] first person: mouse / touchpad %.2f %.2f: yaw %.2f, pitch %.2f (view %.2f, range %.1f..%.1f)\n", dh, dv,
                 f[0x158 / 4], f[0x15c / 4], f[0x174 / 4], lo, hi);
     }
     original_subjective_update(c);
@@ -265,11 +281,10 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     extern bool input_ct_mouse_cursor(float *u, float *v);
     extern bool input_ct_touchpad(float *dx, float *dy);
     static int on = -1;
-    static float speed = 1;
+    float speed = touchpad_speed();
     if (on < 0) {
-        const char *e = getenv("CTOAD_CT_MOUSE_CURSOR"), *sp = getenv("CTOAD_CT_TOUCHPAD_SPEED");
+        const char *e = getenv("CTOAD_CT_MOUSE_CURSOR");
         on = (!e || atoi(e) != 0) && ct_main_base && fn_is_joy_dual && fn_shared_play;
-        if (sp && atoi(sp) > 0) speed = atoi(sp) / 100.0f;
         LOG("[ct] gyro cursor: %s\n", on ? "the mouse aims it with the keyboard and mouse, the touchpad moves it" :
                                            "the controller's motion only");
     }
@@ -305,8 +320,8 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
         ((float *)(uintptr_t)(self + 0x60))[0] = ((float *)(uintptr_t)(self + 0x60))[1] = 0;
         if (lg) LOG("[ct] cursor: from the mouse to the controller at %.2f %.2f\n", tp.shown[0], tp.shown[1]);
     }
-    float dx, dy;
-    bool down = input_ct_touchpad(&dx, &dy);
+    float dx = 0, dy = 0;
+    bool down = !first_person_now() && input_ct_touchpad(&dx, &dy);  // (in first person the touchpad turns the view)
     if (down || dx || dy) {
         cursor_span(c, &s, &t);
         float ax = tp.shown[0] + dx * speed * s, ay = tp.shown[1] - dy * speed * 0.5f * (16.0f / 9.0f) * t;
