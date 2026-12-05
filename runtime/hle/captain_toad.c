@@ -128,17 +128,8 @@ static void season_appear(Cpu *c) {
 // calcJoyConDiffAngle is called directly, not through a vtable: the generator wraps it (tools/gen.py
 // ORIGINAL_WRAPPERS_BY_BUILD), so this needs the game code generated since. CTOAD_CT_MOUSE_CURSOR=0: the gyro only.
 static uint64_t ct_main_base, fn_is_joy_dual, fn_shared_play;
-void ct_drc_diff_angle(Cpu *c, GuestFn original) {
-    extern bool input_ct_mouse_cursor(float *u, float *v);
-    static int on = -1;
-    if (on < 0) {
-        const char *e = getenv("CTOAD_CT_MOUSE_CURSOR");
-        on = (!e || atoi(e) != 0) && ct_main_base && fn_is_joy_dual && fn_shared_play;
-        LOG("[ct] gyro cursor: %s\n", on ? "the mouse aims it with the keyboard and mouse" : "the controller's motion only");
-    }
-    uint64_t self = c->x[0];
-    float u, v;
-    if (!on || !guest_ptr(self, 0xb4) || !input_ct_mouse_cursor(&u, &v)) { original(c); return; }
+// The angles the screen spans (s across, t up) for this controller
+static void cursor_span(Cpu *c, float *s, float *t) {
     c->x[0] = 0xffffffffu;
     guest_call(c, fn_is_joy_dual);
     bool alt = c->x[0] & 1;
@@ -146,14 +137,72 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
         guest_call(c, fn_shared_play);
         alt = c->x[0] & 1;
     }
-    float s = *(const float *)(uintptr_t)(ct_main_base + (alt ? 0xd16b58 : 0xd16d80));
-    float t = *(const float *)(uintptr_t)(ct_main_base + (alt ? 0xd16d60 : 0xd16eb0));
-    float *f = (float *)(uintptr_t)(self + 0xa8);
-    f[0] = (u - 0.5f) * s, f[1] = (0.5f - v) * t, f[2] = 0;
+    *s = *(const float *)(uintptr_t)(ct_main_base + (alt ? 0xd16b58 : 0xd16d80));
+    *t = *(const float *)(uintptr_t)(ct_main_base + (alt ? 0xd16d60 : 0xd16eb0));
+}
+// With a controller the touchpad moves the cursor too, like a laptop's (input.c input_ct_touchpad): while a finger is
+// on it the cursor follows the finger alone, and the motion goes on from where the finger left it - an offset added to
+// the motion's angles, kept until the game re-centres the cursor (its base pose, +0x6c .. +0x9c, changes: calcJoyConBaseAngle).
+// A swipe across the whole touchpad moves the cursor across the screen; up and down as far for the same distance on
+// the touchpad (about half as tall as wide). CTOAD_CT_TOUCHPAD_SPEED=<percent> (100).
+// Going from the mouse to the controller the cursor stays where the mouse left it, as the motion goes on from where the
+// touchpad left it: the same offset, set at the first controller frame (and the game's edge push cleared then).
+static struct { uint64_t self; uint8_t base[48]; float off[2], shown[2]; bool mouse; } tp;
+void ct_drc_diff_angle(Cpu *c, GuestFn original) {
+    extern bool input_ct_mouse_cursor(float *u, float *v);
+    extern bool input_ct_touchpad(float *dx, float *dy);
+    static int on = -1;
+    static float speed = 1;
+    if (on < 0) {
+        const char *e = getenv("CTOAD_CT_MOUSE_CURSOR"), *sp = getenv("CTOAD_CT_TOUCHPAD_SPEED");
+        on = (!e || atoi(e) != 0) && ct_main_base && fn_is_joy_dual && fn_shared_play;
+        if (sp && atoi(sp) > 0) speed = atoi(sp) / 100.0f;
+        LOG("[ct] gyro cursor: %s\n", on ? "the mouse aims it with the keyboard and mouse, the touchpad moves it" :
+                                           "the controller's motion only");
+    }
+    uint64_t self = c->x[0];
+    if (!on || !guest_ptr(self, 0xb4)) { original(c); return; }
     static int lg = -1;
     if (lg < 0) lg = getenv("CTOAD_LOG_CURSOR") != NULL;
     static unsigned n;
-    if (lg && n++ % 30 == 0) LOG("[ct] mouse cursor at %.3f %.3f: angles %.2f %.2f (span %.2f x %.2f)\n", u, v, f[0], f[1], s, t);
+    float *f = (float *)(uintptr_t)(self + 0xa8), s, t, u, v;
+    if (input_ct_mouse_cursor(&u, &v)) {
+        cursor_span(c, &s, &t);
+        f[0] = (u - 0.5f) * s, f[1] = (0.5f - v) * t, f[2] = 0;
+        // (and none of the edge push: when the motion pushes the cursor past the screen's edge the game keeps the excess
+        // (+0x60 / +0x64, updateZeroPushAmount) and takes it off the cursor's place until the next re-centring, so the
+        // cursor leaves the edge as soon as the controller turns back. Left from a controller's turn, it put the mouse's
+        // cursor that far off the pointer.)
+        ((float *)(uintptr_t)(self + 0x60))[0] = ((float *)(uintptr_t)(self + 0x60))[1] = 0;
+        tp.self = self, memcpy(tp.base, (const void *)(uintptr_t)(self + 0x6c), sizeof tp.base);
+        tp.shown[0] = f[0], tp.shown[1] = f[1], tp.mouse = true;
+        if (lg && n++ % 30 == 0) LOG("[ct] mouse cursor at %.3f %.3f: angles %.2f %.2f (span %.2f x %.2f)\n", u, v, f[0], f[1], s, t);
+        return;
+    }
+    original(c);  // (the motion's angles)
+    const uint8_t *base = (const uint8_t *)(uintptr_t)(self + 0x6c);
+    if (tp.self != self || memcmp(tp.base, base, sizeof tp.base)) {
+        tp.self = self, memcpy(tp.base, base, sizeof tp.base);
+        tp.off[0] = tp.off[1] = 0;
+        tp.mouse = false;
+    }
+    if (tp.mouse) {  // (the mouse used last: the cursor goes on from its place)
+        tp.mouse = false;
+        tp.off[0] = tp.shown[0] - f[0], tp.off[1] = tp.shown[1] - f[1];
+        ((float *)(uintptr_t)(self + 0x60))[0] = ((float *)(uintptr_t)(self + 0x60))[1] = 0;
+        if (lg) LOG("[ct] cursor: from the mouse to the controller at %.2f %.2f\n", tp.shown[0], tp.shown[1]);
+    }
+    float dx, dy;
+    bool down = input_ct_touchpad(&dx, &dy);
+    if (down || dx || dy) {
+        cursor_span(c, &s, &t);
+        float ax = tp.shown[0] + dx * speed * s, ay = tp.shown[1] - dy * speed * 0.5f * (16.0f / 9.0f) * t;
+        ax = fmaxf(-s / 2, fminf(s / 2, ax)), ay = fmaxf(-t / 2, fminf(t / 2, ay));
+        tp.off[0] = ax - f[0], tp.off[1] = ay - f[1];
+        if (lg && (dx || dy) && n++ % 10 == 0) LOG("[ct] touchpad %+.3f %+.3f: cursor angles %.2f %.2f\n", dx, dy, ax, ay);
+    }
+    f[0] += tp.off[0], f[1] += tp.off[1];
+    tp.shown[0] = f[0], tp.shown[1] = f[1];
 }
 
 // The settings Captain Toad's menu doesn't show (runtime/ui/menu.mm: Odyssey's own code, or effects found by how

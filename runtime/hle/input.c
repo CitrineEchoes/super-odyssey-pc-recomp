@@ -204,6 +204,14 @@ static void recompute_pad(void) {
     for (int i = 0; i < BIND_PAD_COUNT; i++)
         if (g_bind_pad[i] >= 0 && g_bind_pad[i] < PADB_HOST_COUNT && (host >> g_bind_pad[i] & 1) &&
             !bind_action_owns_pad(g_bind_pad[i])) b |= 1ull << i;  // (an extra action's button isn't a game button)
+    // (Captain Toad: pressing the touchpad in touches at the gyro cursor - ZR, the game's touch in the TV mode - unless
+    // the touchpad button is bound to something)
+    if (game_is_captain_toad() && g_settings.touchpad_cursor && (host >> SDL_GAMEPAD_BUTTON_TOUCHPAD & 1) &&
+        !bind_action_owns_pad(SDL_GAMEPAD_BUTTON_TOUCHPAD)) {
+        bool bound = false;
+        for (int i = 0; i < BIND_PAD_COUNT; i++) bound |= g_bind_pad[i] == SDL_GAMEPAD_BUTTON_TOUCHPAD;
+        if (!bound) b |= 1ull << BIND_ZR;
+    }
     atomic_store(&pad_buttons, b);
     if (!pad || host_test) { pad_lx = test_lx, pad_ly = test_ly, pad_rx = pad_ry = 0; return; }
     int32_t x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), y = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
@@ -334,6 +342,31 @@ bool input_ct_mouse_cursor(float *u, float *v) {
     if (!ct_touch_mode() || !atomic_load(&kbm_last) || !atomic_load(&pointer_in_picture_ns)) return false;
     *u = (atomic_load(&pointer_lx) + 640) / 1280, *v = (360 - atomic_load(&pointer_ly)) / 720;
     return true;
+}
+// The touchpad (a DualSense's, a DualShock 4's) moves Captain Toad's gyro cursor like a laptop's: the first finger's
+// movement on the active controller's first touchpad, in the touchpad's own units (0..1 across and down), summed
+// until captain_toad.c takes it. Using it makes the controller the device in use.
+static _Atomic bool touchpad_down;
+static _Atomic int32_t touchpad_acc_x, touchpad_acc_y;  // (1/65536 of the touchpad)
+static float touchpad_last_x, touchpad_last_y;
+static void touchpad_event(const SDL_Event *e) {
+    if (!g_settings.touchpad_cursor) { atomic_store(&touchpad_down, false); return; }  // (Controls: Touchpad moves the cursor)
+    if (!pad || e->gtouchpad.which != SDL_GetGamepadID(pad) || e->gtouchpad.touchpad != 0 || e->gtouchpad.finger != 0) return;
+    float x = e->gtouchpad.x, y = e->gtouchpad.y;
+    if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) { atomic_store(&touchpad_down, false); return; }
+    if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION && atomic_load(&touchpad_down)) {
+        atomic_fetch_add(&touchpad_acc_x, (int32_t)lroundf((x - touchpad_last_x) * 65536));
+        atomic_fetch_add(&touchpad_acc_y, (int32_t)lroundf((y - touchpad_last_y) * 65536));
+    }
+    if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN) atomic_store(&touchpad_down, true);
+    touchpad_last_x = x, touchpad_last_y = y;
+    atomic_store(&kbm_last, false);
+    pointer_note_device(true);
+}
+// The movement since the last call (dx, dy: the touchpad's width / height) and whether a finger is on it
+bool input_ct_touchpad(float *dx, float *dy) {
+    *dx = atomic_exchange(&touchpad_acc_x, 0) / 65536.0f, *dy = atomic_exchange(&touchpad_acc_y, 0) / 65536.0f;
+    return atomic_load(&touchpad_down);
 }
 // A wheel notch (0 up, 1 down): one D-pad step in a menu, if the wheel isn't bound to anything
 static void menu_wheel_notch(int down) {
@@ -740,14 +773,14 @@ static void motion_push(uint64_t now) {
 }
 
 // Captain Toad's gyro cursor has something to aim it: the mouse (the keyboard and mouse used last) or the controller's
-// motion (its gyro, or the DSU server's, with Motion controls on). captain_toad.c hides the cursor otherwise, so a
+// motion (its gyro, or the DSU server's, with Motion controls on) or its touchpad. captain_toad.c hides the cursor otherwise, so a
 // controller without a gyro doesn't leave one standing in the middle of the screen.
 bool input_ct_cursor_aimable(void) {
     if (atomic_load(&kbm_last)) return true;
     pthread_mutex_lock(&motion_lock);
     bool g = mot.on && mot.has_gyro;
     pthread_mutex_unlock(&motion_lock);
-    return g && g_settings.motion;
+    return (g && g_settings.motion) || (g_settings.touchpad_cursor && pad && SDL_GetNumGamepadTouchpads(pad) > 0);
 }
 
 void input_motion_settle(void) {
@@ -1237,6 +1270,9 @@ void input_handle_event(const SDL_Event *e) {
             }
             atomic_store(&walk_pad_down, down);
         }
+        break;
+    case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN: case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION: case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+        touchpad_event(e);
         break;
     case SDL_EVENT_MOUSE_MOTION:
         if (!mouse_held) {

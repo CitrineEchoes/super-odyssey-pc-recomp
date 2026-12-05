@@ -340,6 +340,7 @@ Settings ||| Configurações
 YOUR SETTINGS ||| SUAS CONFIGURAÇÕES
 Version ||| Versão
 Mouse in menus ||| Mouse nos menus
+Touchpad moves the cursor ||| O touchpad move o cursor
 In the game's own menus (title, file select, pause menu, shops, dialogue): left click confirms (A), right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you bound to something else keep that binding. Not while you play. ||| Nos menus do próprio jogo (tela inicial, seleção de arquivo, menu de pausa, lojas, diálogos): o clique esquerdo confirma (A), o clique direito ou o botão Voltar do mouse volta (B) e a roda sobe e desce. Botões do mouse que você mapeou para outra coisa continuam com esse mapeamento. Não vale enquanto você joga.
 HUD and menu quality ||| Qualidade do HUD e dos menus
 Clean, crisp edges on the game's HUD, text and menus on screens larger than the Switch's. ||| Bordas limpas e definidas no HUD, nos textos e nos menus do jogo em telas maiores que a do Switch.

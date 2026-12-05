@@ -340,6 +340,7 @@ Settings ||| 设置
 YOUR SETTINGS ||| 您的设置
 Version ||| 版本
 Mouse in menus ||| 菜单中的鼠标
+Touchpad moves the cursor ||| 触摸板移动光标
 In the game's own menus (title, file select, pause menu, shops, dialogue): left click confirms (A), right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you bound to something else keep that binding. Not while you play. ||| 在游戏自身的菜单中（标题、存档选择、暂停菜单、商店、对话）：左键确认（A），右键或鼠标后退键返回（B），滚轮上下移动。已绑定其他功能的鼠标按键保持原绑定。游玩过程中无效。
 HUD and menu quality ||| HUD 和菜单质量
 Clean, crisp edges on the game's HUD, text and menus on screens larger than the Switch's. ||| 在大于 Switch 的屏幕上，游戏 HUD、文字和菜单获得干净利落的边缘。

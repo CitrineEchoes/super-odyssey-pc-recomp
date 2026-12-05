@@ -1999,6 +1999,10 @@ static void tab_about(void) {
                        "seconds) and saved. Use it if the game sees motion while the controller lies still."))
             input_motion_calibrate();
     }
+    opt_toggle("Touchpad moves the cursor", &g_settings.touchpad_cursor, true,
+               "The touchpad of a PlayStation controller (DualSense, DualShock 4) moves the game's cursor, like a "
+               "laptop's: slide a finger to move it, press the touchpad in to touch where the cursor is. When you lift "
+               "the finger, the gyro aims on from there. Off: only the gyro aims the cursor.");
     {   // Controller type (#145): what the game is told player 1 holds
         static const char *const names[] = {"Auto", "Pro Controller", "Two Joy-Cons"};
         int i = g_settings.controller_style;
