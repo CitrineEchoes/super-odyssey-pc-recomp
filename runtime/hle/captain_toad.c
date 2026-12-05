@@ -22,6 +22,15 @@
 // CTOAD_LOG_CAMERA=1 logs the angles.
 static GuestFn original_brigade_update;
 static bool guest_ptr(uint64_t p, uint64_t size) { return p >= GUEST_LO && p < GUEST_HI - size; }
+static uint64_t fn_zoom_finished;  // (CameraPoserKinopioBrigade::isZoomFinished: the wheel's zoom, below)
+static int zoom_finished(Cpu *c, uint64_t self) {
+    uint64_t x0 = c->x[0];
+    c->x[0] = self;
+    guest_call(c, fn_zoom_finished);
+    int r = (int)c->x[0];
+    c->x[0] = x0;
+    return r;
+}
 static void brigade_update(Cpu *c) {
     uint64_t self = c->x[0];
     extern bool input_mouse_direct(float *dh, float *dv);
@@ -58,6 +67,38 @@ static void brigade_update(Cpu *c) {
             LOG("[ct-camera] mouse %.2f %.2f %s: yaw %.2f (shown %.2f), pitch %.2f (shown %.2f, range %.1f..%.1f)\n", dh,
                 dv, can ? "turns" : "held back", f[0xf4 / 4], f[0xfc / 4], f[0xf0 / 4], f[0xf8 / 4],
                 f[0xe8 / 4] - f[0x100 / 4], f[0xec / 4] - f[0x100 / 4]);
+    }
+    {   // the wheel zooms (input.c ct_wheel_notch): up a step closer, down a step farther - through X, as the game
+        // zooms. X goes round the zoom modes (+0x19c): out 0 -> half 2 -> in 1 -> out, or 0 <-> 1 without the half one
+        // (a global flag of the game, CameraPoserKinopioBrigade::toggleValidZoomSecond: learnt here from what X does).
+        // A turn sets the rank to reach and X is pressed until the mode has it, up to 3 times: each press once the last
+        // was released (input_ct_press_x), changed the mode and its zoom ended (isZoomFinished: X is ignored before)
+        extern int input_ct_wheel_take(void);
+        extern bool input_ct_press_x(void);
+        static int goal, start, presses, prev = -1;  // (goal: +1 closer, -1 farther, 0 none; start: the rank it began at)
+        static bool half = true;                     // (the half mode is in X's round)
+        static uint64_t pressed_ns;
+        static int pressed_mode = -1;
+        int mode = guest_ptr(self, 0x1a0) ? *(int32_t *)(uintptr_t)(self + 0x19c) : -1;
+        if (mode == 2) half = true;
+        else if (prev == 0 && mode == 1 && plat_now_ns() - pressed_ns < 300000000ull)
+            half = false;  // (X went straight from out to in)
+        prev = mode;
+        int rank = mode == 0 ? 0 : mode == 2 ? 1 : mode == 1 ? 2 : -1;  // (how close: out, half, in)
+        int w = input_ct_wheel_take();
+        if (w && rank >= 0 && (w > 0 ? rank < 2 : rank > 0)) goal = w, start = rank, presses = 0;
+        int want = half ? start + goal : goal > 0 ? 2 : 0;
+        if (goal && (rank < 0 || rank == want || presses >= 3)) goal = 0;
+        uint64_t since = plat_now_ns() - pressed_ns;  // (isZoomFinished only right after a press: out, it waits for a
+                                                      // count that a level begun without a zoom hasn't run)
+        bool ready = (mode != pressed_mode || since > 800000000ull) &&
+                     (since > 2000000000ull || !fn_zoom_finished || zoom_finished(c, self) & 1);
+        if (goal && ready && input_ct_press_x()) {
+            presses++, pressed_ns = plat_now_ns(), pressed_mode = mode;
+            static int lg = -1;
+            if (lg < 0) lg = getenv("CTOAD_LOG_CAMERA") != NULL;
+            if (lg) LOG("[ct-camera] wheel %s: X (zoom mode %d)\n", goal > 0 ? "up" : "down", mode);
+        }
     }
     original_brigade_update(c);
 }
@@ -490,6 +531,7 @@ void ct_boot(void) {
     }
     const char *e = getenv("CTOAD_MOUSE_DIRECT");
     uint64_t upd = loader_find_symbol("_ZN25CameraPoserKinopioBrigade6updateEv");
+    fn_zoom_finished = loader_find_symbol("_ZNK25CameraPoserKinopioBrigade14isZoomFinishedEv");
     if ((!e || atoi(e) != 0) && upd && (original_brigade_update = dispatch_lookup(upd)))
         hle_override(upd, brigade_update, "Captain Toad camera: the mouse turns it directly");
     else

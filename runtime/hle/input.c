@@ -149,6 +149,7 @@ static _Atomic uint64_t wheel_release_ns[2];  // a wheel turn is a press this lo
 
 
 static uint64_t menu_mouse_bits(void);  // (the mouse in the game's menus: below)
+static void ct_wheel_notch(int down);    // (Captain Toad: the wheel zooms, below)
 static bool menu_mouse_owns(int sc);    // a mouse button held as a menu button (its own binding then sleeps)
 static int bound_key(int sc) { return held_key(sc) && !menu_mouse_owns(sc); }
 // (a key given to an extra action - shake, spin throw, screenshot - doesn't also press the game input it is bound to)
@@ -305,9 +306,34 @@ static bool ct_click_throws(void) {
     extern bool ct_truck_cursor_riding(void);
     return ct_mouse_aims_first_person() || (game_is_captain_toad() && ct_truck_cursor_riding());
 }
-// The game's buttons Captain Toad's pointers add: a tap on the touchpad, the left button where it throws (ZR)
+// Captain Toad's zoom with the wheel (owner 2026-12-05): the game zooms the level's camera in and out with X
+// (CameraPoserKinopioBrigade::updateZoom, kp::isPadTriggerX); a wheel notch while playing - the wheel not bound to
+// anything, not in a menu - is queued here (up +1, down -1) and the camera's update (captain_toad.c ct_wheel_zoom) takes
+// it and presses X for a moment when the zoom has to change (input_ct_press_x), so the game's own rules apply.
+static _Atomic int ct_wheel_steps;
+static _Atomic uint64_t ct_wheel_ns, ct_x_until_ns;
+static void ct_wheel_notch(int down) {
+    if (!ct_touch_mode() || mouse_code_bound(down ? BIND_WHEEL_DOWN : BIND_WHEEL_UP) || in_game_menu()) return;
+    atomic_store(&ct_wheel_steps, down ? -1 : 1);  // (the last direction turned)
+    atomic_store(&ct_wheel_ns, plat_now_ns());
+}
+// The wheel's direction since the last call (0: none, or older than 0.3 s: turned outside the level's camera)
+int input_ct_wheel_take(void) {
+    int s = atomic_exchange(&ct_wheel_steps, 0);
+    return s && plat_now_ns() - atomic_load(&ct_wheel_ns) < 300000000ull ? s : 0;
+}
+// X held as long as a wheel turn's press (the game sees its trigger), then released; false while one is held
+bool input_ct_press_x(void) {
+    uint64_t now = plat_now_ns();
+    if (now < atomic_load(&ct_x_until_ns) + WHEEL_PRESS_NS) return false;  // (held, or not released long enough yet)
+    atomic_store(&ct_x_until_ns, now + WHEEL_PRESS_NS);
+    return true;
+}
+// The game's buttons Captain Toad's pointers add: a tap on the touchpad, the left button where it throws (ZR), the
+// wheel's zoom (X)
 static uint64_t ct_pointer_buttons(void) {
     uint64_t b = touchpad_tap_buttons();
+    if (plat_now_ns() < atomic_load(&ct_x_until_ns)) b |= 1ull << BIND_X;
     if (ct_click_throws() && held_key(BIND_MOUSE_LEFT) && !mouse_code_bound(BIND_MOUSE_LEFT)) b |= 1ull << BIND_ZR;
     return b;
 }
@@ -447,7 +473,7 @@ static uint64_t menu_mouse_bits(void) {
     static bool test_wheel[2];  // (a test's "key:Wheel Up": a notch when it starts)
     for (int d = 0; d < 2; d++) {
         bool t = test_keys[d ? BIND_WHEEL_DOWN : BIND_WHEEL_UP];
-        if (t && !test_wheel[d]) menu_wheel_notch(d);
+        if (t && !test_wheel[d]) menu_wheel_notch(d), ct_wheel_notch(d);
         test_wheel[d] = t;
     }
     return b | atomic_load(&menu_wheel_bit);
@@ -1458,6 +1484,7 @@ void input_handle_event(const SDL_Event *e) {
             keys_down[up ? BIND_WHEEL_UP : BIND_WHEEL_DOWN] = 1;
             atomic_store(&wheel_release_ns[!up], plat_now_ns() + WHEEL_PRESS_NS);
             menu_wheel_notch(!up);
+            ct_wheel_notch(!up);
             recompute_keyboard();
             kbprompts_note_device(true);
             pointer_note_device(false);
