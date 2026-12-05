@@ -67,10 +67,26 @@ static void brigade_update(Cpu *c) {
 // the pointer touches, the right button drags the camera. (The camera's update isn't that signal: the game runs it
 // only while it is the active camera: at a level's start another holds the view until the right stick moves - the
 // mouse is that stick until this camera runs, input.c mouse_stick.)
+// No cursor without something to aim it. In the TV mode the game shows its gyro cursor always (kp::isGyroCursorAlwaysOn:
+// a byte at main +0x1006e68, set when a level starts; the game never changes it) or while ZR is held. Each frame of play
+// that flag follows input.c input_ct_cursor_aimable: on with the mouse or a controller whose gyro is on, off with a
+// controller without a gyro (or with Motion controls off) - its cursor would stay in the middle of the screen.
+// CTOAD_CT_CURSOR_ALWAYS=1 leaves the flag as the game has it.
+static uint8_t *cursor_always_on;
 static GuestFn original_stage_play;
 static void stage_play(Cpu *c) {
     extern void input_game_playing(void);
+    extern bool input_ct_cursor_aimable(void);
     input_game_playing();
+    if (cursor_always_on) {
+        uint8_t want = input_ct_cursor_aimable();
+        if (*cursor_always_on != want) {
+            *cursor_always_on = want;
+            static int lg = -1;
+            if (lg < 0) lg = getenv("CTOAD_LOG_CURSOR") != NULL;
+            if (lg) LOG("[ct] gyro cursor %s\n", want ? "on (mouse or gyro)" : "off (no gyro to aim it)");
+        }
+    }
     static bool once;
     if (!once) once = true, LOG("[ct] a level is played (StageScene::exePlay)\n");
     original_stage_play(c);
@@ -197,6 +213,15 @@ void ct_boot(void) {
     if (m) ct_main_base = m->base;
     fn_is_joy_dual = loader_find_symbol("_ZN2al16isPadTypeJoyDualEi");
     fn_shared_play = loader_find_symbol("_ZN2kp18isEnableSharedPlayEv");
+    {   // (the flag's place checked in kp::isGyroCursorAlwaysOn itself: adrp x8, ...; ldrb w0, [x8, #0xe68])
+        uint64_t f = loader_find_symbol("_ZN2kp20isGyroCursorAlwaysOnEv");
+        const uint32_t *w = f ? (const uint32_t *)(uintptr_t)f : NULL;
+        const char *e = getenv("CTOAD_CT_CURSOR_ALWAYS");
+        if (m && w && (w[0] & 0x9f00001fu) == 0x90000008u && (w[1] & 0xffc003ffu) == 0x39400100u &&
+            ((w[1] >> 10) & 0xfff) == 0xe68 && f - m->base == 0x27dd90 && !(e && atoi(e)))
+            cursor_always_on = (uint8_t *)(uintptr_t)(m->base + 0x1006e68);
+        LOG("[ct] hooks: gyro cursor %s\n", cursor_always_on ? "hidden without a gyro or the mouse" : "as the game has it");
+    }
     const char *e = getenv("CTOAD_MOUSE_DIRECT");
     uint64_t upd = loader_find_symbol("_ZN25CameraPoserKinopioBrigade6updateEv");
     if ((!e || atoi(e) != 0) && upd && (original_brigade_update = dispatch_lookup(upd)))

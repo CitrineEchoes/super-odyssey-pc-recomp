@@ -621,7 +621,6 @@ static struct {
     uint64_t calibrate_until_ns;  // (Calibrate gyro: learning the offset at rest until then)
     bool calibrated;
     bool has_gyro;
-    float err_i[3];               // (the orientation filter's integral term)
     // The Switch's sensor history: the hid service samples the controller every 5 ms (200 Hz) and the game reads
     // the last 16 states each frame (Odyssey asks for 16), each with its sampling number - a flick between two frames
     // is in it. Filled at the sensor's own clock while it sends (motion_event), else at the game's (hid_sixaxis_states).
@@ -740,6 +739,17 @@ static void motion_push(uint64_t now) {
     mot.last_push_ns = now;
 }
 
+// Captain Toad's gyro cursor has something to aim it: the mouse (the keyboard and mouse used last) or the controller's
+// motion (its gyro, or the DSU server's, with Motion controls on). captain_toad.c hides the cursor otherwise, so a
+// controller without a gyro doesn't leave one standing in the middle of the screen.
+bool input_ct_cursor_aimable(void) {
+    if (atomic_load(&kbm_last)) return true;
+    pthread_mutex_lock(&motion_lock);
+    bool g = mot.on && mot.has_gyro;
+    pthread_mutex_unlock(&motion_lock);
+    return g && g_settings.motion;
+}
+
 void input_motion_settle(void) {
     pthread_mutex_lock(&motion_lock);
     motion_gate_settle(&mot.gate, plat_now_ns());
@@ -804,7 +814,6 @@ static void motion_open(void) {
     memcpy(mot.bias.bias, g_settings.motion_gyro_bias, sizeof mot.bias.bias);  // (a saved calibration, else 0)
     motion_gate_settle(&mot.gate, plat_now_ns());
     mot.has_gyro = g;
-    memset(mot.err_i, 0, sizeof mot.err_i);
     mot.tick_sensor_ns = 0;
     pthread_mutex_unlock(&motion_lock);
     if (pad) LOG("[input] motion: %s%s%s\n", a ? "accelerometer" : "", a && g ? " and " : "", g ? "gyro" : a ? "" : "none on this controller");
@@ -856,7 +865,6 @@ static void motion_use_dsu(void) {
     memcpy(mot.bias.bias, g_settings.motion_gyro_bias, sizeof mot.bias.bias);
     motion_gate_settle(&mot.gate, plat_now_ns());
     mot.has_gyro = true;
-    memset(mot.err_i, 0, sizeof mot.err_i);
     mot.tick_sensor_ns = 0;
     pthread_mutex_unlock(&motion_lock);
     LOG("[input] motion: from the DSU server\n");
@@ -903,20 +911,26 @@ static void motion_event(const SDL_GamepadSensorEvent *e) {
             float dt = (float)(t - mot.gyro_ns) / 1e9f;
             float w[3] = {mot.gyro[0] * TURN, mot.gyro[1] * TURN, mot.gyro[2] * TURN};  // rad/s
             for (int i = 0; i < 3; i++) mot.angle[i] += mot.gyro[i] * dt;
-            // Orientation drift corrected by gravity (a Mahony filter): where the orientation says gravity is, in the
-            // controller's axes (R^T (0, 0, -1): -the third row), against where the accelerometer feels it; their cross
-            // product turns the orientation towards it (gains 0.3 / 0.005 - the Switch emulators'). Only while the
-            // accelerometer reads about 1 G (not during a shake).
+            // Orientation drift corrected by gravity (a Mahony filter, proportional only): where the orientation says
+            // gravity is, in the controller's axes (R^T (0, 0, -1): -the third row), against where the accelerometer
+            // feels it; their cross product turns the orientation towards it. Only while the controller is about still
+            // (turning under 0.03 turns a second) and the accelerometer reads gravity alone (1 G within 10%): a turn's own
+            // acceleration read as a tilt pulled Captain Toad's gyro cursor down while it moved, and the integral term
+            // (0.005, unbounded while the error stayed over 0.05) kept turning it after the controller stopped.
+            // CTOAD_MOTION_GRAVITY=<gain>: the gain (0.1; 0: none).
+            static float kp = -1;
+            if (kp < 0) {
+                const char *e = getenv("CTOAD_MOTION_GRAVITY");
+                kp = e ? (float)atof(e) : 0.1f;
+                if (kp < 0) kp = 0;
+            }
             float an = sqrtf(mot.accel[0] * mot.accel[0] + mot.accel[1] * mot.accel[1] + mot.accel[2] * mot.accel[2]);
-            if (an > 0.75f && an < 1.25f) {
+            float wn = mot.gyro[0] * mot.gyro[0] + mot.gyro[1] * mot.gyro[1] + mot.gyro[2] * mot.gyro[2];
+            if (kp > 0 && an > 0.9f && an < 1.1f && wn < 0.03f * 0.03f) {
                 float a[3] = {mot.accel[0] / an, mot.accel[1] / an, mot.accel[2] / an};
                 float v[3] = {-mot.dir[6], -mot.dir[7], -mot.dir[8]};
                 float err[3] = {a[1] * v[2] - a[2] * v[1], a[2] * v[0] - a[0] * v[2], a[0] * v[1] - a[1] * v[0]};
-                float en = err[0] * err[0] + err[1] * err[1] + err[2] * err[2];
-                for (int i = 0; i < 3; i++) {
-                    if (en > 0.05f * 0.05f) mot.err_i[i] += err[i]; else mot.err_i[i] = 0;
-                    w[i] += 0.3f * err[i] + 0.005f * mot.err_i[i];
-                }
+                for (int i = 0; i < 3; i++) w[i] += kp * err[i];
             }
             for (int i = 0; i < 3; i++) w[i] *= dt;
             rotate_dir(mot.dir, w);
