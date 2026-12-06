@@ -177,7 +177,7 @@ static bool tri_sent;                 // (an effect sent since the last release)
 static const struct { const char *name; uint8_t preset; float level; bool shot; } tp_fx[] = {
     [RH_TP_KNOCK] = {"knock", RENHDRUM_TRIG_KNOCK, 1.0f, true},
     [RH_TP_HOLD] = {"hold", RENHDRUM_TRIG_HEAVY_LOAD, 0.6f, false},
-    [RH_TP_STROKE] = {"stroke", RENHDRUM_TRIG_ENGINE_ROUGH, 1.0f, false},  // (a held Shy Guy: owner, firmer - the most)
+    [RH_TP_STROKE] = {"stroke", RENHDRUM_TRIG_ENGINE_ROUGH, 0.8f, false},  // (a held Shy Guy: owner, firmer)
     [RH_TP_BURN] = {"burn", RENHDRUM_TRIG_ENGINE_ROUGH, 0.7f, false},
     [RH_TP_GRAB_START] = {"grab", RENHDRUM_TRIG_KNOCK, 0.6f, true},
     [RH_TP_GRAB] = {"carry", RENHDRUM_TRIG_HEAVY_LOAD, 0.35f, false},
@@ -230,7 +230,19 @@ static void triggers_frame(SDL_Gamepad *p) {
         logged = shot ? 0 : st;
     }
     uint8_t fx[11], block[RENHDRUM_DS5_EFFECTS_SIZE];
-    if (rh.preset_tick(tri, ms, fx) == 1 && rh.trigger_block(1, fx, block) == 0) {
+    static uint8_t vib[11], sent[11];  // (the preset's last effect; the last one sent)
+    bool fresh = rh.preset_tick(tri, ms, fx) == 1;
+    if (fresh) memcpy(vib, fx, sizeof fx);
+    // A held Shy Guy (stroke): the trigger can't resist and vibrate at once - so it alternates, 100 ms of the preset's
+    // vibration, 50 ms of resistance (the library's heavy-load bytes at 0.5: feedback strength 3 over zones 1-9; owner:
+    // the vibration as it was, more resistance)
+    if (now_in && st == RH_TP_STROKE && vib[0] == 0x26) {
+        static const uint8_t resist[11] = {0x21, 0xfe, 0x03, 0x90, 0x24, 0x49, 0x12, 0, 0, 0, 0};
+        memcpy(fx, ms % 150 >= 100 ? resist : vib, sizeof fx);
+        fresh = memcmp(fx, sent, sizeof fx) != 0;
+    }
+    if (fresh) memcpy(sent, fx, sizeof fx);
+    if (fresh && rh.trigger_block(1, fx, block) == 0) {
         SDL_SendGamepadEffect(p, block, sizeof block);
         tri_sent = true;
         static int lg = -1;
