@@ -171,7 +171,6 @@ static bool audio_open(void) {
 // too; the strength follows Vibration strength.
 static _Atomic int tp_state;          // (the pointer's state, last reported; RH_TP_*)
 static _Atomic uint64_t tp_ns;        // (when)
-static _Atomic uint64_t tp_enter_ns;  // (when it entered that state)
 static _Atomic int tp_shot;           // a state just entered with a one-shot effect, for the event thread (0: none)
 static RenHdcTriggerPreset *tri;      // (the event thread's)
 static bool tri_sent;                 // (an effect sent since the last release)
@@ -190,10 +189,8 @@ static int triggers_on = -1;
 void renhdrum_ct_pointer(int state) {
     if (state <= 0 || state >= (int)(sizeof tp_fx / sizeof tp_fx[0])) return;
     uint64_t now = plat_now_ns();
-    if (atomic_exchange(&tp_state, state) != state || now - atomic_load(&tp_ns) > 100000000ull) {  // (entered)
-        atomic_store(&tp_enter_ns, now);
+    if (atomic_exchange(&tp_state, state) != state || now - atomic_load(&tp_ns) > 100000000ull)  // (entered)
         if (tp_fx[state].shot) atomic_store(&tp_shot, state);
-    }
     atomic_store(&tp_ns, now);
 }
 
@@ -218,8 +215,6 @@ static void triggers_frame(SDL_Gamepad *p) {
     uint32_t ms = (uint32_t)SDL_GetTicks();
     int shot = atomic_exchange(&tp_shot, 0), st = atomic_load(&tp_state);
     bool now_in = plat_now_ns() - atomic_load(&tp_ns) < 100000000ull;
-    // (an enemy held still - a Shy Guy - is the knock state going on, not the "Hold" one: past 150 ms, it weighs as one)
-    if (now_in && st == RH_TP_KNOCK && plat_now_ns() - atomic_load(&tp_enter_ns) > 150000000ull) st = RH_TP_HOLD;
     if (shot) rh.preset_set(tri, tp_fx[shot].preset, tp_fx[shot].level, ms);
     if (now_in && !tp_fx[st].shot) rh.preset_set(tri, tp_fx[st].preset, tp_fx[st].level, ms);  // (sustained: renewed)
     if (log_on > 0 && (shot || (now_in && !tp_fx[st].shot))) {
