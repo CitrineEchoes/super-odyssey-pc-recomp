@@ -166,7 +166,7 @@ static bool audio_open(void) {
 // Captain Toad: the R2 trigger answers the touch pointer (ZR, the Wii U's touch screen) - the game's own pointer states,
 // reported by captain_toad.c's hooks on DrcTouchPointer's nerves (renhdrum_ct_pointer): a tap on something knocks the
 // trigger back, holding an enemy or a platform still weighs on it, stroking or a burn rumbles in it, grabbing knocks,
-// a throw kicks. The library's trigger presets (its safety caps and soft releases), sent with SDL_SendGamepadEffect
+// a throw kicks (holding an enemy - a Shy Guy - is the stroke state). CTOAD_LOG_TRIGGER=1 logs states and effects. The library's trigger presets (its safety caps and soft releases), sent with SDL_SendGamepadEffect
 // from this thread only. Not on the Switch (no adaptive triggers): CTOAD_CT_TRIGGERS=0 turns it off; Vibration off
 // too; the strength follows Vibration strength.
 static _Atomic int tp_state;          // (the pointer's state, last reported; RH_TP_*)
@@ -177,7 +177,7 @@ static bool tri_sent;                 // (an effect sent since the last release)
 static const struct { const char *name; uint8_t preset; float level; bool shot; } tp_fx[] = {
     [RH_TP_KNOCK] = {"knock", RENHDRUM_TRIG_KNOCK, 1.0f, true},
     [RH_TP_HOLD] = {"hold", RENHDRUM_TRIG_HEAVY_LOAD, 0.6f, false},
-    [RH_TP_STROKE] = {"stroke", RENHDRUM_TRIG_ENGINE_ROUGH, 0.35f, false},
+    [RH_TP_STROKE] = {"stroke", RENHDRUM_TRIG_ENGINE_ROUGH, 1.0f, false},  // (a held Shy Guy: owner, firmer - the most)
     [RH_TP_BURN] = {"burn", RENHDRUM_TRIG_ENGINE_ROUGH, 0.7f, false},
     [RH_TP_GRAB_START] = {"grab", RENHDRUM_TRIG_KNOCK, 0.6f, true},
     [RH_TP_GRAB] = {"carry", RENHDRUM_TRIG_HEAVY_LOAD, 0.35f, false},
@@ -189,7 +189,14 @@ static int triggers_on = -1;
 void renhdrum_ct_pointer(int state) {
     if (state <= 0 || state >= (int)(sizeof tp_fx / sizeof tp_fx[0])) return;
     uint64_t now = plat_now_ns();
-    if (atomic_exchange(&tp_state, state) != state || now - atomic_load(&tp_ns) > 100000000ull)  // (entered)
+    static int lg = -1;
+    if (lg < 0) lg = getenv("CTOAD_LOG_TRIGGER") != NULL;
+    int was = atomic_load(&tp_state);
+    uint64_t gap = now - atomic_load(&tp_ns);
+    if (lg && (was != state || gap > 30000000ull))  // (each run of one state: where it starts, after what gap)
+        LOG("[trigger] t=%llu ms pointer %s (after %s, %llu ms quiet)\n", (unsigned long long)(now / 1000000), tp_fx[state].name,
+            was ? tp_fx[was].name : "-", (unsigned long long)(gap / 1000000));
+    if (atomic_exchange(&tp_state, state) != state || gap > 100000000ull)  // (entered)
         if (tp_fx[state].shot) atomic_store(&tp_shot, state);
     atomic_store(&tp_ns, now);
 }
@@ -226,6 +233,11 @@ static void triggers_frame(SDL_Gamepad *p) {
     if (rh.preset_tick(tri, ms, fx) == 1 && rh.trigger_block(1, fx, block) == 0) {
         SDL_SendGamepadEffect(p, block, sizeof block);
         tri_sent = true;
+        static int lg = -1;
+        if (lg < 0) lg = getenv("CTOAD_LOG_TRIGGER") != NULL;
+        if (lg) LOG("[trigger] t=%llu ms R2 effect %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
+                    (unsigned long long)(plat_now_ns() / 1000000), fx[0], fx[1], fx[2], fx[3], fx[4], fx[5], fx[6], fx[7], fx[8],
+                    fx[9], fx[10]);
     }
 }
 
