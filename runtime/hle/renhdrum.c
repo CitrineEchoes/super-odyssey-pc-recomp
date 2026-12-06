@@ -176,7 +176,7 @@ static RenHdcTriggerPreset *tri;      // (the event thread's)
 static bool tri_sent;                 // (an effect sent since the last release)
 static const struct { const char *name; uint8_t preset; float level; bool shot; } tp_fx[] = {
     [RH_TP_KNOCK] = {"knock", RENHDRUM_TRIG_KNOCK, 1.0f, true},
-    [RH_TP_HOLD] = {"hold", RENHDRUM_TRIG_HEAVY_LOAD, 0.85f, false},  // (owner: a bit firmer than 0.6)
+    [RH_TP_HOLD] = {"hold", RENHDRUM_TRIG_HEAVY_LOAD, 0.6f, false},
     [RH_TP_STROKE] = {"stroke", RENHDRUM_TRIG_ENGINE_ROUGH, 0.35f, false},
     [RH_TP_BURN] = {"burn", RENHDRUM_TRIG_ENGINE_ROUGH, 0.7f, false},
     [RH_TP_GRAB_START] = {"grab", RENHDRUM_TRIG_KNOCK, 0.6f, true},
