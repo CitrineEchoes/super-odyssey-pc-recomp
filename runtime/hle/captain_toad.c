@@ -27,14 +27,19 @@ static bool guest_ptr(uint64_t p, uint64_t size) { return p >= GUEST_LO && p < G
 // towards CameraPoserKinopioBrigade::getFovyByZoomMode), 12% a notch, eased over ~60 ms, from 0.3 (closer) to 1.3. It
 // is laid over the game's value after each update and the game's value put back before the next, so the game's
 // easing and zoom go on as they would (its X still zooms, under the wheel's). A new level's camera begins at 1.
-// CTOAD_CT_WHEEL_ZOOM=0 turns it off.
+// CTOAD_CT_WHEEL_ZOOM=0 turns it off; CTOAD_CT_ZOOM_MAX=<factor> sets how far out it goes (tests).
 static float zoom_target = 1, zoom_shown = 1, zoom_game_fovy;
 static bool zoom_laid;
 static uint64_t zoom_poser, zoom_ns;
 static void wheel_zoom_before(uint64_t self) {
     extern float input_ct_wheel_take(void);
     static int on = -1;
-    if (on < 0) on = !getenv("CTOAD_CT_WHEEL_ZOOM") || atoi(getenv("CTOAD_CT_WHEEL_ZOOM")) != 0;
+    static float most = 1.3f;
+    if (on < 0) {
+        on = !getenv("CTOAD_CT_WHEEL_ZOOM") || atoi(getenv("CTOAD_CT_WHEEL_ZOOM")) != 0;
+        const char *e = getenv("CTOAD_CT_ZOOM_MAX");
+        if (e && atof(e) >= 1 && atof(e) <= 4) most = (float)atof(e);
+    }
     float *fovy = (float *)(uintptr_t)(self + 0x48);
     if (zoom_laid && self == zoom_poser) *fovy = zoom_game_fovy;  // (the game's own value back)
     zoom_laid = false;
@@ -42,7 +47,7 @@ static void wheel_zoom_before(uint64_t self) {
     float w = on ? input_ct_wheel_take() : 0;
     if (w) {
         zoom_target *= powf(1.12f, -w);
-        zoom_target = zoom_target < 0.3f ? 0.3f : zoom_target > 1.3f ? 1.3f : zoom_target;
+        zoom_target = zoom_target < 0.3f ? 0.3f : zoom_target > most ? most : zoom_target;
     }
 }
 static void wheel_zoom_after(uint64_t self) {
