@@ -423,7 +423,20 @@ static _Atomic int32_t touchpad_acc_x, touchpad_acc_y;  // (1/65536 of the touch
 static float touchpad_last_x, touchpad_last_y;
 static float touchpad_start_x, touchpad_start_y, touchpad_moved;  // (the touch's start and its farthest distance from it)
 static uint64_t touchpad_start_ns;
+// Linux also makes the DualSense's touchpad a PC touchpad: a finger moves the desktop's pointer and two fingers scroll,
+// and SDL hands those on as the mouse's - which showed the mouse's pointer and zoomed twice. While a finger is on the
+// active controller's touchpad, and 0.25 s after, the mouse's events are dropped (input_handle_event).
+static _Atomic uint64_t touchpad_touch_ns;  // (the last touchpad event with a finger on it, or its lift)
+static bool touchpad_owns_mouse(const SDL_Event *e) {
+    if (e->type != SDL_EVENT_MOUSE_MOTION && e->type != SDL_EVENT_MOUSE_BUTTON_DOWN && e->type != SDL_EVENT_MOUSE_BUTTON_UP &&
+        e->type != SDL_EVENT_MOUSE_WHEEL)
+        return false;
+    if (e->type == SDL_EVENT_MOUSE_MOTION && e->motion.which == 0x7E57u) return false;  // (a test's: TEST_DEVICE)
+    if ((e->type == SDL_EVENT_MOUSE_BUTTON_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_UP) && e->button.which == 0x7E57u) return false;
+    return atomic_load(&touchpad_down) || plat_now_ns() - atomic_load(&touchpad_touch_ns) < 250000000ull;
+}
 static void touchpad_event(const SDL_Event *e) {
+    if (pad && e->gtouchpad.which == SDL_GetGamepadID(pad)) atomic_store(&touchpad_touch_ns, plat_now_ns());
     if (!g_settings.touchpad_cursor) { atomic_store(&touchpad_down, false); return; }  // (Controls: Touchpad moves the cursor)
     if (!pad || e->gtouchpad.which != SDL_GetGamepadID(pad) || e->gtouchpad.touchpad != 0) return;
     float x = e->gtouchpad.x, y = e->gtouchpad.y;
@@ -1374,6 +1387,7 @@ static void use_pad(SDL_Gamepad *p) {
 void input_p2_test_primary(uint32_t id) { use_pad(SDL_GetGamepadFromID(id)); }
 
 void input_handle_event(const SDL_Event *e) {
+    if (touchpad_owns_mouse(e)) return;  // (the DualSense's touchpad as the desktop's mouse: touchpad_event)
     dsu_start();  // (the DSU client's thread, once: it waits while the setting is off)
     if (input_p2_event(e)) return;
     static bool scanned;  // pads present at startup: their ADDED event may have gone to the start screen's loop

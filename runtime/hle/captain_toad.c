@@ -22,50 +22,61 @@
 // CTOAD_LOG_CAMERA=1 logs the angles.
 static GuestFn original_brigade_update;
 static bool guest_ptr(uint64_t p, uint64_t size) { return p >= GUEST_LO && p < GUEST_HI - size; }
-// The wheel's zoom (input.c ct_wheel_turn; owner 2026-12-05: smooth and at once, like a document's): a factor on the
-// tangent of the camera's field of view (al::CameraPoser +0x48, vertical, degrees: what the game's own zoom on X eases
-// towards CameraPoserKinopioBrigade::getFovyByZoomMode), 12% a notch, eased over ~60 ms, from 0.3 (closer) to 1.3. It
-// is laid over the game's value after each update and the game's value put back before the next, so the game's
-// easing and zoom go on as they would (its X still zooms, under the wheel's). A new level's camera begins at 1.
-// CTOAD_CT_WHEEL_ZOOM=0 turns it off; CTOAD_CT_ZOOM_MAX=<factor> sets how far out it goes (tests).
-static float zoom_target = 1, zoom_shown = 1, zoom_game_fovy;
-static bool zoom_laid;
+// The wheel's and the touchpad pinch's zoom (input.c ct_wheel_turn, ct_pinch_turn; owner 2026-12-05: smooth and at
+// once, like a document's), on the camera's field of view (al::CameraPoser +0x48, vertical, degrees: what the game's
+// own zoom on X eases towards, CameraPoserKinopioBrigade::getFovyByZoomMode). Its range is the game's own, not one
+// laid on top of X's: the tangent of the field of view from 0.3 to 1.3 times the game's widest one (zoomed out, mode
+// +0x19c 0: noted while the game is there), 12% a notch, eased over ~60 ms. X (the game's zoom, a changed mode) hands
+// the view back to the game: its steps are the game's, as they were. The wheel's view is laid over the game's value
+// after each update and the game's put back before the next, so the game's easing goes on as it would. A new level's
+// camera begins with the game's view. CTOAD_CT_WHEEL_ZOOM=0 turns it off.
+static float zoom_target, zoom_shown = -1, zoom_game_fovy, zoom_out_tan;  // (target / shown: tangents over zoom_out_tan)
+static bool zoom_laid, zoom_game = true;  // (zoom_game: the game's view, no wheel's)
+static int zoom_mode = -1;
 static uint64_t zoom_poser, zoom_ns;
+static float zoom_wheel;  // (the turn taken before the update)
 static void wheel_zoom_before(uint64_t self) {
     extern float input_ct_wheel_take(void);
     static int on = -1;
-    static float most = 1.3f;
-    if (on < 0) {
-        on = !getenv("CTOAD_CT_WHEEL_ZOOM") || atoi(getenv("CTOAD_CT_WHEEL_ZOOM")) != 0;
-        const char *e = getenv("CTOAD_CT_ZOOM_MAX");
-        if (e && atof(e) >= 1 && atof(e) <= 4) most = (float)atof(e);
-    }
+    if (on < 0) on = !getenv("CTOAD_CT_WHEEL_ZOOM") || atoi(getenv("CTOAD_CT_WHEEL_ZOOM")) != 0;
     float *fovy = (float *)(uintptr_t)(self + 0x48);
     if (zoom_laid && self == zoom_poser) *fovy = zoom_game_fovy;  // (the game's own value back)
     zoom_laid = false;
-    if (self != zoom_poser) zoom_poser = self, zoom_target = zoom_shown = 1, zoom_ns = 0;
-    float w = on ? input_ct_wheel_take() : 0;
-    if (w) {
-        zoom_target *= powf(1.12f, -w);
-        zoom_target = zoom_target < 0.3f ? 0.3f : zoom_target > most ? most : zoom_target;
-    }
+    if (self != zoom_poser) zoom_poser = self, zoom_game = true, zoom_out_tan = 0, zoom_mode = -1, zoom_ns = 0, zoom_shown = -1;
+    zoom_wheel = on ? input_ct_wheel_take() : 0;
 }
 static void wheel_zoom_after(uint64_t self) {
     uint64_t now = plat_now_ns();
     float dt = zoom_ns ? (now - zoom_ns) / 1e9f : 0;
     zoom_ns = now;
     if (dt > 0.1f) dt = 0.1f;
+    float *fovy = (float *)(uintptr_t)(self + 0x48), g = *fovy;
+    int mode = *(int32_t *)(uintptr_t)(self + 0x19c);
+    if (!(g > 1 && g < 170)) return;
+    float tg = tanf(g * (float)M_PI / 360);
+    if (mode == 0 && tg > zoom_out_tan) zoom_out_tan = tg;  // (zoomed out: the game's widest view)
+    if (!zoom_out_tan) zoom_out_tan = tg;
+    float game = tg / zoom_out_tan;  // (the game's view, in the same units)
+    if (zoom_shown < 0) zoom_shown = zoom_target = game;  // (a new level's camera: the game's view)
+    if (zoom_mode >= 0 && mode != zoom_mode) zoom_game = true, zoom_target = game;  // (X: the game's steps again)
+    zoom_mode = mode;
+    if (zoom_wheel) {
+        if (zoom_game) zoom_game = false, zoom_target = zoom_shown = game;
+        zoom_target *= powf(1.12f, -zoom_wheel);
+        zoom_target = zoom_target < 0.3f ? 0.3f : zoom_target > 1.3f ? 1.3f : zoom_target;
+    }
+    if (zoom_game) zoom_target = game;
+    if (zoom_game && !zoom_laid && fabsf(zoom_shown - game) < 0.0005f) { zoom_shown = game; return; }
     zoom_shown += (zoom_target - zoom_shown) * (1 - expf(-dt / 0.06f));
     if (fabsf(zoom_shown - zoom_target) < 0.0005f) zoom_shown = zoom_target;
-    if (zoom_shown == 1) return;
-    float *fovy = (float *)(uintptr_t)(self + 0x48), g = *fovy;
-    if (!(g > 1 && g < 170)) return;
+    if (zoom_game && zoom_shown == game) return;  // (back on the game's view: left alone)
     zoom_game_fovy = g, zoom_laid = true;
-    *fovy = 2 * atanf(tanf(g * (float)M_PI / 360) * zoom_shown) * 180 / (float)M_PI;
+    *fovy = 2 * atanf(zoom_shown * zoom_out_tan) * 180 / (float)M_PI;
     static int lg = -1;
     if (lg < 0) lg = getenv("CTOAD_LOG_CAMERA") != NULL;
     static unsigned n;
-    if (lg && n++ % 30 == 0) LOG("[ct-camera] wheel zoom %.3f (to %.3f): fov %.2f -> %.2f\n", zoom_shown, zoom_target, g, *fovy);
+    if (lg && n++ % 30 == 0)
+        LOG("[ct-camera] wheel zoom %.3f (to %.3f%s): fov %.2f -> %.2f\n", zoom_shown, zoom_target, zoom_game ? ", the game's" : "", g, *fovy);
 }
 static void brigade_update(Cpu *c) {
     uint64_t self = c->x[0];
