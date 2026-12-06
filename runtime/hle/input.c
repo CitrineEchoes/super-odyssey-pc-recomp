@@ -319,8 +319,8 @@ static void ct_wheel_turn(float notches) {
     atomic_store(&ct_wheel_ns, plat_now_ns());
 }
 static void ct_wheel_notch(int down) { ct_wheel_turn(down ? -1.0f : 1.0f); }
-// The touchpad's pinch (touchpad_event), as wheel notches: while playing, not in the overlay menu
-static void ct_pinch_turn(float notches) {
+// The touchpad's two-finger scroll (touchpad_event), as wheel notches: while playing, not in the overlay menu
+static void ct_scroll_turn(float notches) {
     extern bool menu_input_captured(void);
     if (!game_is_captain_toad() || menu_input_captured() || !notches) return;
     atomic_fetch_add(&ct_wheel_milli, (int)lrintf(notches * 1000));
@@ -412,12 +412,13 @@ bool input_ct_mouse_cursor(float *u, float *v) {
 // until captain_toad.c takes it. Using it makes the controller the device in use.
 // A tap - a short touch that hardly moved, without pressing the touchpad in - touches at the cursor too, like a
 // laptop's tap to click: ZR for TOUCHPAD_TAP_PRESS_NS (touchpad_tap_buttons).
-// Two fingers pinch the zoom (owner 2026-12-05, as the wheel's: captain_toad.c brigade_update): fingers drawn together
-// zoom in, spread apart zoom out, by the ratio of their distances (half as far apart, twice as close); meanwhile the
-// first finger doesn't move the cursor and the touch is no tap.
-static void ct_pinch_turn(float notches);
+// Two fingers scroll the zoom, as a laptop's touchpad scrolls (owner 2026-12-05; as the wheel's: captain_toad.c
+// brigade_update): up zooms in, down out - the touchpad's whole height is TOUCHPAD_SCROLL_NOTCHES wheel notches;
+// meanwhile the first finger doesn't move the cursor and the touch is no tap.
+#define TOUCHPAD_SCROLL_NOTCHES 10.0f
+static void ct_scroll_turn(float notches);
 static bool touchpad_second;                 // (the second finger is on the touchpad)
-static float touchpad_second_x, touchpad_second_y, touchpad_pinch_d;  // (its place; the fingers' last distance)
+static float touchpad_second_x, touchpad_second_y, touchpad_scroll_y = -1;  // (its place; the fingers' last mean height)
 static _Atomic bool touchpad_down;
 static _Atomic int32_t touchpad_acc_x, touchpad_acc_y;  // (1/65536 of the touchpad)
 static float touchpad_last_x, touchpad_last_y;
@@ -440,22 +441,21 @@ static void touchpad_event(const SDL_Event *e) {
     if (!g_settings.touchpad_cursor) { atomic_store(&touchpad_down, false); return; }  // (Controls: Touchpad moves the cursor)
     if (!pad || e->gtouchpad.which != SDL_GetGamepadID(pad) || e->gtouchpad.touchpad != 0) return;
     float x = e->gtouchpad.x, y = e->gtouchpad.y;
-    if (e->gtouchpad.finger == 1) {  // (the second finger: the pinch)
+    if (e->gtouchpad.finger == 1) {  // (the second finger: the scroll)
         touchpad_second = e->type != SDL_EVENT_GAMEPAD_TOUCHPAD_UP;
+        if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN) touchpad_scroll_y = -1;
         touchpad_second_x = x, touchpad_second_y = y;
-        touchpad_pinch_d = 0;
         touchpad_moved = 1;  // (this touch is no tap)
     }
     if (e->gtouchpad.finger > 1) return;
     if (e->gtouchpad.finger == 0) {
-        if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) touchpad_second = false;  // (the pinch ends with the first finger)
+        if (e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) touchpad_second = false;  // (the scroll ends with the first finger)
     }
     if (touchpad_second && atomic_load(&touchpad_down)) {
-        float fx = e->gtouchpad.finger == 0 ? x : touchpad_last_x, fy = e->gtouchpad.finger == 0 ? y : touchpad_last_y;
-        float dx = (fx - touchpad_second_x) * 2, dy = fy - touchpad_second_y;  // (the touchpad is about twice as wide as high)
-        float d = sqrtf(dx * dx + dy * dy);
-        if (touchpad_pinch_d > 0.02f && d > 0.02f) ct_pinch_turn(logf(touchpad_pinch_d / d) / logf(1.12f));
-        touchpad_pinch_d = d;
+        float fy = e->gtouchpad.finger == 0 ? y : touchpad_last_y;
+        float my = (fy + touchpad_second_y) / 2;  // (the two fingers' mean height: 0 top, 1 bottom)
+        if (touchpad_scroll_y >= 0) ct_scroll_turn((touchpad_scroll_y - my) * TOUCHPAD_SCROLL_NOTCHES);
+        touchpad_scroll_y = my;
         if (e->gtouchpad.finger == 0) touchpad_last_x = x, touchpad_last_y = y;  // (no cursor movement meanwhile)
         atomic_store(&kbm_last, false);
         pointer_note_device(true);

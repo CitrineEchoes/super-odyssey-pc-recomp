@@ -22,7 +22,7 @@
 // CTOAD_LOG_CAMERA=1 logs the angles.
 static GuestFn original_brigade_update;
 static bool guest_ptr(uint64_t p, uint64_t size) { return p >= GUEST_LO && p < GUEST_HI - size; }
-// The wheel's and the touchpad pinch's zoom (input.c ct_wheel_turn, ct_pinch_turn; owner 2026-12-05: smooth and at
+// The wheel's and the touchpad's two-finger zoom (input.c ct_wheel_turn, ct_scroll_turn; owner 2026-12-05: smooth and at
 // once, like a document's), on the camera's field of view (al::CameraPoser +0x48, vertical, degrees: what the game's
 // own zoom on X eases towards, CameraPoserKinopioBrigade::getFovyByZoomMode). Its range is the game's own, not one
 // laid on top of X's: the tangent of the field of view from 0.3 to 1.3 times the game's widest one (zoomed out, mode
