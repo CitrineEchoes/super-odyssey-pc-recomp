@@ -5,6 +5,9 @@
 // (The icon keeps its pipe green: tools/make_icon.py.)
 #pragma once
 #include "imgui.h"
+#include <math.h>
+#include <string.h>
+#include <float.h>
 
 #define THEME_RGB(r, g, b, a) ImVec4((r) / 255.0f, (g) / 255.0f, (b) / 255.0f, (a))
 // the palette
@@ -64,4 +67,66 @@ static inline void theme_logo(ImDrawList *dl, ImVec2 p, float size, ImU32 col, I
     r(4, 9, 8, 7, edge), r(5, 9, 6, 7, col), r(6, 9, 1, 7, light), r(9, 9, 2, 7, dark);  // the body
     r(3, 6, 10, 4, edge), r(3.5f, 6.5f, 9, 3, col), r(4.5f, 6.5f, 1, 3, light), r(10, 6.5f, 2.5f, 3, dark);  // the lip
     r(7, 1, 2, 4, gold), r(6, 2, 4, 2, gold), r(5, 2.5f, 6, 1, gold);  // the star
+}
+
+// ---- The in-game menu's look (owner 2026-12-06: the HTML / CSS mockup "Options - Audio Menu-updated.html"): black,
+// grey text, an orange accent (#ff7a18), tabs in capitals along a hairline, rows divided by hairlines, the selected row
+// tinted orange with an orange bar on its left, sliders as a tick track, choices as < value > over segments, the
+// description on the right with the live picture under it, the key hints centred at the bottom. g_ov is true while
+// the in-game menu is drawn (the start page keeps its own look). Sizes are the mockup's CSS pixels times ov_unit():
+// its 13 px text is the menu font's size.
+extern bool g_ov;
+static inline float ov_unit(void) { return ImGui::GetFontSize() / 13.0f; }
+static inline ImU32 ov_col(int r, int g, int b, float a = 1) { return IM_COL32(r, g, b, (int)(a * 255 + 0.5f)); }
+static inline float ov_line(float u) { return fmaxf(1.0f, roundf(u)); }  // (a CSS 1px line)
+#define OV_ACCENT 255, 122, 24
+#define OV_ACCENT_BRIGHT 255, 154, 60
+// text with CSS letter-spacing (em: of the size): its width, and drawn (bold: drawn twice, a hair apart - weight 600)
+static inline float ov_text_w(ImFont *f, float size, const char *s, float em) {
+    float w = 0;
+    int n = 0;
+    for (const char *p = s; *p;) {
+        int len = (*p & 0x80) == 0 ? 1 : (*p & 0xe0) == 0xc0 ? 2 : (*p & 0xf0) == 0xe0 ? 3 : 4;
+        w += f->CalcTextSizeA(size, FLT_MAX, 0, p, p + len).x;
+        p += len, n++;
+    }
+    return w + (n > 1 ? (n - 1) * em * size : 0);
+}
+static inline void ov_text(ImDrawList *dl, ImFont *f, float size, ImVec2 at, ImU32 col, const char *s, float em = 0,
+                           bool bold = false) {
+    if (em == 0) {
+        dl->AddText(f, size, at, col, s);
+        if (bold) dl->AddText(f, size, ImVec2(at.x + fmaxf(0.5f, size * 0.035f), at.y), col, s);
+        return;
+    }
+    for (const char *p = s; *p;) {
+        int len = (*p & 0x80) == 0 ? 1 : (*p & 0xe0) == 0xc0 ? 2 : (*p & 0xf0) == 0xe0 ? 3 : 4;
+        dl->AddText(f, size, at, col, p, p + len);
+        if (bold) dl->AddText(f, size, ImVec2(at.x + fmaxf(0.5f, size * 0.035f), at.y), col, p, p + len);
+        at.x += f->CalcTextSizeA(size, FLT_MAX, 0, p, p + len).x + em * size;
+        p += len;
+    }
+}
+// a light key cap (.keycap: 17 px high, at least 17 wide, #e6e6e6, dark bold 11 px; .wide for words: 10.5 px), its
+// top-left at `at`; arrows ("Left" / "Right" / "Up" / "Down") drawn as triangles. Returns its width.
+static inline float ov_keycap(ImDrawList *dl, ImVec2 at, const char *tok, float u) {
+    ImFont *f = ImGui::GetFont();
+    int arrow = !strcmp(tok, "Left") ? 0 : !strcmp(tok, "Right") ? 1 : !strcmp(tok, "Up") ? 2 : !strcmp(tok, "Down") ? 3 : -1;
+    bool wide = arrow < 0 && strlen(tok) > 1;
+    float h = 17 * u, fs = (wide ? 10.5f : 11) * u, pad = (wide ? 6 : 4) * u;
+    float tw = arrow >= 0 ? 0 : f->CalcTextSizeA(fs, FLT_MAX, 0, tok).x, w = fmaxf(h, tw + 2 * pad);
+    if (!dl) return w;  // (measured only)
+    ImU32 ink = ov_col(11, 11, 11);
+    dl->AddRectFilled(at, ImVec2(at.x + w, at.y + h), ov_col(230, 230, 230), 2 * u);
+    ImVec2 m(at.x + w * 0.5f, at.y + h * 0.5f);
+    if (arrow >= 0) {
+        float q = h * 0.22f, k = q * 0.75f;
+        if (arrow == 0) dl->AddTriangleFilled(ImVec2(m.x - q, m.y), ImVec2(m.x + k, m.y - q), ImVec2(m.x + k, m.y + q), ink);
+        else if (arrow == 1) dl->AddTriangleFilled(ImVec2(m.x + q, m.y), ImVec2(m.x - k, m.y + q), ImVec2(m.x - k, m.y - q), ink);
+        else if (arrow == 2) dl->AddTriangleFilled(ImVec2(m.x, m.y - q), ImVec2(m.x + q, m.y + k), ImVec2(m.x - q, m.y + k), ink);
+        else dl->AddTriangleFilled(ImVec2(m.x, m.y + q), ImVec2(m.x - q, m.y - k), ImVec2(m.x + q, m.y - k), ink);
+    } else {
+        ov_text(dl, f, fs, ImVec2(m.x - tw * 0.5f, m.y - fs * 0.5f), ink, tok, 0, true);
+    }
+    return w;
 }

@@ -49,6 +49,7 @@ void input_reset(void);
 void controls_bindings_draw(float scale);  // controls_ui.mm
 #include "../input_bind.h"
 #include "../paths.h"
+void rt_request_reboot(int kind);  // (rt.h: Language > Restart now)
 }
 
 // ------------------------------------------------------------------ state shared with the main thread
@@ -285,8 +286,8 @@ extern "C" void menu_test_open(void) {
 }
 
 void menu_tabs_focus(bool first_tab);
-// The zoom (owner 2026-12-04): with the book, opening the menu shrinks the game's picture from its place in the window
-// into the book's live picture while the book comes up out of black around it; closing grows it back, and the menu
+// The zoom (owner 2026-12-04): opening the menu shrinks the game's picture from its place in the window into the
+// menu's live picture while the menu comes up out of black around it; closing grows it back, and the menu
 // closes when the picture fills its place again (menu_render). Not with HDR output (vk_menu_can_zoom).
 extern "C" bool vk_menu_can_zoom(void);
 extern "C" void vk_picture_place(float r[4]);
@@ -296,10 +297,10 @@ static std::atomic<double> g_zoom_t0{0};
 static const double kZoomSec = 0.38;
 static double zoom_now(void) { return (double)SDL_GetTicksNS() / 1e9; }
 static double zoom_progress(void) { return fmin(1.0, fmax(0.0, (zoom_now() - g_zoom_t0.load()) / kZoomSec)); }
-static bool book_mode(void);
+static bool overlay_mode(void);
 static void set_open_now(bool open);
 static void set_open(bool open) {
-    if (book_mode() && vk_menu_can_zoom()) {
+    if (overlay_mode() && vk_menu_can_zoom()) {
         if (open && g_open.load() && g_zoom_dir.load() == -1) {  // closing: back the way it came
             g_zoom_t0 = zoom_now() - (1 - zoom_progress()) * kZoomSec, g_zoom_dir = 1;
             return;
@@ -593,7 +594,9 @@ bool menu_handle_event(const SDL_Event *e) {
 void menu_request_window_apply(void) { g_want_window_apply.store(true); }
 
 // The window's display's own modes (event thread; the Display tab lists them): sizes (largest first) and refresh rates
-struct ModeSize { int w, h; };
+// (w, h: SDL's size in the desktop's points - what windows and modes are set by; pw, ph: the screen's pixels, shown -
+// a 2560 x 1600 screen at 166% is 1536 x 960 points; owner 2026-12-06)
+struct ModeSize { int w, h, pw, ph; };
 static std::vector<ModeSize> g_mode_sizes;
 static std::vector<int> g_mode_rates;
 static ModeSize g_desktop_size;
@@ -610,7 +613,9 @@ static void refresh_modes(SDL_Window *w) {
     for (int i = 0; modes && i < n; i++) {
         bool have = false;
         for (const ModeSize &m : sizes) have = have || (m.w == modes[i]->w && m.h == modes[i]->h);
-        if (!have && modes[i]->w >= 640 && modes[i]->h >= 480) sizes.push_back({modes[i]->w, modes[i]->h});
+        float pd = modes[i]->pixel_density > 0 ? modes[i]->pixel_density : 1;
+        if (!have && modes[i]->w * pd >= 640 && modes[i]->h * pd >= 480)
+            sizes.push_back({modes[i]->w, modes[i]->h, (int)lroundf(modes[i]->w * pd), (int)lroundf(modes[i]->h * pd)});
         int r = (int)(modes[i]->refresh_rate + 0.5f);
         if (r >= 24 && std::find(rates.begin(), rates.end(), r) == rates.end()) rates.push_back(r);
     }
@@ -620,7 +625,8 @@ static void refresh_modes(SDL_Window *w) {
     pthread_mutex_lock(&g_displays_mutex);
     g_mode_sizes.swap(sizes);
     g_mode_rates.swap(rates);
-    g_desktop_size = dm ? ModeSize{dm->w, dm->h} : ModeSize{0, 0};
+    float dpd = dm && dm->pixel_density > 0 ? dm->pixel_density : 1;
+    g_desktop_size = dm ? ModeSize{dm->w, dm->h, (int)lroundf(dm->w * dpd), (int)lroundf(dm->h * dpd)} : ModeSize{0, 0, 0, 0};
     g_desktop_rate = dm ? (int)(dm->refresh_rate + 0.5f) : 0;
     pthread_mutex_unlock(&g_displays_mutex);
 }
@@ -690,7 +696,17 @@ void menu_apply_window_requests(void *win) {
     bool applied;
     if (mode == WINDOWED) {
         applied = SDL_SetWindowFullscreen(w, false) && SDL_SetWindowFullscreenMode(w, NULL);
-        if (applied && height) applied = SDL_SetWindowSize(w, width_set, height);
+        // Display resolution: a size picked - the window's own size before it is kept; back to Desktop, the window
+        // returns to it (it stayed at the picked size: owner 2026-12-06). A size saved from an earlier session: the
+        // start size it replaced is the one kept.
+        static int free_w, free_h;
+        if (applied && height) {
+            if (!free_w) SDL_GetWindowSize(w, &free_w, &free_h);
+            applied = SDL_SetWindowSize(w, width_set, height);
+        } else if (applied && free_w > 0) {
+            applied = SDL_SetWindowSize(w, free_w, free_h);
+            free_w = free_h = 0;
+        }
     } else {
         g_last_fullscreen.store(mode);
         SDL_DisplayMode selected;
@@ -764,19 +780,38 @@ static void theme_captain_toad(void) {
     t.light = true;
 }
 
-// The book (owner 2026-12-04, a prototype: the menu as the game's course book): Captain Toad's menu in game is an open
-// book on the game's yellow - the rows on the left page, the picture and the description on the right one - with the
-// categories as coloured dividers along its top edge; changing category turns a page (tabs_body)
-static bool book_mode(void) { return g_theme.light && game_is_captain_toad() && !g_setup.load(); }
-static const ImVec4 kDeskV = THEME_RGB(251, 184, 22, 1);  // (the yellow behind the game's own book)
-// The turning page's snapshots (device.c vk_menu_snapshot, taken in menu_render between the menu and its foreground
-// layer, where the turning page is drawn): the two slots' ImGui textures, the slot this frame's goes into, the slot
-// holding the page before the turn (-1: none), the ImGui frame each was last taken at
-static uint64_t g_snap_tex[2];
-static int g_snap_w, g_snap_old = -1, g_snap_frames[2] = {-10, -10};
-static bool g_snap_take;  // (this frame: the book is drawn - take one)
-extern "C" bool vk_menu_snapshot(int which, uint64_t tex[2]);
+// The in-game menu (owner 2026-12-06: the HTML / CSS mockup "Options - Audio Menu-updated.html", theme.h g_ov):
+// black, grey text, the orange accent. The book of 2026-12-04 (dividers, pages, the page turn) is gone; the live
+// picture and the zoom into it stay (owner: the picture at the bottom right).
+bool g_ov;
+static bool overlay_mode(void) { return game_is_captain_toad() && !g_setup.load(); }
+static void theme_overlay(void) {
+    Theme &t = g_theme;
+    t.Panel = THEME_RGB(0, 0, 0, 1);              // --bg
+    t.Sidebar = THEME_RGB(18, 19, 21, 1);         // dropdown lists, cards
+    t.Surface = THEME_RGB(29, 30, 33, 1);         // fields, buttons (.category-tab's dark)
+    t.SurfaceHover = THEME_RGB(50, 52, 56, 1);
+    t.Accent = THEME_RGB(255, 122, 24, 1);        // --accent
+    t.AccentRest = THEME_RGB(90, 60, 40, 1);
+    t.Box = THEME_RGB(29, 30, 33, 1);
+    t.BoxHot = THEME_RGB(60, 40, 26, 1);
+    t.AccentHot = THEME_RGB(255, 154, 60, 1);     // --accent-bright
+    t.AccentTint = THEME_RGB(255, 122, 24, 0.22f);  // --accent-soft
+    t.AccentDeep = THEME_RGB(40, 41, 45, 1);
+    t.AccentSoft = THEME_RGB(255, 154, 60, 1);
+    t.Gold = THEME_RGB(255, 122, 24, 1);          // the cursor: the accent
+    t.Text = THEME_RGB(229, 229, 229, 1);         // --text-main
+    t.TextDim = THEME_RGB(154, 156, 161, 1);      // --text-muted
+    t.TextOff = THEME_RGB(110, 112, 117, 1);
+    t.Line = THEME_RGB(255, 255, 255, 0.14f);     // --line-subtle
+    t.Warn = THEME_RGB(224, 154, 43, 1);
+    t.Tint = THEME_RGB(255, 255, 255, 1);
+    t.Cover = THEME_RGB(0, 0, 0, 1);
+    t.CoverText = THEME_RGB(167, 169, 173, 1);
+    t.light = false;
+}
 
+static void style_colors(void);
 static void style_init(void) {
     theme_captain_toad();
     ImGuiStyle &s = ImGui::GetStyle();
@@ -785,6 +820,11 @@ static void style_init(void) {
     s.PopupRounding = 12; s.ScrollbarRounding = 8;
     s.WindowPadding = ImVec2(28, 24); s.FramePadding = ImVec2(16, 9); s.ItemSpacing = ImVec2(14, 12);
     s.WindowBorderSize = 1; s.ScrollbarSize = 12; s.TabBarBorderSize = 0;
+    style_colors();
+}
+// the style's colours from g_theme (the start page's, or the in-game menu's: menu_render switches them)
+static void style_colors(void) {
+    ImGuiStyle &s = ImGui::GetStyle();
     ImVec4 *c = s.Colors, none(0, 0, 0, 0);
     // (the menu window: nearly opaque charcoal - see-through, the game's own menu showed through behind the rows, its
     // white plates reading as text running into them)
@@ -815,20 +855,12 @@ static void style_init(void) {
 }
 
 
-#ifdef __APPLE__
-static void init(id<MTLDevice> dev) {
-#else
-static void init(void) {
-#endif
-    IMGUI_CHECKVERSION();
-    g_ctx = ImGui::CreateContext();
-    ImGui::SetCurrentContext(g_ctx);
+// The fonts: the menu's and the overlays', each with the menu language's own script merged in (Korean, Chinese).
+// Again when the menu's language changes (menu_render: the atlas rebuilt, its texture uploaded again).
+static void load_fonts(void) {
     ImGuiIO &io = ImGui::GetIO();
-    io.KeyRepeatDelay = 0.45f;
-    io.KeyRepeatRate = 0.10f;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
-    io.IniFilename = NULL;
+    io.Fonts->Clear();
+    g_font = g_font_big = g_menu_font = g_menu_font_big = NULL;
     ImFontConfig cfg;
     cfg.OversampleH = 2;
     // The menu in another language (runtime/ui/i18n.h): its script merged into each font right after that font (ImGui
@@ -836,6 +868,7 @@ static void init(void) {
     // all 11,172: the atlas stays small). Malgun Gothic on Windows; Steam's Go Noto Kurrent on a Steam Deck / Linux.
     static ImVector<ImWchar> xranges;
     static char xfont[600];
+    xranges.clear(), xfont[0] = 0;  // (again: the language changed)
     if (const char *all = strcmp(i18n_lang(), "pt-BR") ? i18n_all_text() : NULL) {  // (Portuguese: Latin-1, already in the fonts)
         ImFontGlyphRangesBuilder b;
         b.AddRanges(io.Fonts->GetGlyphRangesDefault());
@@ -906,6 +939,23 @@ static void init(void) {
     if (!g_font) g_font = io.Fonts->AddFontDefault();
     if (!g_font_big) g_font_big = g_font;
     if (!g_menu_font || !g_menu_font_big) g_menu_font = g_font, g_menu_font_big = g_font_big;
+}
+
+#ifdef __APPLE__
+static void init(id<MTLDevice> dev) {
+#else
+static void init(void) {
+#endif
+    IMGUI_CHECKVERSION();
+    g_ctx = ImGui::CreateContext();
+    ImGui::SetCurrentContext(g_ctx);
+    ImGuiIO &io = ImGui::GetIO();
+    io.KeyRepeatDelay = 0.45f;
+    io.KeyRepeatRate = 0.10f;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    io.IniFilename = NULL;
+    load_fonts();
     style_init();
 #ifdef __APPLE__
     ImGui_ImplMetal_Init(dev);
@@ -1051,7 +1101,8 @@ extern "C" double output_game_w(void), output_game_h(void);  // runtime/nvn/outp
 extern "C" bool vk_prepare_requested(void);       // runtime/nvn/vulkan/device.c (the menu's Compile shaders)
 extern "C" void vk_prepare_request(bool on);
 #ifndef __APPLE__
-extern "C" bool vk_gpu_is_nvidia(void);     // runtime/nvn/vulkan/device.c
+extern "C" bool vk_gpu_is_nvidia(void);
+extern "C" void vk_samplers_settings_changed(void);  // (textures.c: Anisotropic filtering / Texture detail, live)     // runtime/nvn/vulkan/device.c
 extern "C" bool vk_temporal_enabled(void);  // runtime/nvn/vulkan/dlss_probe.c
 extern "C" bool vk_fsr2_available(void);    // runtime/nvn/vulkan/fsr2.c
 #endif
@@ -1077,6 +1128,7 @@ extern "C" void vk_tex_memory(uint64_t out[3]);  // (textures.c: the game's text
 static void memory_bars(float scale) {
     VulkanOverlayStats s = vk_overlay_stats();
     if (!s.vram_budget_mib && !s.ram_total_mib) return;
+    opt_section("Memory");  // (owner 2026-12-06: under their own heading, on the Graphics page only)
     ImDrawList *dl = ImGui::GetWindowDrawList();
     // (laid out as the rows under them - owner 2026-11-23: the label on its band, the bar in the value boxes' column,
     // a row's height and gap - green, red near the limit)
@@ -1095,6 +1147,24 @@ static void memory_bars(float scale) {
         warn |= f >= 0.9f;
         char txt[96];
         snprintf(txt, sizeof txt, "%.1f / %.1f GB", bars[i].used / 1024, bars[i].total / 1024);
+        if (g_ov) {  // (the in-game menu: as its rows - the label, a hairline under; the amount, then a thin bar on the right)
+            float u = ov_unit(), rh = 36 * u, cy = p.y + rh * 0.5f, xr = p.x + w - 10 * u, bx0 = xr - 150 * u;
+            ImFont *fo = ImGui::GetFont();
+            dl->AddRectFilled(ImVec2(p.x, p.y + rh - ov_line(u)), ImVec2(p.x + w, p.y + rh), ov_col(255, 255, 255, 0.11f));
+            dl->AddText(fo, fs, ImVec2(p.x + 16 * u, cy - fs * 0.5f), ov_col(214, 215, 218), bars[i].label);
+            float vs = 12.5f * u, vw = fo->CalcTextSizeA(vs, FLT_MAX, 0, txt).x;
+            dl->AddText(fo, vs, ImVec2(bx0 - 12 * u - vw, cy - vs * 0.55f), ov_col(214, 215, 218), txt);
+            dl->AddRectFilled(ImVec2(bx0, cy - 2 * u), ImVec2(xr, cy + 2 * u), ov_col(255, 255, 255, 0.12f));
+            dl->AddRectFilled(ImVec2(bx0, cy - 2 * u), ImVec2(bx0 + (xr - bx0) * f, cy + 2 * u),
+                              f < 0.9f ? ov_col(OV_ACCENT) : ov_col(229, 72, 77));  // (red near the limit)
+            if (bars[i].part > 0)
+                dl->AddRectFilled(ImVec2(bx0, cy - 2 * u), ImVec2(bx0 + (xr - bx0) * fminf(bars[i].part / bars[i].total, f), cy + 2 * u),
+                                  IM_COL32(0, 0, 0, 90));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+            ImGui::Dummy(ImVec2(w, rh));
+            ImGui::PopStyleVar();
+            continue;
+        }
         dl->AddRectFilled(p, ImVec2(p.x + split, p.y + h), theme_u32(kSurfaceV), r);
         dl->AddText(ImVec2(p.x + pad, p.y + (h - fs) * 0.5f), theme_u32(kTextV), bars[i].label);
         ImVec2 v0(p.x + split + gapx, p.y), v1(p.x + w, p.y + h);
@@ -1120,7 +1190,7 @@ static void memory_bars(float scale) {
                                     "the upscaler or frame generation, or set Memory use to Low."));
         ImGui::PopStyleColor();
     }
-    ImGui::Dummy(ImVec2(w, gap));
+    if (!g_ov) ImGui::Dummy(ImVec2(w, gap));
 }
 
 // The memory a choice takes, worked out from what the game holds now (textures.c vk_tex_memory: its targets at the
@@ -1162,17 +1232,6 @@ static void mem_note_pixels(const char *what, double bytes_per_px, bool output) 
     std::string n = std::string(tr(what)) + " ~" + mem_mb(px * bytes_per_px) + " " + tr("at this resolution") + ".";
     opt_next_note(n.c_str());
 }
-static void mem_note_ram(void) {
-    VulkanOverlayStats s = vk_overlay_stats();
-    if (!s.game_ram_mib || !s.ram_total_mib) return;
-    char b[160];
-    static const char *const k = "The game uses %.1f GB of this PC's %.1f GB.";
-    const char *f = tr_fmt(k);  // (a language without the whole sentence yet: its two fragments, as before)
-    if (f != k) snprintf(b, sizeof b, f, s.game_ram_mib / 1024.0, s.ram_total_mib / 1024.0);
-    else snprintf(b, sizeof b, "%s %.1f GB %s %.1f GB.", tr("The game uses"), s.game_ram_mib / 1024.0, tr("of this PC's"),
-                  s.ram_total_mib / 1024.0);
-    opt_next_note(b);
-}
 #else
 // macOS: the Metal backend has no Vulkan memory stats (vk_overlay_stats / vk_tex_memory), so the memory bars and
 // notes are skipped. The tabs below call them unconditionally (main builds only Linux/Windows).
@@ -1180,7 +1239,6 @@ static void memory_bars(float scale) { (void)scale; }
 static void mem_note_resolution(void) {}
 static void mem_note_shadows(void) {}
 static void mem_note_pixels(const char *what, double bytes_per_px, bool output) { (void)what, (void)bytes_per_px, (void)output; }
-static void mem_note_ram(void) {}
 #endif
 
 // A choice whose stored value may be "Auto" (auto_v): the list holds only real values (vals / names), and Auto shows as
@@ -1210,7 +1268,6 @@ static int language_resolved(void) {
 static void tab_display(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##video", scale);
-    memory_bars(scale);
     opt_section("Display");
     pthread_mutex_lock(&g_displays_mutex);
     if (!g_displays.empty()) {
@@ -1271,11 +1328,17 @@ static void tab_display(void) {
         static char labels[66][48];
         const char *lp[66];
         int n = 0, sel = 0;
-        snprintf(labels[n], sizeof labels[n], desk.w ? tr_fmt("Desktop (%d x %d)") : tr("Desktop"), desk.w, desk.h);
+        // (Windowed: the window keeps its own size there - its pixels now, not the desktop's; owner 2026-12-06)
+        if (g_settings.window_mode == WINDOWED) {
+            ImVec2 ds = ImGui::GetIO().DisplaySize;
+            snprintf(labels[n], sizeof labels[n], tr_fmt("Window size (%d x %d)"), (int)ds.x, (int)ds.y);
+        } else {
+            snprintf(labels[n], sizeof labels[n], desk.w ? tr_fmt("Desktop (%d x %d)") : tr("Desktop"), desk.pw, desk.ph);
+        }
         lp[n] = labels[n], n++;
         for (const ModeSize &m : sizes) {
             if (n >= 66) break;
-            snprintf(labels[n], sizeof labels[n], "%d x %d", m.w, m.h);
+            snprintf(labels[n], sizeof labels[n], "%d x %d", m.pw, m.ph);
             if (m.w == g_settings.display_w && m.h == g_settings.display_h) sel = n;
             lp[n] = labels[n], n++;
         }
@@ -1284,8 +1347,8 @@ static void tab_display(void) {
         opt_next_dropdown();
         if (opt_choice("Display resolution", &sel, lp, n, 0,
                        "The window's size, or in exclusive fullscreen the monitor's mode - the sizes your monitor offers. "
-                       "Desktop: the current window size, or the desktop's resolution in exclusive fullscreen. Borderless "
-                       "always uses the desktop resolution.")) {
+                       "The first choice: in a window, the window's current size (it keeps the size you give it); in exclusive "
+                       "fullscreen, the desktop's resolution. Borderless always uses the desktop resolution.")) {
             if (sel == 0) g_settings.display_w = g_settings.display_h = 0;
             else g_settings.display_w = sizes[sel - 1].w, g_settings.display_h = sizes[sel - 1].h;
             g_settings.display_resolution = DISPLAY_AUTO;
@@ -1350,6 +1413,7 @@ static void tab_display(void) {
     // picture only, the HUD after it; SDR too). Settings as RenoDX names them. (Captain Toad: neither - that pass is
     // found by how Odyssey composes its picture, exec.c glow_comp; captain_toad.c ct_settings keeps them off)
 #endif
+    memory_bars(ImGui::GetFontSize() / 34);  // (its own section under Display: owner 2026-12-06)
     opt_end();
 }
 
@@ -1368,7 +1432,6 @@ static void temporal_fixed_res_note(void) {
 static void tab_graphics(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##graphics", scale);
-    memory_bars(scale);
     opt_section("Resolution");
     // display order -> RES_* (the ini / enum order predates the menu order)
     // (up to 4x: 7680 x 4320, 8K - more only ran out of GPU memory, and sat next to 75% in the list)
@@ -1516,18 +1579,17 @@ static void tab_graphics(void) {
         snprintf(ad, sizeof ad, "Keeps ground, roads and walls seen at a shallow angle sharp into the distance. Only surface "
                                 "textures are raised; shadows and screen effects keep the game's setting. Game: the level "
                                 "the game asks for, as on the Switch.%s",
-                 settings_aniso_at_start() != g_settings.aniso ? "\n\nApplies when the game starts again." : "");
-        if (opt_choice("Anisotropic filtering", &ai, an, 5, 0, ad, false)) g_settings.aniso = an_v[ai];
+                 "");  // (changes during play: textures.c vk_samplers_settings_changed, owner 2026-12-06)
+        if (opt_choice("Anisotropic filtering", &ai, an, 5, 0, ad, false)) g_settings.aniso = an_v[ai], vk_samplers_settings_changed();
     }
     {
-        static const int td_start = g_settings.texture_detail;  // (samplers are made once: read at start)
         static const char *td[] = {"Switch", "High", "Ultra"};
         char d[400];
         snprintf(d, sizeof d, "Surface textures use a sharper level of detail: crisper ground, walls and clothing at a "
                               "distance and at high resolutions. High: half a level sharper, Ultra: a full level. Fine "
                               "patterns can shimmer a little more without anti-aliasing. Switch: as on the Switch.%s",
-                 td_start != g_settings.texture_detail ? "\n\nApplies when the game starts again." : "");
-        opt_choice("Texture detail", &g_settings.texture_detail, td, 3, 0, d, false);
+                 "");
+        if (opt_choice("Texture detail", &g_settings.texture_detail, td, 3, 0, d, false)) vk_samplers_settings_changed();
     }
     {
         static const char *sq[] = {"Switch", "High (2x)", "Ultra (4x)"};
@@ -1592,17 +1654,9 @@ static void tab_performance(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##performance", scale);
     // The speed-ups, on by default and first in the tab (owner 2026-11-16), each saying to turn it off on trouble
-    opt_section("Optimizations");
-    {
-        bool on = g_settings.early_fences != 0;
-        opt_toggle("Early frame hand-off", &on, true,
-                   "The game starts its next frame as soon as this one is handed to the graphics card, instead of "
-                   "waiting for the card to finish it - the game and the drawing run side by side. Busy places: about "
-                   "10-15% more FPS on a PC (132 -> 148 at 240 FPS), and 45 -> 58-60 FPS on a Steam Deck. On by "
-                   "default. If you see flickering or broken objects, turn it off.");
-        g_settings.early_fences = on;
-    }
+    // (owner 2026-12-06: Early frame hand-off always on, not in the menu - captain_toad.c ct_settings)
 #ifdef _WIN32
+    opt_section("Optimizations");
     {   // NVIDIA Reflex (sl_glue.cpp): the CPU waits just before a frame instead of queuing ahead - less input delay
         static const char *lln[] = {"Off", "On", "On + Boost"};
         bool nv = vk_gpu_is_nvidia();
@@ -1616,20 +1670,16 @@ static void tab_performance(void) {
 #endif
 #ifndef __APPLE__  // (Vulkan: nvn/interp.c)
 #endif
-    opt_section("Discord");
-    opt_toggle("Discord activity", &g_settings.discord_presence, false,
-               "Shows Captain Toad PC Recomp and the time played on your Discord profile, while "
-               "the Discord app is open on this computer. Off: nothing is shown. Changes at once.");
 #ifndef __APPLE__  // (Vulkan: nvn/vulkan/device.c vk_prepare_before_start)
     opt_section("Shaders");
-    {
-        bool on = vk_prepare_requested();
-        if (opt_action("Compile shaders", on ? "At next start" : "", on
-                       ? "The shader preparation pass will run the next time the game starts (a window shows the "
-                         "progress; a few minutes). Quit and start the game again to do it now. Select again to cancel."
-                       : "Compiles the game's shader archives and pipeline states recorded during play at the next "
-                         "start. A progress window shows both passes. Use after a driver update or after visiting new areas."))
-            vk_prepare_request(!on);
+    {   // (owner 2026-12-06: a choice the arrows change - No / At next start - not an action that asks nothing)
+        static const char *const cs[] = {"No", "At next start"};
+        int on = vk_prepare_requested() ? 1 : 0;
+        if (opt_choice("Compile shaders", &on, cs, 2, 0,
+                       "At next start: the game's shader archives and the pipeline states recorded during play are "
+                       "compiled the next time the game starts (a window shows the progress; a few minutes). Use after a "
+                       "driver update or after visiting new areas. No: nothing extra at start."))
+            vk_prepare_request(on == 1);
     }
     {
         bool async = !g_settings.shader_wait;
@@ -1639,73 +1689,10 @@ static void tab_performance(void) {
                        "missing, but the game pauses while the shader builds (a short hitch)."))
             g_settings.shader_wait = !async;  // (opt_toggle flipped it)
     }
-    {
-        static const int mv[] = {MEMORY_NORMAL, MEMORY_LOW};
-        static const char *const mem[] = {"Normal", "Low"};
-        mem_note_ram();
-        // (until one is picked: the one in effect - Low on a PC with less than 12 GB of RAM)
-        opt_choice_resolved("Memory use", &g_settings.memory, MEMORY_AUTO, mv, mem, 2,
-                            settings_low_memory() && g_settings.memory == MEMORY_AUTO ? MEMORY_LOW : MEMORY_NORMAL,
-                   "Normal builds the shaders of everything an area loads ahead of time, for fewer stutters (about 9 GB of "
-                   "RAM with an NVIDIA GPU; the default). Low builds each shader the first time it is drawn: a short stutter the first "
-                   "time, about 6.5 GB. Until you pick one: Low on a PC with less than 12 GB of RAM. The game itself needs "
-                   "about 3.5 GB, so 4 GB of RAM is not enough. Takes effect at the next start.");
-    }
-    opt_toggle("Low GPU memory mode", &g_settings.low_gpu_memory, false,
-               "For PCs with integrated graphics and 8 GB of RAM where the game crashes with \"Out of graphics memory\" a "
-               "few seconds in. On: only the parts of the game's memory the graphics need are made visible to the GPU, "
-               "instead of all of it (about 3 GB). Off (the default): all of it, as before. Applies at the next start.");
-    // (not the page's first row: A on entering the page would apply it)
-    opt_section("Presets");
-    if (opt_button("Apply low-end PC preset",
-                   "For slow PCs and integrated graphics: sets Internal resolution 75%, Dynamic resolution on, Memory "
-                   "use Low, Frame rate 60, and anti-aliasing, upscaling, frame generation and the higher-quality picture "
-                   "options off. Every one of them can be changed back in its own place. Memory use applies at the next "
-                   "start.")) {
-        g_settings.res_mode = RES_Q75, g_settings.game_dynres = true;
-        g_settings.memory = MEMORY_LOW, g_settings.frame_rate = FPS_60, g_settings.antialias = AA_OFF;
-        g_settings.temporal_off = true, g_settings.upscaler = UPSCALE_BILINEAR, g_settings.frame_gen = FG_OFF;
-        g_settings.shadow_quality = 0, g_settings.texture_detail = 0, g_settings.draw_distance = 0;
-        g_settings.aniso = ANISO_GAME, g_settings.bloom_quality = 0, g_settings.ambient_occlusion = 0;
-        settings_save();
-        LOG("[menu] low-end PC preset applied\n");
-    }
-    opt_section("Shaders - advanced");
-    {
-        static const char *wn[WARMUP_COUNT] = {"Short", "Normal", "Long"};
-        opt_choice("Warm-up at start", &g_settings.warmup, wn, WARMUP_COUNT, WARMUP_AUTO,
-                   "How long the game spends at start getting the pipelines it has seen ready, so effects don't stutter "
-                   "the first time they appear. Each one keeps some graphics driver memory. Short (the default): up to "
-                   "1 GB, the first scene's and the most recent - as smooth as more in our tests, with the least memory. "
-                   "Normal: up to 15 s and 3 GB. Long: up to 30 s and 12 GB (at most half of this PC's memory). Applies "
-                   "at the next start.", false);
-    }
-    opt_section("Experimental");
-    // (owner 2026-11-21: what is off by default because it can misbehave sits here, not among the everyday options)
-#ifndef __APPLE__  // (Vulkan: nvn/vulkan/exec.c "Recording thread")
-    {
-        static const int rt_start = g_settings.record_thread;  // (read at start)
-        // (-1 Auto, 0 Off, 1 On: until one is picked, the one in effect - on with an NVIDIA card)
-        static const int rv[] = {1, 0};
-        static const char *const rt[] = {"On", "Off"};
-        char d[1100];
-        snprintf(d, sizeof d, "%s%s", tr("A second CPU thread hands the drawing commands to the graphics driver while the first "
-                                         "prepares the next ones: more FPS in busy places (148 -> 179 at 240 FPS on a fast PC). "
-                                         "Uses one more CPU core. Off by default: it has caused rare crashes and, on the Steam Deck, a GPU reset. "
-                                         "If you see flickering, missing objects, a frozen picture or crashes, set it to Off."),
-                 rt_start != g_settings.record_thread ? tr("\n\nApplies when the game starts again.") : "");
-        opt_choice_resolved("Multithreaded rendering", &g_settings.record_thread, -1, rv, rt, 2, 0, d);  // (Auto: Off - exec.c dq_enabled)
-    }
-#endif
-    opt_toggle("Only set up shaders seen before", &g_settings.shader_known_only, false,
-               "On: when an area loads, only the shaders the game has drawn before (in any session) are prepared ahead; "
-               "the rest wait until they are first drawn. Frees CPU time after a level loads (Steam Deck: about 5 FPS "
-               "more in busy places), but a new area can stutter a little the first time things appear. Off (default): "
-               "everything an area loads is prepared ahead. Applies to areas loaded from now on.");
-    opt_toggle("Preload area shaders (more RAM)", &g_settings.shader_preload, false,
-               "Builds the shaders of everything an area loads right away, to reduce stalls and objects popping in. "
-               "Uses a lot of memory (the graphics driver keeps them), so it stops at a quarter of your RAM or 8 GB. "
-               "Shaders the game has drawn before are built ahead either way. Applies to areas loaded from now on.");
+    // (owner 2026-12-06: Memory use (Normal) and Low GPU memory mode (Off) not in the menu - captain_toad.c ct_settings)
+    // (owner 2026-12-06: Warm-up at start fixed at Short, not in the menu - captain_toad.c ct_settings)
+    // (owner 2026-12-06: no Discord, Presets or Experimental sections - captain_toad.c ct_settings keeps those
+    // options at their defaults)
 #endif
     opt_end();
 }
@@ -1714,7 +1701,7 @@ static void tab_audio(void) {
     opt_begin("##audio", ImGui::GetFontSize() / 34);
     opt_section("Sound");
     float pct = roundf(g_settings.volume * 100);
-    if (opt_slider("Volume", &pct, 0, 200, 5, 100, "%g%%",
+    if (opt_slider("Volume", &pct, 0, 200, 1, 100, "%g%%",  // (1% steps: owner 2026-12-06)
                    "The game's volume. 100% is the game's own level; above it, louder."))
         g_settings.volume = pct / 100.0f;
     {
@@ -1730,8 +1717,8 @@ static void tab_audio(void) {
                    "needs a 5.1 or 7.1 speaker setup in your system's sound settings. Stereo: two channels. Until you pick one: 5.1 when "
                    "your sound device is set up with 6 or more channels. Applies the next time the game starts.");
     }
-    opt_toggle("Reverb", &g_settings.reverb, true,
-               "The game's echo effect in caves and big rooms.");
+    // (owner 2026-12-06: no Reverb - Captain Toad never uses the system's reverb effect, only an aux send to its own
+    // sound library (services/audio.c apply_effects), so the switch changed nothing)
     opt_toggle("Mute in background", &g_settings.mute_unfocused, false,
                "No sound while the game's window isn't in front (another window is active). The sound comes back as "
                "soon as you switch back.");
@@ -1786,65 +1773,13 @@ static void tab_updates(float scale) {
 }
 
 static void tab_quit(float scale) {
-    static char report[1200];
-    static char previous[1200];
-    static bool checked_previous;
-    static const char *result = "Create file";
-    static char previous_reason[256];
-    // (the report's text, not its path: a path pasted into an issue is only a name - issue #75)
-    auto copy_result = []() { int s = diagnostics_copy_status(); return s > 0 ? "Text copied" : s == 0 ? "Copy pending" : "Saved"; };
-    if (!strcmp(result, "Copy pending")) result = copy_result();
+    // (owner 2026-12-06: only closing the game - Restore defaults, the crash reports and the menu recorder left out)
     opt_begin("##quit", scale);
     opt_section("Quit");
     if (opt_action("Quit to Desktop", "", "Closes " RT_APP_NAME " after confirmation.")) g_quit_prompt = true;
-    opt_section("Settings");  // (the start page's Restore defaults, #173, in game too: restore_dialog)
-    static bool test_once;  // (CTOAD_TEST_RESTORE_AUTO=1, tests: asked and confirmed once the tab shows)
-    if (!test_once && getenv("CTOAD_TEST_RESTORE_AUTO")) test_once = true, g_restore_prompt = true;
-    if (opt_action("Restore defaults", g_restore_note[0] ? "Done" : "",
-                   g_restore_note[0] ? g_restore_note :
-                   "Every setting goes back to the default: the game looks and runs as on the Switch, fullscreen at your "
-                   "display's resolution. Kept: your controls, languages, graphics card and volume. Asks first."))
-        g_restore_prompt = true;
-#ifndef __APPLE__  // (updater_restart: Windows, the Linux AppImage)
-    if (g_restore_note[0] && g_restore_ok &&
-        opt_action("Restart now", "", "Starts the game again so every restored setting applies (some only take effect at a "
-                                      "start). Progress since your last save is lost."))
-        updater_restart();
-#endif
-    opt_section("Diagnostics");
-    if (opt_action("Copy crash report", result,
-                   "Creates one text file with the saved settings, log, hardware/driver and fault details, and copies its text: paste it into the bug report. Includes local paths; nothing is uploaded.")) {
-        settings_save();
-        if (diagnostics_write_report(report, sizeof report))
-            result = diagnostics_copy_report(report) ? copy_result() : "Saved";
-        else result = "Could not save";
-    }
-    if (report[0] && opt_action("Show report file", "", report)) diagnostics_show_report(report);
-    if (opt_action("Record menu input", g_rec.load() ? "Recording" : "Off",
-                   "For a problem with the menu (a press acting twice, the cursor jumping): records every press of the "
-                   "controller, mouse, touch screen and keyboard, and what the menu did with it, to a text file. Choose "
-                   "it, do what shows the problem, then choose it again to stop, and attach the file to the bug report. "
-                   "It keeps recording with the menu closed, until you stop it or quit. Nothing is uploaded.")) {
-        if (g_rec.load()) rec_stop();
-        else rec_start();
-    }
-    if (g_rec_path[0] && opt_action("Show recording file", "", g_rec_path)) diagnostics_show_report(g_rec_path);
-    if (!checked_previous) {
-        diagnostics_last_crash_info(previous, sizeof previous, previous_reason, sizeof previous_reason, NULL);
-        checked_previous = true;
-    }
-    if (previous[0]) {
-        char note[400];
-        snprintf(note, sizeof note, "The last crash: %s. Copies that crash report's text, including after restarting the game.",
-                 previous_reason);
-        if (opt_action("Copy last crash report", "", note)) {
-            if (diagnostics_last_crash(report, sizeof report)) result = diagnostics_copy_report(report) ? copy_result() : "Saved";
-            else { previous[0] = 0; result = "No saved crash"; }
-        }
-        if (previous[0] && opt_action("Show last crash report file", "", previous)) diagnostics_show_report(previous);
-    }
     opt_end();
 }
+
 
 // Restore defaults in game (Quit tab): the start page's confirmation (setup.mm restore_dialog), its words and its
 // settings.c settings_restore_switch - the old file kept as a backup beside settings.ini
@@ -1931,27 +1866,25 @@ static void tab_language(void) {
     // the same list as the game's language (names in English, so they show in any menu language); only Korean and
     // Brazilian Portuguese have a translation (runtime/ui/lang/): the others show the menu in English. Until one is
     // picked: the language the menu shows now (the game's when there's a translation for it, else English).
+    // (owner 2026-12-06: only the languages with a translation - the others come at the end of the port)
+    static const char *const has_tr[] = {"en-US", "ko", "zh-CN", "pt-BR"};
     static int vals[MENU_LANG_COUNT];
     const char *names[MENU_LANG_COUNT];
-    for (int i = 1; i < MENU_LANG_COUNT; i++) vals[i - 1] = i, names[i - 1] = g_language_names[i];
+    int nl = 0;
+    for (int i = 1; i < MENU_LANG_COUNT; i++)
+        for (const char *c : has_tr)
+            if (!strcmp(c, g_language_codes[i])) vals[nl] = i, names[nl] = g_language_names[i], nl++;
     int now = 1;
     {
         const char *c = i18n_lang();
         for (int i = MENU_LANG_COUNT - 1; i >= 1; i--) if (!strncmp(c, g_language_codes[i], strlen(c))) now = i;
     }
     opt_next_dropdown();
-    if (opt_choice_resolved("Menu language", &g_settings.menu_language, MENU_LANG_AUTO, vals, names, MENU_LANG_COUNT - 1,
-                            now, "This menu's own language, and the configuration screen's. Korean and Brazilian "
-                                 "Portuguese have a translation; the others show the menu in English. Until you pick "
-                                 "one: the game's language when the menu has a translation for it, else English. "
-                                 "Applies the next time the game starts. The game's own text language is in Controls > "
-                                 "System language."))
+    if (opt_choice_resolved("Menu language", &g_settings.menu_language, MENU_LANG_AUTO, vals, names, nl,
+                            now, "This menu's own language, and the configuration screen's. Until you pick one: the "
+                                 "game's language when the menu has a translation for it, else English. "
+                                 "Changes at once. The game's own text language is System language, below."))
         settings_save();
-    opt_end();
-}
-
-static void tab_about(void) {
-    opt_begin("##controls", ImGui::GetFontSize() / 34);
     opt_section("System language");
     {   // what the game is told the console's language is: its text follows this (runtime/settings.c)
         static int vals[N_LANGUAGES];
@@ -1961,11 +1894,41 @@ static void tab_about(void) {
         if (opt_choice_resolved("Language", &g_settings.language, LANG_AUTO, vals, names, N_LANGUAGES - 1,
                                 language_resolved(),
                                 "The game's text language. Until you pick one it follows your system's language. "
-                                "Applies the next time the game starts.")) {
+                                "The game reads it only as it starts: Restart now (below) applies it.")) {
             settings_save();
         }
     }
+    {   // (owner 2026-12-06) the game asks for its language only as it starts (services/am.c GetDesiredLanguage, twice
+        // at boot) and loads its texts, fonts and lettered pictures from it - so a change takes a restart: in place
+        // (main.c rt_request_reboot), the window staying. Shown once the setting differs from the one the game started
+        // with; two presses, as the progress since the last save is lost.
+        static std::string booted;
+        static unsigned booted_gen = ~0u;
+        extern unsigned g_menu_boot_gen;
+        auto key = [] { return std::string(settings_language()) + (g_settings.language == LANG_PT_BR ? "+pt" : ""); };
+        if (booted_gen != g_menu_boot_gen) booted_gen = g_menu_boot_gen, booted = key();
+        if (key() != booted) {
+            static double asked_at = -10;
+            double now = ImGui::GetTime();
+            bool asking = now - asked_at < 4;
+            opt_next_right();  // (owner 2026-12-06: its text on the right)
+            if (opt_action("Restart now", asking ? "Press again to confirm" : "",
+                           "Starts the game again at once, in the language chosen above - the window stays open. "
+                           "Progress since the game last saved is lost. Press twice: the first press asks.")) {
+                if (asking) {
+                    asked_at = -10;
+                    LOG("[menu] restart for the game's language (%s)\n", key().c_str());
+                    rt_request_reboot(1);  // (RT_REBOOT_GAME)
+                } else asked_at = now;
+            }
+        }
+    }
 
+    opt_end();
+}
+
+static void tab_about(void) {
+    opt_begin("##controls", ImGui::GetFontSize() / 34);
     opt_section("Controller");
     opt_toggle("Motion controls", &g_settings.motion, true,
                "The controller's gyro and accelerometer for the game's motion moves: tilt or shake it where the game "
@@ -2129,8 +2092,10 @@ static void tab_about(void) {
     opt_end();
 }
 
+unsigned g_menu_boot_gen;  // (counts the game's boots: Language > Restart now compares with the language it began)
 // Reboot (runtime/main.c): the game is gone - menu and name dialog close; the ImGui context stays.
 RT_ON_RESET(menu_reset) {
+    g_menu_boot_gen++;
     set_open(false);
     g_quit_prompt = false;
     g_kbd = 0;
@@ -2253,8 +2218,9 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     // the old Video page is Display (0), Graphics (3) and Performance (4) now)
     static const char *names[] = {"Display", "Audio", NULL, "Graphics", "Performance", NULL, NULL, NULL, "Controls", "Quit",
                                   "Updates", "Language", "Overlay"};
-    // Display, Graphics, Performance, Overlay, Audio, Controls, Language, Updates, Quit (2 was Mods)
-    static const int order[] = {0, 3, 4, 12, 1, 8, 11, 10, 9};
+    // Display, Graphics, Performance, Overlay, Audio, Controls, Language, Quit (2 was Mods; 10, Updates, left out:
+    // owner 2026-12-06)
+    static const int order[] = {0, 3, 4, 12, 1, 8, 11, 9};
     for (int i : order)
         if (i != 9 || !prelaunch)
             tabs[ntabs++] = {names[i], i, true};
@@ -2305,12 +2271,16 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     float fs0 = ImGui::GetFontSize(), item_h = fs0 * 1.85f, bar_pad = 7 * scale;
     int show = g_tab_request >= 0 || g_tab_request == -1 ? g_tab_request : tabs[cur].id;  // (the page drawn this frame)
     bool enter_page = down_from_tab;
-    bool book = book_mode();
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, book ? ImVec4(0, 0, 0, 0) : g_theme.Cover);  // (the book: dividers on the desk)
+    // (the in-game menu, the mockup's .tabs-bar: tabs 30 px high in equal columns between the Q / E key caps, a
+    // hairline under them)
+    bool ov = g_ov;
+    float u = ov_unit(), ln = ov_line(u);
+    if (ov) item_h = 30 * u, bar_pad = 0;
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ov ? ImVec4(0, 0, 0, 0) : g_theme.Cover);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, (g_theme.light ? 18 : 10) * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(bar_pad, bar_pad));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-    ImGui::BeginChild("##nav", ImVec2(0, item_h + 2 * bar_pad), ImGuiChildFlags_AlwaysUseWindowPadding,
+    ImGui::BeginChild("##nav", ImVec2(0, item_h + 2 * bar_pad + (ov ? ln : 0)), ImGuiChildFlags_AlwaysUseWindowPadding,
                       ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImDrawList *bdl = ImGui::GetWindowDrawList();
     ImVec2 bp = ImGui::GetCursorScreenPos();
@@ -2327,10 +2297,19 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
             if (padsrc) return fmaxf(f->CalcTextSizeA(ih * 0.6f, FLT_MAX, 0, tok).x + ih * 0.6f, ih * 1.25f);
             return fmaxf(f->CalcTextSizeA(ih * 0.62f, FLT_MAX, 0, tok).x + ih * 0.56f, ih);
         };
-        float lw = hint_icon(bdl, ImVec2(bp.x + 6 * scale, iy), ih, lk, padsrc, fam, scale);
-        float rw = icon_w(rk);
-        hint_icon(bdl, ImVec2(bp.x + bw - 6 * scale - rw, iy), ih, rk, padsrc, fam, scale);
-        g_tabbar_ends = fmaxf(lw, rw) + 18 * scale;
+        if (ov && !padsrc) {  // (.keycap-slot: 4 px in from the end, 12 px to the tabs, centred above an 8 px padding)
+            float ky = bp.y + (item_h - 8 * u - 17 * u) * 0.5f;
+            float lw = ov_keycap(bdl, ImVec2(bp.x + 4 * u, ky), lk, u);
+            float rw = ov_keycap(NULL, ImVec2(0, ky), rk, u);  // (its width)
+            ov_keycap(bdl, ImVec2(bp.x + bw - 4 * u - rw, ky), rk, u);
+            g_tabbar_ends = fmaxf(lw, rw) + 16 * u;
+        } else {
+            if (ov) ih = 17 * u * 1.15f, iy = bp.y + (item_h - 8 * u - ih) * 0.5f;
+            float lw = hint_icon(bdl, ImVec2(bp.x + (ov ? 4 * u : 6 * scale), iy), ih, lk, padsrc, fam, scale);
+            float rw = icon_w(rk);
+            hint_icon(bdl, ImVec2(bp.x + bw - (ov ? 4 * u : 6 * scale) - rw, iy), ih, rk, padsrc, fam, scale);
+            g_tabbar_ends = fmaxf(lw, rw) + (ov ? 16 * u : 18 * scale);
+        }
     }
     // the tabs centred between them, fitted: less padding first, then a smaller font (down to 70%)
     float lo = bp.x + g_tabbar_ends, hi = bp.x + bw - g_tabbar_ends, room = hi - lo;
@@ -2341,11 +2320,23 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     if (textsum + 2 * ntabs * tpad + gaps > room) tpad = fmaxf(5 * scale, (room - gaps - textsum) / (2 * ntabs));
     if (textsum + 2 * ntabs * tpad + gaps > room) fsc = fmaxf(0.7f, (room - gaps - 2 * ntabs * tpad) / textsum);
     float total = textsum * fsc + 2 * ntabs * tpad + gaps, tx = lo + fmaxf(0, (room - total) * 0.5f);
+    // (the mockup: equal columns, the names in capitals, 13 px, letter-spacing 0.06em, fitted down to 70%)
+    float colw = room / ntabs, ov_fs = 13 * u;
+    char upn[16][48];
+    if (ov) {
+        ImFont *f = ImGui::GetFont();
+        for (int k = 0; k < ntabs; k++) {
+            snprintf(upn[k], sizeof upn[k], "%s", tr(tabs[k].name));
+            for (char *c = upn[k]; *c; c++) *c = (char)toupper((unsigned char)*c);
+            float tw = ov_text_w(f, 13 * u, upn[k], 0.06f);
+            if (tw > colw - 16 * u && tw > 0) ov_fs = fminf(ov_fs, fmaxf(0.7f * 13 * u, 13 * u * (colw - 16 * u) / tw));
+        }
+    }
     for (int k = 0; k < ntabs; k++) {
         const Tab &t = tabs[k];
         ImGui::PushID(t.id + 1000);
-        float w = ImGui::CalcTextSize(tr(t.name)).x * fsc + 2 * tpad;
-        ImVec2 p(tx, bp.y);
+        float w = ov ? colw : ImGui::CalcTextSize(tr(t.name)).x * fsc + 2 * tpad;
+        ImVec2 p(ov ? lo + k * colw : tx, bp.y);
         tx += w + tgap;
         ImGui::SetCursorScreenPos(p);
         ImGui::BeginDisabled(!t.on);
@@ -2390,21 +2381,24 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
         ImVec2 q(p.x + w, p.y + item_h);
         // (the shown tab: a lighter surface with a red line under its name; red as an accent, not a fill)
         float ty = p.y + (item_h - fs) * 0.5f;  // (the name's place)
-        if (book) {  // the dividers: each its colour, standing on the book's top edge; the shown one taller
-            static const ImVec4 cols[] = {THEME_RGB(52, 118, 196, 1), THEME_RGB(76, 152, 66, 1), THEME_RGB(222, 116, 34, 1),
-                                          THEME_RGB(132, 84, 172, 1), THEME_RGB(30, 146, 150, 1), THEME_RGB(204, 72, 120, 1),
-                                          THEME_RGB(150, 104, 58, 1), THEME_RGB(196, 56, 48, 1), THEME_RGB(96, 110, 130, 1)};
-            ImVec4 c = cols[k % (int)(sizeof cols / sizeof cols[0])];
-            float m = sel ? 1.0f : hov || foc ? 0.94f : 0.8f;
-            c = ImVec4(c.x * m, c.y * m, c.z * m, t.on ? 1.0f : 0.5f);
-            float lift = sel ? 0 : 7 * scale, rr = 10 * scale;
-            ImVec2 a(p.x, p.y + lift), z(q.x, q.y + bar_pad);  // (down to the cover)
-            bdl->AddRectFilled(a, z, theme_u32(c), rr, ImDrawFlags_RoundCornersTop);
-            bdl->AddRectFilled(ImVec2(a.x + rr * 0.5f, a.y + 2 * scale), ImVec2(z.x - rr * 0.5f, a.y + 4 * scale), IM_COL32(255, 255, 255, 60), 2 * scale);
-            if (!sel)  // (in the book's shade: darker where it goes in)
-                bdl->AddRectFilledMultiColor(ImVec2(a.x, z.y - 8 * scale), z, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 70), IM_COL32(0, 0, 0, 70));
-            if (foc) bdl->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(z.x - 1, z.y - 1), kGold, rr, ImDrawFlags_RoundCornersTop, fmaxf(2, 3 * scale));
-            ty = (a.y + z.y - fs) * 0.5f;
+        if (ov) {  // .tab-btn: a hairline on its left (and the last one's right); shown: white over an orange glow
+            ImU32 sep = ov_col(255, 255, 255, 0.22f);
+            bdl->AddRectFilled(ImVec2(p.x, p.y + 3 * u), ImVec2(p.x + ln, q.y - 10 * u), sep);
+            if (k == ntabs - 1) bdl->AddRectFilled(ImVec2(q.x - ln, p.y + 3 * u), ImVec2(q.x, q.y - 10 * u), sep);
+            if (sel) {
+                float ym = q.y - item_h * 0.58f;
+                ImU32 a28 = ov_col(OV_ACCENT, 0.28f), a06 = ov_col(OV_ACCENT, 0.06f), a0 = ov_col(OV_ACCENT, 0);
+                bdl->AddRectFilledMultiColor(ImVec2(p.x, ym), q, a06, a06, a28, a28);
+                bdl->AddRectFilledMultiColor(p, ImVec2(q.x, ym), a0, a0, a06, a06);
+                bdl->AddRectFilled(ImVec2(p.x, q.y - 2 * u), q, ov_col(OV_ACCENT));
+            }
+            ImFont *f = ImGui::GetFont();
+            float tw = ov_text_w(f, ov_fs, upn[k], 0.06f);
+            ImU32 col = !t.on ? ov_col(110, 112, 117) : sel || hov || foc ? ov_col(255, 255, 255) : ov_col(167, 169, 173);
+            ov_text(bdl, f, ov_fs, ImVec2(p.x + (w - tw) * 0.5f, p.y + (item_h - 8 * u - ov_fs) * 0.5f), col, upn[k], 0.06f);
+            ImGui::EndDisabled();
+            ImGui::PopID();
+            continue;
         } else if (g_theme.light) {  // (the book: the shown tab a gold pill on the red cover, the others cream lettering)
             r = item_h * 0.5f;
             if (sel) bdl->AddRectFilled(p, q, theme_u32(kAccentV), r);
@@ -2415,57 +2409,23 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
             float ly = q.y - fmaxf(3, 5 * scale);
             bdl->AddRectFilled(ImVec2(p.x + (w - lw2) * 0.5f, ly), ImVec2(p.x + (w + lw2) * 0.5f, ly + fmaxf(2, 3 * scale)), kText, 2 * scale);
         }
-        if (foc && !book) bdl->AddRect(ImVec2(p.x + 1, p.y + 1), ImVec2(q.x - 1, q.y - 1), kGold, r, 0, fmaxf(2, 2.5f * scale));
+        if (foc) bdl->AddRect(ImVec2(p.x + 1, p.y + 1), ImVec2(q.x - 1, q.y - 1), kGold, r, 0, fmaxf(2, 2.5f * scale));
         ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0, tr(t.name));
         bdl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + (w - ts.x) * 0.5f, ty),
-                     book ? IM_COL32(255, 247, 228, t.on ? 255 : 140) : !t.on ? kTextOff : g_theme.light ? (sel ? kText : theme_u32(g_theme.CoverText, foc || hov ? 1.0f : 0.85f))
+                     !t.on ? kTextOff : g_theme.light ? (sel ? kText : theme_u32(g_theme.CoverText, foc || hov ? 1.0f : 0.85f))
                                   : sel || foc || hov ? kText : kTextDim, tr(t.name));
         ImGui::EndDisabled();
         ImGui::PopID();
     }
+    if (ov) bdl->AddRectFilled(ImVec2(bp.x, bp.y + item_h), ImVec2(bp.x + bw, bp.y + item_h + ln), ov_col(255, 255, 255, 0.22f));
     ImGui::EndChild();
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
     g_sidebar_focused = focused_tab != -99;
-    // ---- the book: the cover, the pages' edges, two pages and the spine between them (the body's own draw list, under
-    // the dividers; the right page less the live picture)
-    float px0 = 0, px1 = 0, py0 = 0, py1 = 0, mid = 0;
     ImVec2 page_size(0, 0);
     g_book_gutter = 0;
-    if (book) {
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        float bx0 = ImGui::GetItemRectMin().x, bx1 = ImGui::GetItemRectMax().x, by0 = ImGui::GetItemRectMax().y;
-        float by1 = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y - 6 * scale;
-        float cv = 11 * scale, st = 3.5f * scale, rr = 14 * scale;
-        int nl = 3, nr = 9;  // (pages turned / still to turn, as edges at each side)
-        fill_around_hole(dl, ImVec2(bx0 + 4 * scale, by0 + 6 * scale), ImVec2(bx1 - 2 * scale, by1 + 5 * scale), IM_COL32(120, 60, 0, 70), rr);
-        fill_around_hole(dl, ImVec2(bx0, by0), ImVec2(bx1, by1), theme_u32(g_theme.Cover), rr);
-        dl->AddRect(ImVec2(bx0, by0), ImVec2(bx1, by1), IM_COL32(110, 14, 22, 255), rr, 0, fmaxf(1.5f, 2 * scale));
-        float ix0 = bx0 + cv, ix1 = bx1 - cv;
-        py0 = by0 + cv, py1 = by1 - cv;
-        px0 = ix0 + nl * st, px1 = ix1 - nr * st;
-        for (int i = 0; i < nl + nr; i++) {  // the edges: each a strip of paper, a little darker further out
-            float x = i < nl ? ix0 + i * st : px1 + (i - nl) * st;
-            int d = i < nl ? nl - i : i - nl + 1;
-            float k = 1.0f - 0.02f * d;
-            dl->AddRectFilled(ImVec2(x, py0), ImVec2(x + st, py1),
-                              theme_u32(ImVec4(g_theme.Panel.x * k * 0.96f, g_theme.Panel.y * k * 0.95f, g_theme.Panel.z * k * 0.93f, 1)));
-            dl->AddLine(ImVec2(x + (i < nl ? st : 0), py0), ImVec2(x + (i < nl ? st : 0), py1), theme_u32(kTextV, 0.18f), fmaxf(1, 0.8f * scale));
-        }
-        fill_around_hole(dl, ImVec2(px0, py0), ImVec2(px1, py1), theme_u32(kPanelV), 2 * scale);
-        mid = (px0 + px1) * 0.5f;
-        float sh = 22 * scale;  // (the fold's shade, both sides of the spine)
-        ImU32 clear = IM_COL32(74, 47, 29, 0), dark = IM_COL32(74, 47, 29, 46);
-        dl->AddRectFilledMultiColor(ImVec2(mid - sh, py0), ImVec2(mid, py1), clear, dark, dark, clear);
-        dl->AddRectFilledMultiColor(ImVec2(mid, py0), ImVec2(mid + sh, py1), dark, clear, clear, dark);
-        dl->AddLine(ImVec2(mid, py0), ImVec2(mid, py1), IM_COL32(74, 47, 29, 90), fmaxf(1, 1.5f * scale));
-        float pad = 22 * scale;
-        g_book_gutter = 2 * pad + 8 * scale;
-        ImGui::SetCursorScreenPos(ImVec2(px0 + pad, py0 + 16 * scale));
-        page_size = ImVec2(px1 - px0 - 2 * pad, py1 - py0 - 30 * scale);
-    } else {
-        ImGui::Dummy(ImVec2(0, 6 * scale));
-    }
+    if (ov) ImGui::SetCursorScreenPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 36 * u));  // (.options-header's 28 px + .options-body's 8)
+    else ImGui::Dummy(ImVec2(0, 6 * scale));
 
     // ---- the page
     for (int k = 0; k < ntabs; k++) if (tabs[k].id == show) cur = k;
@@ -2494,72 +2454,6 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     if (scroll_test) ImGui::SetScrollY(ImGui::GetScrollMaxY() * (float)atof(scroll_test));
     ImGui::EndChild();
     g_book_gutter = 0;
-    if (book) {  // a new category: a page turns over the spine - forward from the right page, back from the left
-        g_snap_take = true;
-        static int last_k = -1, dir;
-        static double t0 = -10;
-        if (last_k >= 0 && cur != last_k) {
-            dir = cur > last_k ? 1 : -1, t0 = ImGui::GetTime();
-            // the page before: last frame's snapshot (taken before the turning page was drawn), kept while the page
-            // turns; the other slot takes this frame's new page, each frame
-            bool clean = g_snap_frames[g_snap_w] == ImGui::GetFrameCount() - 1;
-            g_snap_old = clean ? g_snap_w : -1;
-            if (clean) g_snap_w = 1 - g_snap_w;
-        }
-        last_k = cur;
-        static const char *hold = getenv("CTOAD_MENU_FLIP_AT");  // (test: hold the turn at this point, 0..1)
-        float t = hold && t0 > 0 ? (float)atof(hold) : (float)((ImGui::GetTime() - t0) / 0.45);
-        if (t >= 0 && t < 1) {
-            float e = t * t * (3 - 2 * t), a = e * 3.14159265f, c = cosf(a), sn = sinf(a);
-            float wr = px1 - mid, wl = mid - px0, s1 = dir > 0 ? 1.0f : -1.0f;  // (s1: the side the page lifts from)
-            bool first = c >= 0;  // (the first half: the page rising; the second: coming down on the other side)
-            float side = first ? s1 : -s1, width = side > 0 ? wr : wl;
-            float ex = mid + side * fabsf(c) * width;  // (its outer edge)
-            float lift = sn * 0.03f * (py1 - py0);
-            bool pics = g_snap_old >= 0 && g_snap_tex[0] && g_snap_tex[1];
-            ImVec2 ds = ImGui::GetIO().DisplaySize;
-            auto uv = [&](float x, float y) { return ImVec2(x / ds.x, y / ds.y); };
-            ImDrawList *fg = ImGui::GetForegroundDrawList();
-            fg->PushClipRect(ImVec2(px0 - 40 * scale, py0 - 40 * scale), ImVec2(px1 + 40 * scale, py1 + 40 * scale));
-            if (pics) {  // the other page stays the old one until the turning page comes down on it
-                ImTextureID old = (ImTextureID)g_snap_tex[g_snap_old];
-                float xa = s1 > 0 ? px0 : (first ? mid : ex), xb = s1 > 0 ? (first ? mid : ex) : px1;
-                if (xb > xa) fg->AddImage(old, ImVec2(xa, py0), ImVec2(xb, py1), uv(xa, py0), uv(xb, py1));
-            }
-            float fade = pics ? 1 : t > 0.88f ? (1 - t) / 0.12f : 1;
-            {   // its shadow on the page it uncovers, beside its edge
-                float sw = 40 * scale * sn;
-                ImU32 d = IM_COL32(60, 30, 10, (int)(80 * fade)), z = IM_COL32(60, 30, 10, 0);
-                if (ex > mid) fg->AddRectFilledMultiColor(ImVec2(ex, py0), ImVec2(fminf(ex + sw, px1), py1), d, z, z, d);
-                else fg->AddRectFilledMultiColor(ImVec2(fmaxf(ex - sw, px0), py0), ImVec2(ex, py1), z, d, d, z);
-            }
-            // the page in strips from the spine out, foreshortened, darker as it stands up and at the fold: its front
-            // the old page it lifts from, its back the new page it comes down as
-            ImTextureID face = pics ? (ImTextureID)g_snap_tex[first ? g_snap_old : g_snap_w] : 0;
-            ImDrawListFlags keep_flags = fg->Flags;
-            fg->Flags &= ~ImDrawListFlags_AntiAliasedFill;  // (no seams between the strips)
-            const int n = 24;
-            for (int i = 0; i < n; i++) {
-                float u0 = (float)i / n, u1 = (float)(i + 1) / n, um = (u0 + u1) * 0.5f;
-                float xa = mid + (ex - mid) * u0, xb = mid + (ex - mid) * u1;
-                float ya0 = py0 - lift * u0, ya1 = py1 + lift * u0, yb0 = py0 - lift * u1, yb1 = py1 + lift * u1;
-                float k = 1.0f - 0.30f * (1 - fabsf(c)) * (0.4f + 0.6f * um) - 0.12f * (1 - um) * sn;
-                if (face) {
-                    float sa = mid + side * u0 * width, sb = mid + side * u1 * width;  // (where on the page)
-                    ImU32 col = IM_COL32((int)(255 * k), (int)(255 * k), (int)(255 * k), 255);
-                    fg->AddImageQuad(face, ImVec2(xa, ya0), ImVec2(xb, yb0), ImVec2(xb, yb1), ImVec2(xa, ya1),
-                                     uv(sa, py0), uv(sb, py0), uv(sb, py1), uv(sa, py1), col);
-                } else {  // (no snapshots - HDR output: a blank page)
-                    ImU32 col = theme_u32(ImVec4(g_theme.Panel.x * k, g_theme.Panel.y * k, g_theme.Panel.z * k, fade));
-                    if (xa <= xb) fg->AddQuadFilled(ImVec2(xa, ya0), ImVec2(xb, yb0), ImVec2(xb, yb1), ImVec2(xa, ya1), col);
-                    else fg->AddQuadFilled(ImVec2(xb, yb0), ImVec2(xa, ya0), ImVec2(xa, ya1), ImVec2(xb, yb1), col);
-                }
-            }
-            fg->Flags = keep_flags;
-            fg->AddLine(ImVec2(ex, py0 - lift), ImVec2(ex, py1 + lift), IM_COL32(74, 47, 29, (int)(90 * fade)), fmaxf(1, 1.2f * scale));
-            fg->PopClipRect();
-        }
-    }
     g_tab_request = -2;
     opt_focus_first(false);  // (a page without option rows: nothing took it)
 }
@@ -2571,7 +2465,7 @@ extern "C" int input_pad_family(void);  // runtime/hle/input.c: 1 Xbox, 2 PlaySt
 // (the start page, setup.mm: its Settings view uses the sidebar too, with its own B / Esc and hint bar)
 bool menu_sidebar_focused(void) { return g_sidebar_was; }
 void menu_focus_sidebar(void) { g_focus_tab = -100, g_focus_frames = 0; }
-float menu_hint_bar_height(float scale) { return ImGui::GetFontSize() * 0.8f + 30 * scale; }
+float menu_hint_bar_height(float scale) { return g_ov ? 30 * ov_unit() : ImGui::GetFontSize() * 0.8f + 30 * scale; }
 static float hint_bar_height(float scale) { return menu_hint_bar_height(scale); }
 // The hint bar's icons (0.4.5, owner 2026-11-18: "actual icons that match the controller or the thing being used"),
 // drawn here - no artwork is shipped: a controller's face buttons as discs (Xbox: the letter in its colour;
@@ -2705,7 +2599,58 @@ static void key_cap(ImDrawList *dl, ImVec2 &at, const char *key, const char *wha
 // mode: 0 the menu in game, 1 the start page's settings, 2 the start page's home (Play / Settings / Exit)
 void menu_hint_bar(float scale, int mode);
 static void hint_bar(float scale, bool in_game) { menu_hint_bar(scale, in_game ? 0 : 1); }
+// The in-game menu's footer (the mockup's .options-footer): the hints centred, 24 px apart, each its key caps (light,
+// 17 px; a controller's own buttons) 7 px before what they do, 13 px text, 12 px under the page. (Owner 2026-12-06: the
+// mockup's Reset All / Reset Category / right-click Back are not added - the hints stay the menu's own.)
+static void hint_bar_ov(float scale) {
+    ImGuiContext *g = ImGui::GetCurrentContext();
+    bool pad = hint_force() >= 0 ? hint_force() < 3 : g->NavInputSource == ImGuiInputSource_Gamepad;
+    int fam = !pad ? 0 : hint_force() >= 0 ? hint_force() : input_pad_family();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImFont *f = ImGui::GetFont();
+    float u = ov_unit(), fs = 13 * u, kh = 17 * u;
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    float w = ImGui::GetContentRegionAvail().x, cy = at.y + 12 * u + 9 * u;
+    const char *back = g_sidebar_focused || !g->NavCursorVisible ? "Close" : "Back";
+    const char *items[4][2];
+    int n = 0;
+    if (pad) {
+        const char *ok = fam == 2 ? "Cross" : "A", *no = fam == 2 ? "Circle" : "B";
+        items[n][0] = fam == 2 ? "L1 / R1" : fam == 1 ? "LB / RB" : "L / R", items[n++][1] = "Category";
+        items[n][0] = ok, items[n++][1] = "Select";
+        items[n][0] = no, items[n++][1] = back;
+    } else {
+        items[n][0] = "Q / E", items[n++][1] = "Category";
+        items[n][0] = "Enter", items[n++][1] = "Select";
+        items[n][0] = "Left / Right", items[n++][1] = "Change";
+        items[n][0] = "Esc", items[n++][1] = back;
+    }
+    // drawn from x 0, then moved to be centred (a controller's icons measure themselves as they are drawn)
+    int v0 = dl->VtxBuffer.Size;
+    float x = 0;
+    for (int i = 0; i < n; i++) {
+        if (i) x += 24 * u;
+        char buf[64];
+        snprintf(buf, sizeof buf, "%s", items[i][0]);
+        for (char *t = buf; t && *t;) {
+            char *sep = strstr(t, " / ");
+            if (sep) *sep = 0;
+            if (pad) { float ih = kh * 1.15f; x += hint_icon(dl, ImVec2(x, cy - ih * 0.5f), ih, t, true, fam, scale); }
+            else x += ov_keycap(dl, ImVec2(x, cy - kh * 0.5f), t, u);
+            if (sep) x += 4 * u;
+            t = sep ? sep + 3 : NULL;
+        }
+        x += 7 * u;
+        const char *what = tr(items[i][1]);
+        dl->AddText(f, fs, ImVec2(x, cy - fs * 0.55f), ov_col(229, 229, 229), what);
+        x += f->CalcTextSizeA(fs, FLT_MAX, 0, what).x;
+    }
+    float dx = at.x + floorf((w - x) * 0.5f);
+    for (int i = v0; i < dl->VtxBuffer.Size; i++) dl->VtxBuffer[i].pos.x += dx;
+    ImGui::Dummy(ImVec2(w, hint_bar_height(scale)));
+}
 void menu_hint_bar(float scale, int mode) {
+    if (g_ov && mode == 0) { hint_bar_ov(scale); return; }
     ImGuiContext *g = ImGui::GetCurrentContext();
     bool pad = hint_force() >= 0 ? hint_force() < 3 : g->NavInputSource == ImGuiInputSource_Gamepad;
     ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -2885,7 +2830,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     const double tw = target_w, th = target_h;
 #endif
     // the zoom: closing done - the picture fills its place again - the menu closes now; opening done - still
-    float zoom = -1;  // (0 the picture in its place in the window .. 1 in the book; -1 no zoom this frame)
+    float zoom = -1;  // (0 the picture in its place in the window .. 1 in the menu; -1 no zoom this frame)
     // (closing done: this frame is still drawn as the zoom's end - the picture over its whole place - and the menu closes
     // after it. Closed here, before drawing, the frame the game had already drawn for the open menu - its picture only
     // in the book's place - showed alone for a frame; owner 2026-12-04)
@@ -2947,6 +2892,27 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImGui::GetStyle().MouseCursorScale = fmaxf(1.0f, scale / 0.68f);
         style_scale = scale;
     }
+    // the in-game menu's look (the owner's mockup) while it is open; the start page and the rest keep the book's palette
+    g_ov = open && !setup && overlay_mode();
+    if (g_ov) theme_overlay();
+    else theme_captain_toad();
+    style_colors();
+#ifndef __APPLE__
+    {   // the menu's language changed (Language > Menu language, or System language while it follows the game's):
+        // its texts and fonts again, at once (owner 2026-12-06: it applied at the next start). Between frames; the
+        // render thread holds the queue here (device.c overlay_draw), which the font upload uses.
+        static int lang_m = -999, lang_g = -999;
+        int lm = g_settings.menu_language, lg = g_settings.language;
+        if (lang_m == -999) lang_m = lm, lang_g = lg;
+        else if (lm != lang_m || lg != lang_g) {
+            lang_m = lm, lang_g = lg;
+            i18n_reload();
+            load_fonts();
+            ImGui_ImplVulkan_CreateFontsTexture();
+            LOG("[i18n] menu language now %s\n", i18n_lang());
+        }
+    }
+#endif
 #ifdef __APPLE__
     ImGui_ImplMetal_NewFrame(rp);
 #else
@@ -3010,7 +2976,18 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
 
     if (open) {
         // dim the game behind the menu - all but the live picture's window onto it (last frame's place)
-        bool hole = g_hole_prev_set = g_hole_set;
+        // The window's size changing (Display mode, a resize): last frame's place for the picture was laid out for the
+        // old size - the game, drawn there this frame (device.c), showed through in the middle of the menu. For a few
+        // frames after a change the menu is painted whole over it; the picture comes back at its new place.
+        static ImVec2 last_size;
+        static int settle;
+        if (io.DisplaySize.x != last_size.x || io.DisplaySize.y != last_size.y) {
+            if (last_size.x > 0) settle = 3;
+            last_size = io.DisplaySize;
+        }
+        bool resized = settle > 0;
+        if (settle > 0) settle--;
+        bool hole = g_hole_prev_set = g_hole_set && !resized;
         memcpy(g_hole_prev, g_hole, sizeof g_hole);
         g_hole_set = false;
         const float *H = g_hole_prev;
@@ -3031,60 +3008,66 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));  // (painted below, around the live picture)
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
-        // (the content out to the screen's edges: a thin margin only - owner 2026-11-21)
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14 * scale, 10 * scale));
+        // (the content out to the screen's edges: a thin margin only - owner 2026-11-21; the mockup: 26 px above, 46 at
+        // the sides, 22 below)
+        float ou = 36 * scale / 13;  // (ov_unit before the menu's font is pushed: its 13 px)
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, g_ov ? ImVec2(46 * ou, 26 * ou) : ImVec2(14 * scale, 10 * scale));
         ImGui::Begin("##menu", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         ImGui::PopStyleVar(3);
         ImGui::PopStyleColor();
         {
             ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
             // (square: the window fills the screen - rounded, the game showed in its corners; owner 2026-11-23)
-            around(ImGui::GetWindowDrawList(), wp, ImVec2(wp.x + ws.x, wp.y + ws.y), theme_u32(book_mode() ? kDeskV : kPanelV), 0);
+            around(ImGui::GetWindowDrawList(), wp, ImVec2(wp.x + ws.x, wp.y + ws.y), theme_u32(kPanelV), 0);
         }
         ImFont *keep_big = g_font_big;  // (the window in the menu's font; header() uses g_font_big)
         g_font_big = g_menu_font_big;
         ImGui::PushFont(g_menu_font);
+        if (g_ov) {  // (owner 2026-12-06: no OPTIONS title - the tabs at the top)
+        } else {
         // header: the crescent and the name, a close X in the corner (B / Esc too), a hairline under them
-        ImGui::PushFont(g_font_big);
-        {
-            float lh = ImGui::GetFontSize(), sz = lh * 1.35f;
-            ImVec2 lp = ImGui::GetCursorScreenPos();
-            // (the icon's pipe, centred on the line)
-            theme_logo(ImGui::GetWindowDrawList(), ImVec2(lp.x, lp.y + lh * 0.5f - sz * 0.5f), sz, IM_COL32(59, 196, 90, 255), 0);  // (the icon's pipe green)
-            ImGui::Dummy(ImVec2(sz, lh));
-            ImGui::SameLine(0, lh * 0.4f);
-            ImGui::TextUnformatted(RT_APP_NAME);
-        }
-        ImGui::PopFont();
-        {
+            ImGui::PushFont(g_font_big);
+            {
+                float lh = ImGui::GetFontSize(), sz = lh * 1.35f;
+                ImVec2 lp = ImGui::GetCursorScreenPos();
+                // (the icon's pipe, centred on the line)
+                theme_logo(ImGui::GetWindowDrawList(), ImVec2(lp.x, lp.y + lh * 0.5f - sz * 0.5f), sz, IM_COL32(59, 196, 90, 255), 0);  // (the icon's pipe green)
+                ImGui::Dummy(ImVec2(sz, lh));
+                ImGui::SameLine(0, lh * 0.4f);
+                ImGui::TextUnformatted(RT_APP_NAME);
+            }
+            ImGui::PopFont();
+            {
 
-            ImGui::SameLine(0, 14 * scale);
-            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetFontSize() * 0.45f));
-            ImGui::TextDisabled("%s", APP_VERSION);
+                ImGui::SameLine(0, 14 * scale);
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetFontSize() * 0.45f));
+                ImGui::TextDisabled("%s", APP_VERSION);
+            }
+            {
+                float bx = 44 * scale;
+                ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - bx);
+                ImVec2 p = ImGui::GetCursorScreenPos();
+                ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+                bool close = ImGui::InvisibleButton("##close", ImVec2(bx, bx));
+                ImGui::PopStyleColor();
+                bool hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+                ImU32 col = theme_u32(kTextV, hot ? 1.0f : 0.85f);
+                float m = bx * 0.3f, t = (hot ? 3.0f : 2.4f) * scale * 1.5f;
+                ImDrawList *dl = ImGui::GetWindowDrawList();
+                if (hot) dl->AddRect(p, ImVec2(p.x + bx, p.y + bx), kText, 4 * scale, 0, 2 * scale);  // (white outline)
+                dl->AddLine(ImVec2(p.x + m, p.y + m), ImVec2(p.x + bx - m, p.y + bx - m), col, t);
+                dl->AddLine(ImVec2(p.x + bx - m, p.y + m), ImVec2(p.x + m, p.y + bx - m), col, t);
+                if (close) set_open(false);
+            }
+            ImGui::Separator();
         }
-        {
-            float bx = 44 * scale;
-            ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - bx);
-            ImVec2 p = ImGui::GetCursorScreenPos();
-            ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
-            bool close = ImGui::InvisibleButton("##close", ImVec2(bx, bx));
-            ImGui::PopStyleColor();
-            bool hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-            ImU32 col = theme_u32(kTextV, hot ? 1.0f : 0.85f);
-            float m = bx * 0.3f, t = (hot ? 3.0f : 2.4f) * scale * 1.5f;
-            ImDrawList *dl = ImGui::GetWindowDrawList();
-            if (hot) dl->AddRect(p, ImVec2(p.x + bx, p.y + bx), kText, 4 * scale, 0, 2 * scale);  // (white outline)
-            dl->AddLine(ImVec2(p.x + m, p.y + m), ImVec2(p.x + bx - m, p.y + bx - m), col, t);
-            dl->AddLine(ImVec2(p.x + bx - m, p.y + m), ImVec2(p.x + m, p.y + bx - m), col, t);
-            if (close) set_open(false);
-        }
-        ImGui::Separator();
 
         bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), typing = ui_text_busy();
         float hint_h = hint_bar_height(scale);
         ImGui::BeginChild("##body", ImVec2(0, -hint_h), ImGuiChildFlags_None, ImGuiWindowFlags_NavFlattened);
         tabs_body(scale, NULL);
         ImGui::EndChild();
+        if (g_ov) ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y);  // (the footer right under it)
         hint_bar(scale, true);
             quit_dialog(scale);
         // B / Esc (not the one that ends typing: typing is from the frame before, so it's still true the frame a field
@@ -3109,14 +3092,12 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(), cb, enc);
     [enc endEncoding];
 #else
-    {   // inside the window image's rendering. The book: the menu, a snapshot of it (device.c), then the foreground layer
-        // (the turning page, drawn from the snapshots)
+    {   // inside the window image's rendering. The zoom: the menu, the black veil and the picture, then the foreground layer
         ImDrawData *dd = ImGui::GetDrawData();
         ImDrawList *fgl = ImGui::GetForegroundDrawList();
-        if (!g_snap_take && zoom < 0) {
+        if (zoom < 0) {
             ImGui_ImplVulkan_RenderDrawData(dd, (VkCommandBuffer)cmd);
         } else {
-            g_snap_take = false;
             int fi = -1;
             for (int i = 0; i < dd->CmdLists.Size; i++) if (dd->CmdLists[i] == fgl) fi = i;
             ImDrawData back = *dd;
@@ -3126,14 +3107,11 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
                 back.TotalVtxCount -= fgl->VtxBuffer.Size, back.TotalIdxCount -= fgl->IdxBuffer.Size;
             }
             ImGui_ImplVulkan_RenderDrawData(&back, (VkCommandBuffer)cmd);
-            uint64_t tex[2];
-            if (vk_menu_snapshot(g_snap_w, tex)) g_snap_tex[0] = tex[0], g_snap_tex[1] = tex[1], g_snap_frames[g_snap_w] = ImGui::GetFrameCount();
-            else g_snap_tex[0] = g_snap_tex[1] = 0;
             float full[4];
             vk_picture_place(full);
             if (zoom >= 0 && open && g_hole_set && full[2] > 0 && full[3] > 0) {
-                // the zoom: black over the menu, less as the picture comes into the book, then the picture between its
-                // place in the window and its place in the book
+                // the zoom: black over the menu, less as the picture comes into the menu, then the picture between its
+                // place in the window and its place in the menu
                 static ImDrawList *veil;
                 if (!veil) veil = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
                 veil->_ResetForNewFrame();

@@ -21,6 +21,8 @@ static std::string g_lang = "en", g_all;
 static FILE *g_dump;
 static std::unordered_set<std::string> g_dumped;
 static std::mutex g_dump_mx;
+static std::mutex g_made_mx;
+static std::unordered_map<std::string, std::string> g_made;  // (tr: texts with a value in brackets, made while running)
 
 static std::string unescape(const std::string &s) {
     std::string o;
@@ -62,12 +64,26 @@ static bool load(const char *code) {
     return n > 0;
 }
 
-static void init(void) {
-    if (const char *d = getenv("CTOAD_I18N_DUMP")) g_dump = fopen(d, "ab");
+static void pick(void) {
     int m = g_settings.menu_language;
     // (Auto: the game's text language - for the Brazilian translation, which replaces en-US, Brazilian Portuguese)
     const char *want = m > 0 && m < N_LANGUAGES ? g_language_codes[m] : g_settings.language == LANG_PT_BR ? "pt-BR" : settings_language();
     if (want && strcmp(want, "en") && strncmp(want, "en-", 3) && load(want)) g_lang = want;
+}
+static void init(void) {
+    if (const char *d = getenv("CTOAD_I18N_DUMP")) g_dump = fopen(d, "ab");
+    pick();
+}
+// The menu's language changed (owner 2026-12-06: at once, not at the next start): the texts again. On the render
+// thread, between ImGui frames (texts from tr() are only held within a frame).
+extern "C" void i18n_reload(void) {
+    std::call_once(g_once, init);
+    g_tr.clear(), g_all.clear(), g_lang = "en";
+    {
+        std::lock_guard<std::mutex> l(g_made_mx);
+        g_made.clear();
+    }
+    pick();
 }
 
 static void fmt_convs(const char *s, char *out, size_t n) {  // (the conversions of a printf format, e.g. "sdf")
@@ -109,11 +125,9 @@ extern "C" const char *tr(const char *en) {
     if (br && br > en) {
         auto p = g_tr.find(std::string(en, br));
         if (p != g_tr.end()) {
-            static std::mutex mx;
-            static std::unordered_map<std::string, std::string> made;
-            std::lock_guard<std::mutex> l(mx);
-            auto m = made.find(en);
-            if (m == made.end()) m = made.emplace(en, p->second + br).first;
+            std::lock_guard<std::mutex> l(g_made_mx);
+            auto m = g_made.find(en);
+            if (m == g_made.end()) m = g_made.emplace(en, p->second + br).first;
             return m->second.c_str();
         }
     }

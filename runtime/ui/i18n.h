@@ -15,6 +15,8 @@ const char *tr_fmt(const char *en);
 const char *i18n_lang(void);
 // every translated text, one after another (the font's glyphs for it are made from these); NULL: English
 const char *i18n_all_text(void);
+// the menu's language setting changed: load its texts again (render thread, between frames; menu.mm rebuilds the fonts)
+void i18n_reload(void);
 #ifdef __cplusplus
 }
 #endif

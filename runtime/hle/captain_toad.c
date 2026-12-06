@@ -495,6 +495,15 @@ void ct_settings(void) {  // (also after the menu's Restore defaults)
     g_settings.grade_highlights = g_settings.grade_shadows = g_settings.grade_contrast = 50;
     g_settings.grade_saturation = g_settings.grade_highlight_sat = g_settings.grade_bloom = 50;
     g_settings.grade_blowout = g_settings.grade_flare = 0;
+    // (owner 2026-12-06: not in the menu - Discord, and the Performance tab's experimental options, at their defaults)
+    g_settings.discord_presence = false;
+    g_settings.early_fences = 1;           // (Early frame hand-off: always on)
+    g_settings.memory = MEMORY_NORMAL;     // (Memory use: Normal)
+    g_settings.low_gpu_memory = false;
+    g_settings.warmup = WARMUP_AUTO;       // (Warm-up at start: Short)
+    g_settings.record_thread = -1;         // (Auto: off - exec.c dq_enabled)
+    g_settings.shader_known_only = false;
+    g_settings.shader_preload = false;
 }
 
 // The touch pointer's states on the DualSense's R2 trigger (renhdrum.c triggers_frame): DrcTouchPointer's nerves, as

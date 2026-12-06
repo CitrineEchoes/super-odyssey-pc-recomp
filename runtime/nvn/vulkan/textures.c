@@ -1548,8 +1548,15 @@ static VkCompareOp compare_op(uint32_t f) {
     }
 }
 
+// The menu's Anisotropic filtering and Texture detail change during play (owner 2026-12-06; they applied at the next
+// start): a change makes a new generation, and each game sampler is made again - as the settings say now - the next
+// time a draw uses it. (The game's samplers are looked up at every draw; the old VkSamplers stay in the cache below.)
+static _Atomic uint32_t g_sampler_gen = 1;
+void vk_samplers_settings_changed(void) { g_sampler_gen++; }
+
 VkSampler vk_sampler(NvnSamplerDesc *d) {
-    if (d->backend) return (VkSampler)d->backend;
+    uint32_t gen = g_sampler_gen;
+    if (d->backend && d->backend_gen == gen) return (VkSampler)d->backend;
     VkSamplerCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     si.magFilter = d->mag_filter == 1 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
     uint32_t mf = d->min_filter;
@@ -1574,12 +1581,14 @@ VkSampler vk_sampler(NvnSamplerDesc *d) {
     if (si.maxLod < si.minLod) si.maxLod = si.minLod;
     si.mipLodBias = d->lod_bias;
     if (d->max_aniso > 1) { si.anisotropyEnable = VK_TRUE; si.maxAnisotropy = fminf(d->max_aniso, 16); }
-    {   // Anisotropic filtering setting (menu, Video: 2x-16x; read at start): surface textures - filtered both ways,
+    {   // Anisotropic filtering setting (menu, Graphics: 2x-16x; changes during play): surface textures - filtered both ways,
         // mipmapped, tiling (repeat / mirrored repeat) and no depth compare - get at least that level, so ground and
         // walls at a shallow angle stay sharp into the distance. Shadow maps, data maps and screen-sized buffers (clamped,
         // not mipmapped or compared) keep the game's setting, as TOTK's recomp does.
-        static int level = -1;
-        if (level < 0) level = settings_aniso_at_start() && g_vk.feat_aniso ? settings_aniso_at_start() : 0;
+        static int env = -2;  // (tests: CTOAD_ANISO=0 / 2 / 4 / 8 / 16)
+        if (env == -2) env = getenv("CTOAD_ANISO") ? atoi(getenv("CTOAD_ANISO")) : -1;
+        int level = env >= 0 ? env : g_settings.aniso;
+        if ((level != 2 && level != 4 && level != 8 && level != 16) || !g_vk.feat_aniso) level = 0;
         bool tiles = false;
         for (int i = 0; i < 2; i++)
             tiles |= modes[i] == VK_SAMPLER_ADDRESS_MODE_REPEAT || modes[i] == VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
@@ -1588,12 +1597,11 @@ VkSampler vk_sampler(NvnSamplerDesc *d) {
             float lv = fminf((float)level, g_vk.props.limits.maxSamplerAnisotropy);
             if (!si.anisotropyEnable || si.maxAnisotropy < lv) { si.anisotropyEnable = VK_TRUE; si.maxAnisotropy = lv; }
         }
-        // Texture detail (settings texture_detail, read at start; CTOAD_TEX_BIAS=<f> for tests): the same surface
+        // Texture detail (settings texture_detail, changes during play; CTOAD_TEX_BIAS=<f> for tests): the same surface
         // textures pick a sharper mip level - 0.5 (High) or 1 (Ultra) level - so they stay crisp at a distance and at
         // high resolutions. (More shimmer on fine patterns without anti-aliasing.)
-        static float bias = 1;
-        if (bias > 0) bias = getenv("CTOAD_TEX_BIAS") ? -fabsf((float)atof(getenv("CTOAD_TEX_BIAS")))
-                           : g_settings.texture_detail == 2 ? -1.0f : g_settings.texture_detail == 1 ? -0.5f : 0.0f;
+        float bias = getenv("CTOAD_TEX_BIAS") ? -fabsf((float)atof(getenv("CTOAD_TEX_BIAS")))
+                   : g_settings.texture_detail == 2 ? -1.0f : g_settings.texture_detail == 1 ? -0.5f : 0.0f;
         if (bias < 0 && mf >= 2 && si.minFilter == VK_FILTER_LINEAR && tiles && !d->compare_mode)
             si.mipLodBias = fmaxf(si.mipLodBias + bias, -4.0f);
     }
@@ -1659,6 +1667,7 @@ VkSampler vk_sampler(NvnSamplerDesc *d) {
     }
     pthread_mutex_unlock(&lock);
     d->backend = (void *)s;
+    d->backend_gen = gen;
     return s;
 }
 

@@ -55,6 +55,7 @@ typedef struct {
     float lod_min, lod_max, lod_bias, max_aniso;
     float border[4];
     void *backend;
+    uint32_t backend_gen;  // (vulkan/textures.c: the sampler settings' generation backend was made for)
 } NvnSamplerDesc;
 
 typedef struct {
