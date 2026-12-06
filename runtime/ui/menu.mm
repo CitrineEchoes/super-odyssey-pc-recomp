@@ -16,6 +16,7 @@ extern "C" void input_controller_style_changed(void);  // (hle/input.c: Controls
 #include <atomic>
 #include <algorithm>
 #include <vector>
+#include <unordered_map>
 
 #include "imgui.h"
 #include "option_rows.h"
@@ -2293,6 +2294,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
         const char *rk = padsrc ? (fam == 2 ? "R1" : fam == 1 ? "RB" : "R") : "E";
         float ih = fs0 * 1.05f, iy = bp.y + (item_h - ih) * 0.5f;
         auto icon_w = [&](const char *tok) {  // (hint_icon's own widths, to place the right one)
+            if (float pw = menu_prompt_icon(NULL, ImVec2(0, 0), ih, tok, padsrc ? fam : -1)) return pw;
             ImFont *f = ImGui::GetFont();
             if (padsrc) return fmaxf(f->CalcTextSizeA(ih * 0.6f, FLT_MAX, 0, tok).x + ih * 0.6f, ih * 1.25f);
             return fmaxf(f->CalcTextSizeA(ih * 0.62f, FLT_MAX, 0, tok).x + ih * 0.56f, ih);
@@ -2481,7 +2483,111 @@ static int hint_force(void) {
     }
     return v;
 }
+// ---- Button prompt pictures (owner 2026-12-06): Kenney's Input Prompts 1.5 (CC0, runtime/ui/prompts - only the ones
+// the menu uses, the 128 px "Double" set), in place of the drawn icons below where there is one. Each is read once
+// (SDL_LoadPNG), cut to its opaque part, and made at each height it is drawn at by averaging the source's pixels into
+// the target's (alpha-weighted: no dark fringe), so it stays sharp at any menu size without mipmaps.
+extern "C" bool input_pad_is_deck(void);  // (runtime/hle/input.c)
+#ifndef __APPLE__
+extern "C" uint64_t vk_imgui_texture_rgba(const void *rgba, int w, int h);  // (nvn/vulkan/imgui_glue.cpp)
+#endif
+static const char *prompt_file(const char *tok, int fam) {
+    if (fam < 0) {  // the keyboard
+        static const char *const k[][2] = {{"Q", "keyboard_q"}, {"E", "keyboard_e"}, {"Enter", "keyboard_enter"},
+            {"Esc", "keyboard_escape"}, {"Tab", "keyboard_tab"}, {"F11", "keyboard_f11"}, {"Alt", "keyboard_alt"},
+            {"Left", "keyboard_arrow_left"}, {"Right", "keyboard_arrow_right"}, {"Up", "keyboard_arrow_up"},
+            {"Down", "keyboard_arrow_down"}};
+        for (auto &e : k) if (!strcmp(tok, e[0])) return e[1];
+        return NULL;
+    }
+    bool ok = !strcmp(tok, "A") || !strcmp(tok, "Cross"), no = !strcmp(tok, "B") || !strcmp(tok, "Circle");
+    bool lb = !strcmp(tok, "L") || !strcmp(tok, "LB") || !strcmp(tok, "L1");
+    bool rb = !strcmp(tok, "R") || !strcmp(tok, "RB") || !strcmp(tok, "R1");
+    bool menu = !strcmp(tok, "Menu") || !strcmp(tok, "Options") || !strcmp(tok, "Plus");
+    if (fam == 2) return ok ? "playstation_button_color_cross" : no ? "playstation_button_color_circle" : lb ? "playstation_trigger_l1"
+                       : rb ? "playstation_trigger_r1" : menu ? "playstation5_button_options" : NULL;
+    if (input_pad_is_deck()) return ok ? "steamdeck_button_a" : no ? "steamdeck_button_b" : lb ? "steamdeck_button_l1"
+                                  : rb ? "steamdeck_button_r1" : menu ? "steamdeck_button_options" : NULL;
+    if (fam == 1) return ok ? "xbox_button_color_a" : no ? "xbox_button_color_b" : lb ? "xbox_lb" : rb ? "xbox_rb"
+                       : menu ? "xbox_button_menu" : NULL;
+    return ok ? "switch_button_a" : no ? "switch_button_b" : lb ? "switch_button_l" : rb ? "switch_button_r"
+         : menu ? "switch_button_plus" : NULL;
+}
+float menu_prompt_icon(ImDrawList *dl, ImVec2 at, float h, const char *tok, int fam) {
+#ifdef __APPLE__
+    (void)dl, (void)at, (void)h, (void)tok, (void)fam;
+    return 0;  // (no texture upload here on the Metal backend: the drawn icons)
+#else
+    const char *name = prompt_file(tok, fam);
+    if (!name || h < 4) return 0;
+    struct Src { std::vector<uint32_t> px; int w = 0, h = 0; bool ok = false; };  // (the opaque part, RGBA)
+    static std::unordered_map<std::string, Src> srcs;
+    auto it = srcs.find(name);
+    if (it == srcs.end()) {
+        Src sr;
+        char rel[96], dev[128], path[1100];
+        snprintf(rel, sizeof rel, "prompts/%s.png", name);
+        snprintf(dev, sizeof dev, "runtime/ui/prompts/%s.png", name);
+        if (rt_resource(rel, dev, path, sizeof path))
+            if (SDL_Surface *s0 = SDL_LoadPNG(path)) {
+                if (SDL_Surface *s = SDL_ConvertSurface(s0, SDL_PIXELFORMAT_ABGR8888)) {
+                    int x0 = s->w, y0 = s->h, x1 = -1, y1 = -1;
+                    for (int y = 0; y < s->h; y++)
+                        for (int x = 0; x < s->w; x++)
+                            if (((uint32_t *)((uint8_t *)s->pixels + y * s->pitch))[x] >> 24 > 8)
+                                x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+                    if (x1 >= x0) {
+                        sr.w = x1 - x0 + 1, sr.h = y1 - y0 + 1;
+                        sr.px.resize((size_t)sr.w * sr.h);
+                        for (int y = 0; y < sr.h; y++)
+                            memcpy(&sr.px[(size_t)y * sr.w], (uint8_t *)s->pixels + (y + y0) * s->pitch + x0 * 4, sr.w * 4);
+                        sr.ok = true;
+                    }
+                    SDL_DestroySurface(s);
+                }
+                SDL_DestroySurface(s0);
+            }
+        if (!sr.ok) LOG("[menu] button prompt %s: not found or unreadable\n", name);
+        it = srcs.emplace(name, std::move(sr)).first;
+    }
+    const Src &sr = it->second;
+    if (!sr.ok) return 0;
+    int th = (int)lroundf(h), tw = std::max(1, (int)lroundf((float)sr.w * th / sr.h));
+    if (!dl) return (float)tw;
+    struct Made { uint64_t tex; };
+    static std::unordered_map<std::string, Made> made;  // (name@height)
+    std::string key = std::string(name) + "@" + std::to_string(th);
+    auto m = made.find(key);
+    if (m == made.end()) {
+        std::vector<uint32_t> out((size_t)tw * th);
+        for (int y = 0; y < th; y++)
+            for (int x = 0; x < tw; x++) {  // (the source box this pixel covers, averaged; colour weighted by alpha)
+                float fx0 = (float)x * sr.w / tw, fx1 = (float)(x + 1) * sr.w / tw;
+                float fy0 = (float)y * sr.h / th, fy1 = (float)(y + 1) * sr.h / th;
+                double r = 0, g = 0, b = 0, a = 0, wsum = 0;
+                for (int sy = (int)fy0; sy < (int)ceilf(fy1) && sy < sr.h; sy++)
+                    for (int sx = (int)fx0; sx < (int)ceilf(fx1) && sx < sr.w; sx++) {
+                        float wx = fminf(fx1, sx + 1.0f) - fmaxf(fx0, (float)sx), wy = fminf(fy1, sy + 1.0f) - fmaxf(fy0, (float)sy);
+                        float wgt = fmaxf(0, wx) * fmaxf(0, wy);
+                        uint32_t p = sr.px[(size_t)sy * sr.w + sx];
+                        double pa = (p >> 24) / 255.0 * wgt;
+                        r += (p & 255) * pa, g += (p >> 8 & 255) * pa, b += (p >> 16 & 255) * pa, a += pa, wsum += wgt;
+                    }
+                uint32_t A = wsum > 0 ? (uint32_t)lround(a / wsum * 255) : 0;
+                uint32_t R = a > 0 ? (uint32_t)lround(r / a) : 0, G = a > 0 ? (uint32_t)lround(g / a) : 0, B = a > 0 ? (uint32_t)lround(b / a) : 0;
+                out[(size_t)y * tw + x] = R | G << 8 | B << 16 | A << 24;
+            }
+        m = made.emplace(key, Made{vk_imgui_texture_rgba(out.data(), tw, th)}).first;
+    }
+    if (!m->second.tex) return 0;
+    ImVec2 p0(floorf(at.x + 0.5f), floorf(at.y + 0.5f));  // (on whole pixels: one texel a pixel)
+    dl->AddImage((ImTextureID)m->second.tex, p0, ImVec2(p0.x + tw, p0.y + th));
+    return (float)tw;
+#endif
+}
+
 static float hint_icon(ImDrawList *dl, ImVec2 at, float h, const char *tok, bool pad, int fam, float scale) {
+    if (float pw = menu_prompt_icon(dl, at, h, tok, pad ? fam : -1)) return pw;
     ImFont *f = ImGui::GetFont();
     const ImU32 dark = IM_COL32(22, 22, 26, 255), light = IM_COL32(236, 236, 240, 255), rim = IM_COL32(236, 236, 240, 90);
     float r = h * 0.5f, th = fmaxf(1.5f, h * 0.085f);

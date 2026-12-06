@@ -109,7 +109,12 @@ static inline void ov_text(ImDrawList *dl, ImFont *f, float size, ImVec2 at, ImU
 }
 // a light key cap (.keycap: 17 px high, at least 17 wide, #e6e6e6, dark bold 11 px; .wide for words: 10.5 px), its
 // top-left at `at`; arrows ("Left" / "Right" / "Up" / "Down") drawn as triangles. Returns its width.
+// menu.mm: a button prompt picture (runtime/ui/prompts, Kenney's Input Prompts, CC0) for a hint token ("A", "Cross",
+// "LB", "Q", "Enter", "Left"...) - fam -1 the keyboard, else input_pad_family's - `h` high with its top-left at `at`
+// (dl NULL: measured only). Returns its width, 0 when there's no picture for it (the drawn one is used instead).
+float menu_prompt_icon(ImDrawList *dl, ImVec2 at, float h, const char *tok, int fam);
 static inline float ov_keycap(ImDrawList *dl, ImVec2 at, const char *tok, float u) {
+    if (float pw = menu_prompt_icon(dl, at, 17 * u, tok, -1)) return pw;  // (Kenney's key caps: owner 2026-12-06)
     ImFont *f = ImGui::GetFont();
     int arrow = !strcmp(tok, "Left") ? 0 : !strcmp(tok, "Right") ? 1 : !strcmp(tok, "Up") ? 2 : !strcmp(tok, "Down") ? 3 : -1;
     bool wide = arrow < 0 && strlen(tok) > 1;

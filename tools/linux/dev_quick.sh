@@ -18,6 +18,7 @@ podman run --rm ${PODMAN_RUN_OPTS:-} --arch amd64 -v "$PWD:/src" -w /src "$IMG" 
     /src/build/linux/x86_64/game/CaptainToadRecomp
 cp "$L/game/CaptainToadRecomp" "$A/usr/bin/CaptainToadRecomp"
 mkdir -p "$A/usr/bin/lang" && cp runtime/ui/lang/*.txt "$A/usr/bin/lang/"  # (the menu's translations)
+mkdir -p "$A/usr/bin/prompts" && cp runtime/ui/prompts/* "$A/usr/bin/prompts/"  # (the menu's button prompts, Kenney CC0)
 mkdir -p "$A/usr/bin/fsr2" && cp third_party/fsr2/shaders/* third_party/fsr2/LICENSE.txt "$A/usr/bin/fsr2/"  # (FSR 2)
 [ -f build/renhdrum/librenhdrum.so ] && cp build/renhdrum/librenhdrum.so "$A/usr/bin/"  # (RenHDrum: tools/fetch_renhdrum.sh)
 cp data/pipeline-seed.bin.zst data/shader-variants.bin data/shader-fills.bin data/prep-index.bin "$A/usr/bin/"  # (as package.sh: the shader preparation's lists)

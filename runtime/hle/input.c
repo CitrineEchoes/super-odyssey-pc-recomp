@@ -727,6 +727,7 @@ bool input_user_blocked(const SDL_Event *e) {
 // Controller family for the button prompts (runtime/nvn/texpatch.c): 0 Nintendo / other / none, 1 Xbox, 2 PlayStation.
 // CTOAD_PAD_TYPE=xbox|playstation|nintendo pretends one is attached (tests).
 static _Atomic int pad_family;
+static _Atomic bool pad_deck;  // (note_family: the Steam Deck's own controls - the menu's Steam Deck button prompts)
 // The style the game is told player 1 holds: a Pro Controller (FullKey, 1) - unless the active controller is a pair
 // of Joy-Cons (SDL combines them into one gamepad): then JoyDual (4), so the game's own text and motion are a Joy-Con
 // pair's. A single Joy-Con stays FullKey (SDL turns it sideways into a small full controller). The game hears of a
@@ -750,13 +751,27 @@ static void note_family(void) {
     int f = input_controller_family(pad);
     if (f != pad_family) LOG("[input] button prompts: %s controller\n", f == 1 ? "Xbox" : f == 2 ? "PlayStation" : "Nintendo / other");
     pad_family = f;
+    // the Steam Deck: its own controller (0x28de/0x1205, "Steam Deck"), or Steam's virtual controller on a Deck
+    // (Steam sets SteamDeck=1 there)
+    bool deck = false;
+    if (pad) {
+        uint16_t v = SDL_GetGamepadVendor(pad), pr = SDL_GetGamepadProduct(pad);
+        const char *n = SDL_GetGamepadName(pad), *e = getenv("SteamDeck");
+        deck = (v == 0x28de && pr == 0x1205) || (n && strstr(n, "Steam Deck")) || (v == 0x28de && e && !strcmp(e, "1"));
+    }
+    pad_deck = deck;
     note_style();
+}
+// the active controller is the Steam Deck's own (CTOAD_PAD_TYPE=deck: as if it were, for tests)
+bool input_pad_is_deck(void) {
+    const char *e = getenv("CTOAD_PAD_TYPE");
+    return e ? !strcmp(e, "deck") : pad_deck;
 }
 int input_pad_family(void) {
     static int env = -2;
     if (env == -2) {
         const char *e = getenv("CTOAD_PAD_TYPE");
-        env = !e ? -1 : !strcmp(e, "xbox") ? 1 : !strcmp(e, "playstation") || !strcmp(e, "ps") ? 2 : 0;
+        env = !e ? -1 : !strcmp(e, "xbox") || !strcmp(e, "deck") ? 1 : !strcmp(e, "playstation") || !strcmp(e, "ps") ? 2 : 0;
     }
     return env >= 0 ? env : pad_family;
 }
