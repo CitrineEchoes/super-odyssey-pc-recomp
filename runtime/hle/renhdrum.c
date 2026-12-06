@@ -192,8 +192,8 @@ void renhdrum_frame(void) {
     uint32_t id = input_primary_id(), have = atomic_load(&driven_id);
     SDL_Gamepad *p = id ? SDL_GetGamepadFromID(id) : NULL;
     bool ds = p && SDL_GetGamepadType(p) == SDL_GAMEPAD_TYPE_PS5;
-    if (have && (have != id || !ds || strength() != volume)) stop(), have = 0;
     static uint32_t tried;  // (a controller it didn't open: not again until another is player 1)
+    if (have && (have != id || !ds || strength() != volume)) stop(), have = 0, tried = 0;  // (a new strength: again)
     if (!have && ds && tried != id) { tried = id; start(p); }
     if (!ds) tried = 0;
     if (atomic_load(&driven_id) && wired && !stream && plat_now_ns() - audio_tried_ns > 2000000000ull) {
