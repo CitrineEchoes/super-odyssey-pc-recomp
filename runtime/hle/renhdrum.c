@@ -13,6 +13,7 @@
 // adaptive triggers: speaker 0, no trigger blocks, the plain 0x32 report). Strength: Controls > Vibration strength
 // (the library's volume); Vibration off sends nothing. SDL's rumble is stopped on the controller while the library
 // drives it. CTOAD_RENHDRUM=0 turns it off; CTOAD_LOG_RUMBLE=1 logs what it does.
+// Captain Toad's touch pointer on the R2 trigger: triggers_frame.
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdatomic.h>
@@ -22,6 +23,7 @@
 #include "../../third_party/renhdrum/renhdrum.h"
 #include "../rt.h"
 #include "../settings.h"
+#include "renhdrum_ct.h"
 
 uint32_t input_primary_id(void);
 
@@ -33,6 +35,12 @@ static struct {
     int32_t (*speaker)(RenHdcDualSenseDsp *dsp, int32_t percent);
     int32_t (*fill)(RenHdcDualSenseDsp *dsp, float *out_interleaved_4ch, size_t frame_count);
     int32_t (*bt_report)(RenHdcDualSenseDsp *dsp, uint8_t buffer_length, uint8_t *out_report142);
+    RenHdcTriggerPreset *(*preset_create)(void);
+    void (*preset_destroy)(RenHdcTriggerPreset *h);
+    void (*preset_set)(RenHdcTriggerPreset *h, uint8_t preset_id, float level, uint32_t now_ms);
+    void (*preset_strength)(RenHdcTriggerPreset *h, int32_t percent);
+    int32_t (*preset_tick)(RenHdcTriggerPreset *h, uint32_t now_ms, uint8_t *out11);
+    int32_t (*trigger_block)(int32_t is_right, const uint8_t *effect11_or_null, uint8_t *out47);
 } rh;
 static int loaded = -1;  // (-1 not tried yet, 0 missing, 1 loaded)
 
@@ -72,6 +80,12 @@ static bool load(void) {
     SYM(speaker, "renhdrum_dualsense_dsp_set_speaker");
     SYM(fill, "renhdrum_dualsense_dsp_fill_f32");
     SYM(bt_report, "renhdrum_dualsense_dsp_build_bt_report");
+    SYM(preset_create, "renhdrum_trigger_preset_create");
+    SYM(preset_destroy, "renhdrum_trigger_preset_destroy");
+    SYM(preset_set, "renhdrum_trigger_preset_set");
+    SYM(preset_strength, "renhdrum_trigger_preset_set_strength");
+    SYM(preset_tick, "renhdrum_trigger_preset_tick");
+    SYM(trigger_block, "renhdrum_hd_haptics_trigger_block");
 #undef SYM
     uint32_t v = rh.version ? rh.version() : 0;
     if (!rh.create || !rh.destroy || !rh.half_target || !rh.speaker || !rh.fill || !rh.bt_report || !RENHDRUM_ABI_COMPATIBLE(v)) {
@@ -149,8 +163,75 @@ static bool audio_open(void) {
     return true;
 }
 
+// Captain Toad: the R2 trigger answers the touch pointer (ZR, the Wii U's touch screen) - the game's own pointer states,
+// reported by captain_toad.c's hooks on DrcTouchPointer's nerves (renhdrum_ct_pointer): a tap on something knocks the
+// trigger back, holding an enemy or a platform still weighs on it, stroking or a burn rumbles in it, grabbing knocks,
+// a throw kicks. The library's trigger presets (its safety caps and soft releases), sent with SDL_SendGamepadEffect
+// from this thread only. Not on the Switch (no adaptive triggers): CTOAD_CT_TRIGGERS=0 turns it off; Vibration off
+// too; the strength follows Vibration strength.
+static _Atomic int tp_state;          // (the pointer's state, last reported; RH_TP_*)
+static _Atomic uint64_t tp_ns;        // (when)
+static _Atomic int tp_shot;           // a state just entered with a one-shot effect, for the event thread (0: none)
+static RenHdcTriggerPreset *tri;      // (the event thread's)
+static bool tri_sent;                 // (an effect sent since the last release)
+static const struct { const char *name; uint8_t preset; float level; bool shot; } tp_fx[] = {
+    [RH_TP_KNOCK] = {"knock", RENHDRUM_TRIG_KNOCK, 1.0f, true},
+    [RH_TP_HOLD] = {"hold", RENHDRUM_TRIG_HEAVY_LOAD, 0.6f, false},
+    [RH_TP_STROKE] = {"stroke", RENHDRUM_TRIG_ENGINE_ROUGH, 0.35f, false},
+    [RH_TP_BURN] = {"burn", RENHDRUM_TRIG_ENGINE_ROUGH, 0.7f, false},
+    [RH_TP_GRAB_START] = {"grab", RENHDRUM_TRIG_KNOCK, 0.6f, true},
+    [RH_TP_GRAB] = {"carry", RENHDRUM_TRIG_HEAVY_LOAD, 0.35f, false},
+    [RH_TP_THROW] = {"throw", RENHDRUM_TRIG_IMPACT_PULSE, 0.7f, true},
+};
+static int triggers_on = -1;
+
+// The game's thread, each frame a pointer is in one of those states (captain_toad.c)
+void renhdrum_ct_pointer(int state) {
+    if (state <= 0 || state >= (int)(sizeof tp_fx / sizeof tp_fx[0])) return;
+    uint64_t now = plat_now_ns();
+    if (atomic_exchange(&tp_state, state) != state || now - atomic_load(&tp_ns) > 100000000ull)  // (entered)
+        if (tp_fx[state].shot) atomic_store(&tp_shot, state);
+    atomic_store(&tp_ns, now);
+}
+
+static void triggers_release(SDL_Gamepad *p) {
+    if (tri) { rh.preset_destroy(tri); tri = NULL; }
+    if (!tri_sent) return;
+    uint8_t block[RENHDRUM_DS5_EFFECTS_SIZE];
+    if (p && rh.trigger_block(1, NULL, block) == 0) SDL_SendGamepadEffect(p, block, sizeof block);
+    tri_sent = false;
+}
+
+static void triggers_frame(SDL_Gamepad *p) {
+    if (triggers_on < 0) {
+        const char *e = getenv("CTOAD_CT_TRIGGERS");
+        triggers_on = game_is_captain_toad() && !(e && !atoi(e)) && rh.preset_create && rh.preset_destroy && rh.preset_set &&
+                      rh.preset_strength && rh.preset_tick && rh.trigger_block;
+        if (triggers_on) LOG("[rumble] RenHDrum: the R2 trigger answers the touch pointer (CTOAD_CT_TRIGGERS=0: off)\n");
+    }
+    if (!triggers_on || !g_settings.rumble) { triggers_release(p); atomic_store(&tp_shot, 0); return; }
+    if (!tri && !(tri = rh.preset_create())) return;
+    rh.preset_strength(tri, volume);
+    uint32_t ms = (uint32_t)SDL_GetTicks();
+    int shot = atomic_exchange(&tp_shot, 0), st = atomic_load(&tp_state);
+    bool now_in = plat_now_ns() - atomic_load(&tp_ns) < 100000000ull;
+    if (shot) rh.preset_set(tri, tp_fx[shot].preset, tp_fx[shot].level, ms);
+    if (now_in && !tp_fx[st].shot) rh.preset_set(tri, tp_fx[st].preset, tp_fx[st].level, ms);  // (sustained: renewed)
+    if (log_on > 0 && (shot || (now_in && !tp_fx[st].shot))) {
+        static int logged;
+        if (shot || logged != st) LOG("[rumble] RenHDrum R2: pointer %s\n", tp_fx[shot ? shot : st].name);
+        logged = shot ? 0 : st;
+    }
+    uint8_t fx[11], block[RENHDRUM_DS5_EFFECTS_SIZE];
+    if (rh.preset_tick(tri, ms, fx) == 1 && rh.trigger_block(1, fx, block) == 0) {
+        SDL_SendGamepadEffect(p, block, sizeof block);
+        tri_sent = true;
+    }
+}
+
 static void stop(void) {
     uint32_t id = atomic_exchange(&driven_id, 0);
+    triggers_release(id ? SDL_GetGamepadFromID(id) : NULL);
     if (bt_thread) { atomic_store(&bt_stop, true); SDL_WaitThread(bt_thread, NULL); bt_thread = NULL; }
     if (hid) { SDL_hid_close(hid); hid = NULL; }
     if (stream) { SDL_DestroyAudioStream(stream); stream = NULL; }
@@ -196,6 +277,7 @@ void renhdrum_frame(void) {
     if (have && (have != id || !ds || strength() != volume)) stop(), have = 0, tried = 0;  // (a new strength: again)
     if (!have && ds && tried != id) { tried = id; start(p); }
     if (!ds) tried = 0;
+    if (atomic_load(&driven_id) && p) triggers_frame(p);
     if (atomic_load(&driven_id) && wired && !stream && plat_now_ns() - audio_tried_ns > 2000000000ull) {
         audio_tried_ns = plat_now_ns();
         audio_open();

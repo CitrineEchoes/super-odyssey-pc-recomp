@@ -497,6 +497,42 @@ void ct_settings(void) {  // (also after the menu's Restore defaults)
     g_settings.grade_blowout = g_settings.grade_flare = 0;
 }
 
+// The touch pointer's states on the DualSense's R2 trigger (renhdrum.c triggers_frame): DrcTouchPointer's nerves, as
+// the game calls them (their execute: virtual, no name - `ldr x0, [x1]; b exeX`, or the state inlined after
+// `str x19, [sp, #-0x20]!; ...; ldr x19, [x1]`, each starting its own action: "Throw", "Stroke", "BurnLoop", "Hold"),
+// each checked in place. Each reports its state, then runs as before.
+#include "renhdrum_ct.h"
+static const struct { uint32_t off; const char *exe; int state; } tp_nerves[] = {
+    {0x131090, "_ZN15DrcTouchPointer8exeKnockEv", RH_TP_KNOCK},
+    {0x1310a0, "_ZN15DrcTouchPointer16exeGrabItemStartEv", RH_TP_GRAB_START},
+    {0x131080, "_ZN15DrcTouchPointer11exeGrabItemEv", RH_TP_GRAB},
+    {0x130c80, NULL, RH_TP_THROW},
+    {0x130cf0, NULL, RH_TP_STROKE},
+    {0x130d50, NULL, RH_TP_BURN},
+    {0x130db0, NULL, RH_TP_HOLD},
+};
+#define TP_N (int)(sizeof tp_nerves / sizeof tp_nerves[0])
+static GuestFn tp_original[TP_N];
+#define TP_HOOK(i) static void tp_hook##i(Cpu *c) { renhdrum_ct_pointer(tp_nerves[i].state); tp_original[i](c); }
+TP_HOOK(0) TP_HOOK(1) TP_HOOK(2) TP_HOOK(3) TP_HOOK(4) TP_HOOK(5) TP_HOOK(6)
+static void (*const tp_hooks[TP_N])(Cpu *) = {tp_hook0, tp_hook1, tp_hook2, tp_hook3, tp_hook4, tp_hook5, tp_hook6};
+static void tp_install(Module *m) {
+    int n = 0;
+    for (int i = 0; m && i < TP_N; i++) {
+        uint64_t a = m->base + tp_nerves[i].off;
+        const uint32_t *w = (const uint32_t *)(uintptr_t)a;
+        bool ok;
+        if (tp_nerves[i].exe) {
+            uint64_t exe = loader_find_symbol(tp_nerves[i].exe);
+            int32_t imm = (int32_t)(w[1] << 6) >> 6;
+            ok = exe && w[0] == 0xf9400020u && (w[1] >> 26) == 0x05 && a + 4 + (int64_t)imm * 4 == exe;
+        } else
+            ok = w[0] == 0xf81e0ff3u && w[3] == 0xf9400033u;
+        if (ok && (tp_original[i] = dispatch_lookup(a))) hle_override(a, tp_hooks[i], "Captain Toad: the touch pointer on R2"), n++;
+    }
+    LOG("[ct] hooks: touch pointer states for the R2 trigger: %d of %d\n", n, TP_N);
+}
+
 void ct_boot(void) {
     ct_settings();
     {   // (the names and the "VR" string checked: another build leaves the menu as it is)
@@ -527,6 +563,7 @@ void ct_boot(void) {
     if (nrv && (original_stage_play = dispatch_lookup(nrv))) hle_override(nrv, stage_play, "Captain Toad: a level is played");
     LOG("[ct] hooks: level play %s\n", original_stage_play ? "on" : "off (StageScene's play nerve not found)");
     if (m) ct_main_base = m->base;
+    tp_install(m);
     fn_is_joy_dual = loader_find_symbol("_ZN2al16isPadTypeJoyDualEi");
     fn_shared_play = loader_find_symbol("_ZN2kp18isEnableSharedPlayEv");
     fn_main_port = loader_find_symbol("_ZN2al21getMainControllerPortEv");
