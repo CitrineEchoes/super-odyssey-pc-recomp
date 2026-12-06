@@ -44,6 +44,11 @@ cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_progr
    LICENSE "$U/"
 mkdir -p "$U/lang" && cp runtime/ui/lang/*.txt "$U/lang/"  # (the menu's translations: runtime/ui/i18n.mm)
 mkdir -p "$U/fsr2" && cp third_party/fsr2/shaders/* third_party/fsr2/LICENSE.txt "$U/fsr2/"  # (FSR 2: runtime/nvn/vulkan/fsr2.c)
+if [ "$ARCH" = x86_64 ]; then  # (RenHDrum: a DualSense's HD rumble, runtime/hle/renhdrum.c; the author's x86_64 build)
+    bash tools/fetch_renhdrum.sh
+    cp build/renhdrum/librenhdrum.so "$U/"
+    mkdir -p "$U/licenses/renhdrum" && cp third_party/renhdrum/LICENSE-MIT third_party/renhdrum/LICENSE-APACHE third_party/renhdrum/NOTICE "$U/licenses/renhdrum/"
+fi
 [ -d "$L/helper/ctoadgen" ] || { echo "no game code generator helper: tools/linux/gen_helper.sh $ARCH first"; exit 1; }
 cp -R "$L/helper/ctoadgen" build/zig "$U/"
 mkdir "$U/gamelib-src"

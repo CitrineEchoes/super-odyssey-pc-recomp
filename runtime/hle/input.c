@@ -1797,6 +1797,7 @@ void input_frame(uint64_t frame) {
     }
     motion_test_frame(frame);
     menu_mouse_frame();
+    { extern void renhdrum_frame(void); renhdrum_frame(); }  // (player 1's DualSense: RenHDrum's HD rumble)
     for (int i = 0; i < 2; i++) {  // a wheel turn's press ends
         uint64_t at = atomic_load(&wheel_release_ns[i]);
         if (at && plat_now_ns() >= at && atomic_compare_exchange_strong(&wheel_release_ns[i], &at, 0)) {
@@ -2158,6 +2159,10 @@ void input_vibration(uint32_t handle, const float value[4]) {
     if (player > 1) return;
     float amp_low = value[0], amp_high = value[2];
     lo[player][side] = isfinite(amp_low) ? amp_low : 0, hi[player][side] = isfinite(amp_high) ? amp_high : 0;
+    {   // (player 1's DualSense with RenHDrum: the game's own values on its actuators - runtime/hle/renhdrum.c)
+        extern bool renhdrum_vibration(uint32_t id, int side, const float v[4]);
+        if (player == 0 && renhdrum_vibration(input_primary_id(), side, value)) return;
+    }
     {   // (a Switch 2 controller over Bluetooth: the game's own values, both sides, as they come)
         uint32_t id = player == 1 ? input_p2_id() : input_primary_id();
         if (id && switch2_owns(id)) {
