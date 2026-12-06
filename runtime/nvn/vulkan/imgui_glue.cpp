@@ -18,7 +18,7 @@ extern "C" bool vk_imgui_backend_init(void) {
     ii.Device = g_vk.dev;
     ii.QueueFamily = g_vk.qfam;
     ii.Queue = g_vk.queue;
-    ii.DescriptorPoolSize = 64;
+    ii.DescriptorPoolSize = 1024;  // (the menu's button pictures: one texture each, at each size drawn - Controls has ~100)
     ii.MinImageCount = 2;
     // vertex buffers rotate per draw: cover frames in flight, twice (the menu's book draws in two parts a frame: menu.mm)
     ii.ImageCount = 2 * ((g_vk.sc_count > 3 ? g_vk.sc_count : 3) + 1);

@@ -7,6 +7,8 @@
 //   if (opt_toggle("One-hit KO", &g_settings.diff_ohko, false, "Any hit defeats Link.")) settings_save();
 //   opt_end();
 #pragma once
+struct ImDrawList;
+struct ImVec2;
 
 void opt_begin(const char *id, float scale);
 void opt_section(const char *title);
@@ -47,6 +49,13 @@ void opt_disable_next(void);
 // rows after this sit one step in (+1) or back out (-1): options that belong to the row above
 void opt_indent(int step);
 void opt_end(void);
+// Controls tab (in game): a binding row - the label, then a controller slot and a keyboard / mouse slot (as the mockup
+// "controls-list.html"), each drawn by `draw` (which: 0 controller, 1 keyboard; 2: after the label, from its left) in its box. Left / right choose the
+// slot (*side), pad_off: the controller has none (only the keyboard's). True when A / a click asks to change *side.
+typedef void (*OptBindDraw)(ImDrawList *dl, ImVec2 min, ImVec2 max, int which, void *ud);
+bool opt_bind(const char *label, const char *desc, const char *def, int *side, bool pad_off, OptBindDraw draw, void *ud);
+// the two slots' names above the binding rows (.bindings-legend)
+void opt_bind_legend(const char *pad, const char *key);
 // the next page's first row takes the controller's cursor (Down on the tab bar: ImGui's own pick across the nested
 // panes was unreliable - some tabs went to a row further down, some nowhere). Cleared by the next opt_begin / call.
 void opt_focus_first(bool on);

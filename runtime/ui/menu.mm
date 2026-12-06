@@ -1928,6 +1928,21 @@ static void tab_language(void) {
     opt_end();
 }
 
+// Controls (owner 2026-12-06): the button mapping - the keyboard / mouse and controller bindings table on its own
+// (owner 2026-12-06: in game, rows after the mockup "controls-list.html", player 2's controller left out for now; the
+// start page keeps the table)
+extern "C" void controls_bind_rows(void);  // controls_ui.mm
+static void tab_controls(void) {
+    opt_begin("##bindings", ImGui::GetFontSize() / 34);
+    if (g_ov) controls_bind_rows();
+    else {
+        opt_section("Controls");
+        controls_bindings_draw(ImGui::GetFontSize() / 34);
+    }
+    opt_end();
+}
+
+// Accessibility (was Controls, owner 2026-12-06): the controller, sticks, mouse and their defaults
 static void tab_about(void) {
     opt_begin("##controls", ImGui::GetFontSize() / 34);
     opt_section("Controller");
@@ -2063,8 +2078,7 @@ static void tab_about(void) {
                "right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you "
                "bound to something else keep that binding. Not while you play.");
 
-    opt_section("Controls");
-    controls_bindings_draw(ImGui::GetFontSize() / 34);
+    // (owner 2026-12-06: the bindings table has its own tab now, Controls - tab_controls; this one is Accessibility)
     opt_section("Defaults");
     {   // (two presses: the first asks, so a stray press doesn't undo the player's setup)
         static double asked_at = -10, done_at = -10;
@@ -2217,11 +2231,11 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     if (prelaunch) tabs[ntabs++] = {"Prelaunch", -1, true};
     // (ids: the pages below; 5-7 were Link's Awakening's and stay unused, so CTOAD_MENU_TAB numbers keep meaning;
     // the old Video page is Display (0), Graphics (3) and Performance (4) now)
-    static const char *names[] = {"Display", "Audio", NULL, "Graphics", "Performance", NULL, NULL, NULL, "Controls", "Quit",
-                                  "Updates", "Language", "Overlay"};
-    // Display, Graphics, Performance, Overlay, Audio, Controls, Language, Quit (2 was Mods; 10, Updates, left out:
+    static const char *names[] = {"Display", "Audio", NULL, "Graphics", "Performance", NULL, NULL, NULL, "Accessibility", "Quit",
+                                  "Updates", "Language", "Overlay", "Controls"};
+    // Display, Graphics, Performance, Overlay, Audio, Controls, Accessibility, Language, Quit (2 was Mods; 10, Updates, left out:
     // owner 2026-12-06)
-    static const int order[] = {0, 3, 4, 12, 1, 8, 11, 9};
+    static const int order[] = {0, 3, 4, 12, 1, 13, 8, 11, 9};  // (13 Controls, 8 Accessibility: owner 2026-12-06)
     for (int i : order)
         if (i != 9 || !prelaunch)
             tabs[ntabs++] = {names[i], i, true};
@@ -2434,8 +2448,8 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     g_tab = tabs[cur].id;
     opt_focus_first(enter_page);
     ImGui::BeginChild("##page", page_size, ImGuiChildFlags_None, ImGuiWindowFlags_NavFlattened);
-    // pages that aren't option rows (Controls, Prelaunch): their first control
-    if (enter_page && (g_tab == -1 || g_tab == 8)) {
+    // pages that aren't option rows (Controls - the bindings table -, Prelaunch): their first control
+    if (enter_page && (g_tab == -1 || g_tab == 8 || (g_tab == 13 && !g_ov))) {
         opt_focus_first(false);
         ImGui::SetKeyboardFocusHere();
         ImGui::SetNavCursorVisible(true);
@@ -2448,6 +2462,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     case 12: tab_overlay(); break;
     case 1: tab_audio(); break;
     case 8: tab_about(); break;
+    case 13: tab_controls(); break;
     case 9: tab_quit(scale); break;
     case 10: tab_updates(scale); break;
     case 11: tab_language(); break;
@@ -2514,11 +2529,13 @@ static const char *prompt_file(const char *tok, int fam) {
          : menu ? "switch_button_plus" : NULL;
 }
 float menu_prompt_icon(ImDrawList *dl, ImVec2 at, float h, const char *tok, int fam) {
+    return menu_prompt_png(dl, at, h, prompt_file(tok, fam));
+}
+float menu_prompt_png(ImDrawList *dl, ImVec2 at, float h, const char *name, ImU32 tint) {
 #ifdef __APPLE__
-    (void)dl, (void)at, (void)h, (void)tok, (void)fam;
+    (void)dl, (void)at, (void)h, (void)name, (void)tint;
     return 0;  // (no texture upload here on the Metal backend: the drawn icons)
 #else
-    const char *name = prompt_file(tok, fam);
     if (!name || h < 4) return 0;
     struct Src { std::vector<uint32_t> px; int w = 0, h = 0; bool ok = false; };  // (the opaque part, RGBA)
     static std::unordered_map<std::string, Src> srcs;
@@ -2581,7 +2598,7 @@ float menu_prompt_icon(ImDrawList *dl, ImVec2 at, float h, const char *tok, int 
     }
     if (!m->second.tex) return 0;
     ImVec2 p0(floorf(at.x + 0.5f), floorf(at.y + 0.5f));  // (on whole pixels: one texel a pixel)
-    dl->AddImage((ImTextureID)m->second.tex, p0, ImVec2(p0.x + tw, p0.y + th));
+    dl->AddImage((ImTextureID)m->second.tex, p0, ImVec2(p0.x + tw, p0.y + th), ImVec2(0, 0), ImVec2(1, 1), tint);
     return (float)tw;
 #endif
 }

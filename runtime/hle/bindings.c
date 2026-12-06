@@ -116,6 +116,11 @@ bool bind_is_default_slot(int dev, int slot) {
     return dev == BIND_DEV_PAD ? g_bind_pad[slot] == k_def_pad[slot] : g_bind_key[slot] == k_def_key[slot];
 }
 
+int bind_default(int dev, int slot) {
+    if (slot < 0) return -1;
+    return dev == BIND_DEV_PAD ? (slot < BIND_PAD_COUNT ? k_def_pad[slot] : -1) : (slot < BIND_KEY_COUNT ? k_def_key[slot] : 0);
+}
+
 int bind_prompt_host(int slot) { return slot >= 0 && slot < BIND_PAD_COUNT ? g_bind_pad[slot] : -1; }
 
 // ------------------------------------------------------------------ capture
@@ -189,17 +194,17 @@ int bind_last_result(int *dev, int *slot, int *other, int *serial) {
     return res_kind;
 }
 
-// Bind `host` to `slot`; an input already on `host` takes the slot's old binding (swap).
+// Bind `host` to `slot`; an input already on `host` is left without one (owner 2026-12-06: was a swap) - no button
+// or key ever drives two inputs.
 static void assign(int dev, int slot, int host) {
     int16_t *t = dev == BIND_DEV_PAD ? g_bind_pad : g_bind_key;
     int n = dev == BIND_DEV_PAD ? BIND_PAD_COUNT : BIND_KEY_COUNT, other = -1;
     for (int i = 0; i < n; i++)
-        if (i != slot && t[i] == host) { other = i; t[i] = t[slot]; }
+        if (i != slot && t[i] == host) { other = i; t[i] = dev == BIND_DEV_PAD ? -1 : 0; }
     t[slot] = (int16_t)host;
     LOG("[input] %s %s -> %s%s%s%s\n", dev == BIND_DEV_PAD ? "controller" : "keyboard", k_names[slot],
-        dev == BIND_DEV_PAD ? k_pad_ini[host] : bind_key_label(host), other >= 0 ? " (swapped with " : "",
-        other >= 0 ? k_names[other] : "", other >= 0 ? ")" : "");
-    if (other >= 0) LOG("[input]   %s -> %s\n", k_names[other], dev == BIND_DEV_PAD ? k_pad_ini[t[other]] : bind_key_label(t[other]));
+        dev == BIND_DEV_PAD ? k_pad_ini[host] : bind_key_label(host), other >= 0 ? " (taken from " : "",
+        other >= 0 ? k_names[other] : "", other >= 0 ? ", now unassigned)" : "");
     result(other >= 0 ? 2 : 1, dev, slot, other);
 }
 
@@ -300,6 +305,7 @@ bool bind_settings_load(const char *key, const char *val) {
     for (int i = 0; i < (pad ? BIND_PAD_COUNT : BIND_KEY_COUNT); i++) {
         if (strcmp(key + 9, k_ini[i])) continue;
         if (pad) {
+            if (!strcmp(val, "none")) g_bind_pad[i] = -1;  // (unassigned: its button went to another input)
             for (int h = 0; h < PADB_HOST_COUNT; h++)
                 if (!strcmp(val, k_pad_ini[h])) g_bind_pad[i] = (int16_t)h;
         } else {
@@ -315,8 +321,9 @@ bool bind_settings_load(const char *key, const char *val) {
 
 void bind_settings_save(FILE *f) {
     for (int i = 0; i < BIND_PAD_COUNT; i++)
-        if (g_bind_pad[i] != k_def_pad[i] && g_bind_pad[i] >= 0 && g_bind_pad[i] < PADB_HOST_COUNT)
-            fprintf(f, "bind_pad_%s = %s\n", k_ini[i], k_pad_ini[g_bind_pad[i]]);
+        if (g_bind_pad[i] != k_def_pad[i])
+            fprintf(f, "bind_pad_%s = %s\n", k_ini[i],
+                    g_bind_pad[i] >= 0 && g_bind_pad[i] < PADB_HOST_COUNT ? k_pad_ini[g_bind_pad[i]] : "none");
     for (int i = 0; i < BIND_KEY_COUNT; i++)
         if (g_bind_key[i] != k_def_key[i])
             fprintf(f, "bind_key_%s = %s\n", k_ini[i], bind_is_mouse(g_bind_key[i]) ? k_mouse[g_bind_key[i] - BIND_MOUSE_LEFT] :

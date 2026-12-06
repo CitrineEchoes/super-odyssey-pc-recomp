@@ -113,6 +113,8 @@ static inline void ov_text(ImDrawList *dl, ImFont *f, float size, ImVec2 at, ImU
 // "LB", "Q", "Enter", "Left"...) - fam -1 the keyboard, else input_pad_family's - `h` high with its top-left at `at`
 // (dl NULL: measured only). Returns its width, 0 when there's no picture for it (the drawn one is used instead).
 float menu_prompt_icon(ImDrawList *dl, ImVec2 at, float h, const char *tok, int fam);
+// the same for one picture by its file name ("xbox_lt": runtime/ui/prompts/xbox_lt.png), tinted (alpha: dimmed)
+float menu_prompt_png(ImDrawList *dl, ImVec2 at, float h, const char *name, ImU32 tint = IM_COL32_WHITE);
 static inline float ov_keycap(ImDrawList *dl, ImVec2 at, const char *tok, float u) {
     if (float pw = menu_prompt_icon(dl, at, 17 * u, tok, -1)) return pw;  // (Kenney's key caps: owner 2026-12-06)
     ImFont *f = ImGui::GetFont();

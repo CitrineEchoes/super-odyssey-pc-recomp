@@ -30,6 +30,9 @@ static std::string g_row_note;   // (opt_next_note -> the next row: a line under
 void opt_next_note(const char *note) { g_row_note = note ? note : ""; }
 static bool g_row_chevron;       // (-> row: a dropdown's chevron in the box instead of the arrows)
 static const char *g_row_seg[2]; // (opt_choice with two choices -> row: drawn as a switch with their names, like On | Off)
+static OptBindDraw g_bind_draw;  // (opt_bind -> row: the two slots, its drawing; the selected one; the one clicked)
+static void *g_bind_ud;
+static int g_bind_sel, g_bind_click = -1;
 static ImVec2 g_row_min, g_row_max;  // (the last row's rectangle, before the gap under it: dropdown_list)
 static int g_dropdown_frame = -10;   // (the last frame a dropdown's list was open)
 // (B / Esc closing a dropdown's list closes it before the menu looks: the menu leaves that B / Esc alone)
@@ -347,6 +350,26 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
                     else if (mx > xr - 18 * u && mx <= xr + 10 * u) step = 1;
                 }
             }
+        } else if (g_bind_draw) {  // a binding: the controller's slot | the keyboard's (.binding-pair)
+            float kw = 112 * u, pw = 72 * u, gap = 12 * u, sx = xr - kw - gap;
+            ImVec2 b[2][2] = {{ImVec2(sx - gap - pw, p.y), ImVec2(sx - gap, y1)}, {ImVec2(xr - kw, p.y), ImVec2(xr, y1)}};
+            dl->AddRectFilled(ImVec2(sx - ln * 0.5f, cy - 8 * u), ImVec2(sx + ln * 0.5f, cy + 8 * u), ov_col(255, 255, 255, 0.14f));
+            if (foc) {  // the slot A changes: an orange frame
+                ImVec2 a(b[g_bind_sel][0].x - 4 * u, p.y + 4 * u), z(b[g_bind_sel][1].x + 4 * u, y1 - 4 * u);
+                dl->AddRectFilled(a, z, ov_col(OV_ACCENT, 0.12f), 3 * u);
+                dl->AddRect(a, z, ov_col(OV_ACCENT, 0.8f), 3 * u, 0, fmaxf(1, 1.2f * u));
+            }
+            for (int k = 0; k < 2; k++) {
+                dl->PushClipRect(b[k][0], b[k][1], true);
+                g_bind_draw(dl, b[k][0], b[k][1], k, g_bind_ud);
+                dl->PopClipRect();
+            }
+            ctl = b[0][0].x - 4 * u;
+            if (clicked && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {  // (a click on a slot changes that one)
+                step = 0;
+                for (int k = 0; k < 2; k++)
+                    if (mouse_up && mx >= b[k][0].x - 4 * u && mx <= b[k][1].x + 4 * u) g_bind_click = k;
+            }
         } else if (right) {  // (opt_next_right: the label - or the value while it has one - on the right)
             const char *rt = value.empty() ? label : value.c_str();
             float vw0 = font->CalcTextSizeA(fs, FLT_MAX, 0, rt).x;
@@ -374,8 +397,10 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
                     LOG("[menu] fitted: \"%s\" (%.0f%%)%s\n", t.c_str(), ls * 100, lw * ls > lroom + 0.5f ? " - STILL OVERLAPS" : "");
             }
             dl->PushClipRect(p, ImVec2(fmaxf(lx, ctl - 6 * u), y1), true);
-            ov_text(dl, font, fs * ls, ImVec2(lx, cy - fs * ls * 0.5f), label_col, t.c_str(), 0, foc && !off);
+            if (!g_bind_draw) ov_text(dl, font, fs * ls, ImVec2(lx, cy - fs * ls * 0.5f), label_col, t.c_str(), 0, foc && !off);
             dl->PopClipRect();
+            if (g_bind_draw)  // (a binding: the Switch's own button in place of its name - the description names it, owner 2026-12-06)
+                g_bind_draw(dl, ImVec2(lx, p.y), ImVec2(ctl - 6 * u, y1), 2, g_bind_ud);
         }
     } else {
     float r = (g_theme.light ? 14 : 5) * g_scale, pad = 18 * g_scale, fs = ImGui::GetFontSize(), gapx = 6 * g_scale;  // (the book: rounder, as the game's buttons)
@@ -715,6 +740,41 @@ bool opt_int_slider(const char *label, int *v, int lo, int hi, int step, int def
 }
 
 bool opt_button(const char *label, const char *desc) { return row(label, "", false, desc) == 2; }
+
+bool opt_bind(const char *label, const char *desc, const char *def, int *side, bool pad_off, OptBindDraw draw, void *ud) {
+    if (pad_off) *side = 1;
+    g_bind_draw = draw, g_bind_ud = ud, g_bind_sel = *side, g_bind_click = -1;
+    g_row_def = def ? def : "";
+    int st = row(label, "", false, desc);
+    g_bind_draw = NULL;
+    if (g_bind_click >= 0) {
+        if (pad_off && g_bind_click == 0) return false;
+        *side = g_bind_click;
+        return true;
+    }
+    if (st == -1 && !pad_off) *side = 0;
+    if (st == 1) *side = 1;
+    return st == 2;
+}
+
+void opt_bind_legend(const char *pad, const char *key) {
+    if (!g_ov) return;
+    float u = g_u, fs = 10.5f * u, w = ImGui::GetContentRegionAvail().x, h = 18 * u;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    float xr = p.x + w - 10 * u, kw = 112 * u, pw = 72 * u, gap = 12 * u, sx = xr - kw - gap;
+    float cx[2] = {sx - gap - pw * 0.5f, xr - kw * 0.5f};
+    const char *t[2] = {pad, key};
+    ImFont *f = ImGui::GetFont();
+    for (int k = 0; k < 2; k++) {
+        std::string s = tr(t[k]);
+        for (char &c : s) c = (char)toupper((unsigned char)c);
+        float em = 0.09f, tw = f->CalcTextSizeA(fs, FLT_MAX, 0, s.c_str()).x + em * fs * (float)s.size();
+        ov_text(ImGui::GetWindowDrawList(), f, fs, ImVec2(cx[k] - tw * 0.5f, p.y), ov_col(122, 125, 130), s.c_str(), em);
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+    ImGui::Dummy(ImVec2(w, h));
+    ImGui::PopStyleVar();
+}
 
 bool opt_radio(const char *label, bool selected, const char *desc) {
     bool off = g_next_disabled;

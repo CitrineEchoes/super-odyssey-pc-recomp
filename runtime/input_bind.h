@@ -47,9 +47,10 @@ int bind_label_family(void);                   // the connected controller's fam
 void bind_reset(int dev);
 bool bind_is_default(int dev);
 bool bind_is_default_slot(int dev, int slot);
+int bind_default(int dev, int slot);           // the default binding of an input (PADB value / scancode)
 
 // "Click a binding, then press": begun from the UI; the next press (any thread's SDL event) is taken. Escape cancels,
-// as does BIND_CAPTURE_MS without a press. On a conflict the two inputs swap.
+// as does BIND_CAPTURE_MS without a press. A button / key already on another input leaves it unassigned (pad -1, key 0).
 #define BIND_CAPTURE_MS 5000
 void bind_capture_begin(int dev, int slot);
 void bind_capture_cancel(void);
