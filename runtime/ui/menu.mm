@@ -1932,6 +1932,9 @@ static void tab_language(void) {
 // (owner 2026-12-06: in game, rows after the mockup "controls-list.html", player 2's controller left out for now; the
 // start page keeps the table)
 extern "C" void controls_bind_rows(void);  // controls_ui.mm
+// Layout (owner 2026-12-06): the controller drawn with what each button does in the game, after the mockup
+// "controls-menu.html" - only to look at (controls_ui.mm)
+extern "C" void controls_layout_page(void);
 static void tab_controls(void) {
     opt_begin("##bindings", ImGui::GetFontSize() / 34);
     if (g_ov) controls_bind_rows();
@@ -2232,12 +2235,13 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     // (ids: the pages below; 5-7 were Link's Awakening's and stay unused, so CTOAD_MENU_TAB numbers keep meaning;
     // the old Video page is Display (0), Graphics (3) and Performance (4) now)
     static const char *names[] = {"Display", "Audio", NULL, "Graphics", "Performance", NULL, NULL, NULL, "Accessibility", "Quit",
-                                  "Updates", "Language", "Overlay", "Controls"};
+                                  "Updates", "Language", "Overlay", "Controls", "Layout"};
     // Display, Graphics, Performance, Overlay, Audio, Controls, Accessibility, Language, Quit (2 was Mods; 10, Updates, left out:
     // owner 2026-12-06)
-    static const int order[] = {0, 3, 4, 12, 1, 13, 8, 11, 9};  // (13 Controls, 8 Accessibility: owner 2026-12-06)
+    // (13 Controls, 8 Accessibility: owner 2026-12-06; 14 Layout, in game only: owner 2026-12-06)
+    static const int order[] = {0, 3, 4, 12, 1, 13, 14, 8, 11, 9};
     for (int i : order)
-        if (i != 9 || !prelaunch)
+        if ((i != 9 || !prelaunch) && (i != 14 || g_ov))
             tabs[ntabs++] = {names[i], i, true};
     int cur = 0;  // g_tab / g_tab_request hold ids
     for (int i = 0; i < ntabs; i++) if (tabs[i].id == g_tab) cur = i;
@@ -2337,7 +2341,16 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     if (textsum + 2 * ntabs * tpad + gaps > room) fsc = fmaxf(0.7f, (room - gaps - 2 * ntabs * tpad) / textsum);
     float total = textsum * fsc + 2 * ntabs * tpad + gaps, tx = lo + fmaxf(0, (room - total) * 0.5f);
     // (the mockup: equal columns, the names in capitals, 13 px, letter-spacing 0.06em, fitted down to 70%)
-    float colw = room / ntabs, ov_fs = 13 * u;
+    // (in game, owner 2026-12-06: about 5 tabs at a time, the shown one in the middle - Q / E and the cursor slide them)
+    int vis = ov ? (ntabs < 5 ? ntabs : 5) : ntabs, first = 0;
+    if (ov) {
+        int si = 0;
+        for (int k = 0; k < ntabs; k++) if (tabs[k].id == show) si = k;
+        first = si - vis / 2;
+        if (first > ntabs - vis) first = ntabs - vis;
+        if (first < 0) first = 0;
+    }
+    float colw = room / vis, ov_fs = 13 * u;
     char upn[16][48];
     if (ov) {
         ImFont *f = ImGui::GetFont();
@@ -2349,10 +2362,11 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
         }
     }
     for (int k = 0; k < ntabs; k++) {
+        if (ov && (k < first || k >= first + vis)) continue;
         const Tab &t = tabs[k];
         ImGui::PushID(t.id + 1000);
         float w = ov ? colw : ImGui::CalcTextSize(tr(t.name)).x * fsc + 2 * tpad;
-        ImVec2 p(ov ? lo + k * colw : tx, bp.y);
+        ImVec2 p(ov ? lo + (k - first) * colw : tx, bp.y);
         tx += w + tgap;
         ImGui::SetCursorScreenPos(p);
         ImGui::BeginDisabled(!t.on);
@@ -2400,7 +2414,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
         if (ov) {  // .tab-btn: a hairline on its left (and the last one's right); shown: white over an orange glow
             ImU32 sep = ov_col(255, 255, 255, 0.22f);
             bdl->AddRectFilled(ImVec2(p.x, p.y + 3 * u), ImVec2(p.x + ln, q.y - 10 * u), sep);
-            if (k == ntabs - 1) bdl->AddRectFilled(ImVec2(q.x - ln, p.y + 3 * u), ImVec2(q.x, q.y - 10 * u), sep);
+            if (k == first + vis - 1) bdl->AddRectFilled(ImVec2(q.x - ln, p.y + 3 * u), ImVec2(q.x, q.y - 10 * u), sep);
             if (sel) {
                 float ym = q.y - item_h * 0.58f;
                 ImU32 a28 = ov_col(OV_ACCENT, 0.28f), a06 = ov_col(OV_ACCENT, 0.06f), a0 = ov_col(OV_ACCENT, 0);
@@ -2449,7 +2463,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     opt_focus_first(enter_page);
     ImGui::BeginChild("##page", page_size, ImGuiChildFlags_None, ImGuiWindowFlags_NavFlattened);
     // pages that aren't option rows (Controls - the bindings table -, Prelaunch): their first control
-    if (enter_page && (g_tab == -1 || g_tab == 8 || (g_tab == 13 && !g_ov))) {
+    if (enter_page && (g_tab == -1 || g_tab == 8 || g_tab == 14 || (g_tab == 13 && !g_ov))) {
         opt_focus_first(false);
         ImGui::SetKeyboardFocusHere();
         ImGui::SetNavCursorVisible(true);
@@ -2463,6 +2477,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     case 1: tab_audio(); break;
     case 8: tab_about(); break;
     case 13: tab_controls(); break;
+    case 14: controls_layout_page(); break;
     case 9: tab_quit(scale); break;
     case 10: tab_updates(scale); break;
     case 11: tab_language(); break;
@@ -2723,7 +2738,7 @@ static void key_cap(ImDrawList *dl, ImVec2 &at, const char *key, const char *wha
 void menu_hint_bar(float scale, int mode);
 static void hint_bar(float scale, bool in_game) { menu_hint_bar(scale, in_game ? 0 : 1); }
 // The in-game menu's footer (the mockup's .options-footer): the hints centred, 24 px apart, each its key caps (light,
-// 17 px; a controller's own buttons) 7 px before what they do, 13 px text, 12 px under the page. (Owner 2026-12-06: the
+// 13 px - the text's height, owner 2026-12-06; a controller's own buttons) 7 px before what they do, 13 px text, 12 px under the page. (Owner 2026-12-06: the
 // mockup's Reset All / Reset Category / right-click Back are not added - the hints stay the menu's own.)
 static void hint_bar_ov(float scale) {
     ImGuiContext *g = ImGui::GetCurrentContext();
@@ -2731,7 +2746,7 @@ static void hint_bar_ov(float scale) {
     int fam = !pad ? 0 : hint_force() >= 0 ? hint_force() : input_pad_family();
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImFont *f = ImGui::GetFont();
-    float u = ov_unit(), fs = 13 * u, kh = 17 * u;
+    float u = ov_unit(), fs = 13 * u, kh = 13 * u;  // (the icons as high as the text: owner 2026-12-06)
     ImVec2 at = ImGui::GetCursorScreenPos();
     float w = ImGui::GetContentRegionAvail().x, cy = at.y + 12 * u + 9 * u;
     const char *back = g_sidebar_focused || !g->NavCursorVisible ? "Close" : "Back";
@@ -2758,8 +2773,8 @@ static void hint_bar_ov(float scale) {
         for (char *t = buf; t && *t;) {
             char *sep = strstr(t, " / ");
             if (sep) *sep = 0;
-            if (pad) { float ih = kh * 1.15f; x += hint_icon(dl, ImVec2(x, cy - ih * 0.5f), ih, t, true, fam, scale); }
-            else x += ov_keycap(dl, ImVec2(x, cy - kh * 0.5f), t, u);
+            if (pad) x += hint_icon(dl, ImVec2(x, cy - kh * 0.5f), kh, t, true, fam, scale);
+            else x += ov_keycap(dl, ImVec2(x, cy - kh * 0.5f), t, kh / 17);
             if (sep) x += 4 * u;
             t = sep ? sep + 3 : NULL;
         }

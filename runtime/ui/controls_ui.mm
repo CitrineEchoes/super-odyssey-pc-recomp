@@ -6,10 +6,12 @@
 #include <stdio.h>
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "theme.h"
 #include "i18n.h"
 #include "option_rows.h"
 #include <string>
+#include <algorithm>
 
 extern "C" {
 #include "../input_bind.h"
@@ -405,4 +407,667 @@ extern "C" void controls_bind_rows(void) {
         bind_capture_cancel();
         bind_reset(BIND_DEV_KEY);
     }
+}
+
+// ---- The in-game menu's Layout tab (owner 2026-12-06, after the mockup "controls-menu.html"): the player's controller
+// drawn as in the mockup (Xbox-, DualSense- or Joy-Con-style), with what each button does in the game, through the
+// Controls tab's bindings: a card per action at the mockup's places, a leader line to the button now bound to it.
+// Only to look at: nothing here changes a binding. The mouse or the controller's cursor on a card (not on the
+// drawing's buttons: owner 2026-12-06) lights it and its buttons and names it in the strip under the picture.
+#include <math.h>
+#include <vector>
+
+// a stage drawn in the mockup's SVG units (viewBox 1000 x 410): screen = o + (x, y) * s
+struct LView { ImDrawList *dl; float ox, oy, s, tx, ty; };  // (tx, ty: the controller's own translate)
+static ImVec2 lv_p(const LView &v, float x, float y) { return ImVec2(v.ox + (x + v.tx) * v.s, v.oy + (y + v.ty) * v.s); }
+
+// An SVG path (absolute M L H V Q Z only - all the mockup uses) as point lists, one per subpath
+struct LSub { std::vector<ImVec2> pts; bool closed = false; };
+static std::vector<LSub> lv_path(const LView &v, const char *d) {
+    std::vector<LSub> out;
+    char cmd = 0;
+    float cx = 0, cy = 0, x0 = 0, y0 = 0;
+    auto num = [&](float *f) {
+        while (*d == ' ' || *d == ',' || *d == '\n' || *d == '\t') d++;
+        char *e;
+        *f = strtof(d, &e);
+        bool ok = e != d;
+        d = e;
+        return ok;
+    };
+    for (;;) {
+        while (*d == ' ' || *d == ',' || *d == '\n' || *d == '\t') d++;
+        if (!*d) break;
+        if ((*d >= 'A' && *d <= 'Z')) cmd = *d++;
+        if (cmd == 'Z') {
+            if (!out.empty()) out.back().closed = true;
+            cx = x0, cy = y0, cmd = 0;
+            continue;
+        }
+        float a, b, c, e;
+        if (cmd == 'M') {
+            if (!num(&a) || !num(&b)) break;
+            out.push_back(LSub());
+            cx = x0 = a, cy = y0 = b;
+            out.back().pts.push_back(lv_p(v, a, b));
+            cmd = 'L';  // (more pairs after M are lines)
+            continue;
+        }
+        if (out.empty()) break;
+        std::vector<ImVec2> &p = out.back().pts;
+        if (cmd == 'L') { if (!num(&a) || !num(&b)) break; cx = a, cy = b; }
+        else if (cmd == 'H') { if (!num(&a)) break; cx = a; }
+        else if (cmd == 'V') { if (!num(&a)) break; cy = a; }
+        else if (cmd == 'Q') {
+            if (!num(&a) || !num(&b) || !num(&c) || !num(&e)) break;
+            for (int i = 1; i <= 10; i++) {
+                float t = i / 10.0f, m = 1 - t;
+                p.push_back(lv_p(v, m * m * cx + 2 * m * t * a + t * t * c, m * m * cy + 2 * m * t * b + t * t * e));
+            }
+            cx = c, cy = e;
+            continue;
+        } else break;
+        p.push_back(lv_p(v, cx, cy));
+    }
+    return out;
+}
+// a rounded rectangle's outline (SVG rect x y w h rx), turned `deg` around (rx0, ry0)
+static std::vector<ImVec2> lv_rrect(const LView &v, float x, float y, float w, float h, float r, float deg = 0,
+                                    float rx0 = 0, float ry0 = 0) {
+    std::vector<ImVec2> p;
+    r = fminf(r, fminf(w, h) * 0.5f);
+    const float c[4][3] = {{x + w - r, y + r, -90}, {x + w - r, y + h - r, 0}, {x + r, y + h - r, 90}, {x + r, y + r, 180}};
+    float ca = cosf(deg * 3.14159265f / 180), sa = sinf(deg * 3.14159265f / 180);
+    for (auto &k : c)
+        for (int i = 0; i <= 6; i++) {
+            float a = (k[2] + 90.0f * i / 6) * 3.14159265f / 180, px = k[0] + r * cosf(a), py = k[1] + r * sinf(a);
+            if (deg != 0) {
+                float dx = px - rx0, dy = py - ry0;
+                px = rx0 + dx * ca - dy * sa, py = ry0 + dx * sa + dy * ca;
+            }
+            p.push_back(lv_p(v, px, py));
+        }
+    return p;
+}
+
+// a part's look (the controllers' SVGs, overlay-menu/assets/controllers: owner 2026-12-06): a top-to-bottom gradient
+// over the part's own box (two stops, or three with the middle one at `mid`), an outline and its width in SVG units;
+// a lit part: the menu's orange instead
+struct LGrad { ImU32 c0, c1, c2; float mid; };
+static const LGrad kLgShell = {IM_COL32(0x2c, 0x30, 0x3b, 255), IM_COL32(0x1c, 0x1f, 0x27, 255), IM_COL32(0x12, 0x14, 0x1a, 255), 0.55f};
+static const LGrad kLgTrigger = {IM_COL32(0x2f, 0x34, 0x40, 255), 0, IM_COL32(0x15, 0x18, 0x1e, 255), 0};
+static const LGrad kLgBumper = {IM_COL32(0x35, 0x3a, 0x47, 255), 0, IM_COL32(0x1d, 0x20, 0x28, 255), 0};
+static const LGrad kLgPad = {IM_COL32(0x22, 0x26, 0x30, 255), 0, IM_COL32(0x14, 0x17, 0x1d, 255), 0};
+static const LGrad kLgBtn = {IM_COL32(0x26, 0x2a, 0x34, 255), 0, IM_COL32(0x14, 0x16, 0x1c, 255), 0};
+static const LGrad kLgRail = {IM_COL32(0x20, 0x24, 0x2c, 255), 0, IM_COL32(0x11, 0x13, 0x18, 255), 0};
+static const ImU32 kLvEdge = IM_COL32(0x9a, 0xa3, 0xb5, 255), kLvEdgeDim = IM_COL32(0x7e, 0x87, 0x99, 255),
+                   kLvWellEdge = IM_COL32(0x4b, 0x52, 0x63, 255), kLvWell = IM_COL32(0x11, 0x13, 0x18, 255),
+                   kLvGlyph = IM_COL32(0xcf, 0xd5, 0xe2, 255);
+static const ImU32 kLvAccFill = IM_COL32(255, 122, 24, 87), kLvAccStroke = IM_COL32(255, 154, 60, 255);
+
+static void lv_grad_fill(const LView &v, const std::vector<ImVec2> &p, const LGrad &g) {
+    float y0 = 1e9f, y1 = -1e9f;
+    for (ImVec2 q : p) y0 = fminf(y0, q.y), y1 = fmaxf(y1, q.y);
+    int v0 = v.dl->VtxBuffer.Size;
+    v.dl->AddConcavePolyFilled(p.data(), (int)p.size(), IM_COL32_WHITE);
+    float mid = g.c1 ? g.mid : 0.5f;
+    ImU32 c1 = g.c1;
+    if (!c1) {  // (two stops: the middle one halfway)
+        ImVec4 a = ImGui::ColorConvertU32ToFloat4(g.c0), b = ImGui::ColorConvertU32ToFloat4(g.c2);
+        c1 = ImGui::ColorConvertFloat4ToU32(ImVec4((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f, 1));
+    }
+    for (int i = v0; i < v.dl->VtxBuffer.Size; i++) {
+        ImDrawVert &vx = v.dl->VtxBuffer[i];
+        float t = y1 > y0 ? (vx.pos.y - y0) / (y1 - y0) : 0;
+        ImU32 a = t < mid ? g.c0 : c1, b = t < mid ? c1 : g.c2;
+        float k = t < mid ? t / mid : (t - mid) / (1 - mid);
+        k = fminf(1, fmaxf(0, k));
+        ImVec4 fa = ImGui::ColorConvertU32ToFloat4(a), fb = ImGui::ColorConvertU32ToFloat4(b);
+        ImVec4 m(fa.x + (fb.x - fa.x) * k, fa.y + (fb.y - fa.y) * k, fa.z + (fb.z - fa.z) * k, 1);
+        m.w = ((vx.col >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f;  // (the edge's anti-aliasing fringe keeps its alpha)
+        vx.col = ImGui::ColorConvertFloat4ToU32(m);
+    }
+}
+// a closed part: its gradient (or the orange when lit) and its outline
+static void lv_part(const LView &v, const std::vector<ImVec2> &p, const LGrad &g, ImU32 edge, float sw, bool on) {
+    if (p.size() < 3) return;
+    if (on) v.dl->AddConcavePolyFilled(p.data(), (int)p.size(), kLvAccFill);
+    else lv_grad_fill(v, p, g);
+    v.dl->AddPolyline(p.data(), (int)p.size(), on ? kLvAccStroke : edge, ImDrawFlags_Closed, (on ? 2 : sw) * v.s);
+}
+static void lv_gshape(const LView &v, const char *d, const LGrad &g, ImU32 edge, float sw, bool on = false) {
+    for (const LSub &sp : lv_path(v, d)) lv_part(v, sp.pts, g, edge, sw, on);
+}
+static void lv_grect(const LView &v, float x, float y, float w, float h, float r, const LGrad &g, ImU32 edge, float sw,
+                     bool on = false, float deg = 0, float rx0 = 0, float ry0 = 0) {
+    lv_part(v, lv_rrect(v, x, y, w, h, r, deg, rx0, ry0), g, edge, sw, on);
+}
+static void lv_gcircle(const LView &v, float x, float y, float r, const LGrad &g, ImU32 edge, float sw, bool on = false) {
+    std::vector<ImVec2> p;
+    for (int i = 0; i < 40; i++) {
+        float a = i * 2 * 3.14159265f / 40;
+        p.push_back(lv_p(v, x + r * cosf(a), y + r * sinf(a)));
+    }
+    lv_part(v, p, g, edge, sw, on);
+}
+// an open line (the DualSense's lower trim) or a button's symbol (#cfd5e2; white when lit)
+static void lv_line(const LView &v, const char *d, ImU32 col, float sw) {
+    for (const LSub &sp : lv_path(v, d))
+        if (sp.pts.size() >= 2)
+            v.dl->AddPolyline(sp.pts.data(), (int)sp.pts.size(), col, sp.closed ? ImDrawFlags_Closed : 0, sw * v.s);
+}
+static void lv_glyph(const LView &v, const char *d, bool on) { lv_line(v, d, on ? IM_COL32_WHITE : kLvGlyph, 1.1f); }
+// a stick: its well (#111318) and its cap, lit from the top left (the SVGs' radial gradient, 42% 35% r 65%)
+static void lv_stick(const LView &v, float x, float y, float rw, float rc, bool on) {
+    ImVec2 c = lv_p(v, x, y);
+    v.dl->AddCircleFilled(c, rw * v.s, kLvWell, 0);
+    v.dl->AddCircle(c, rw * v.s, on ? IM_COL32(255, 122, 24, 166) : kLvWellEdge, 0, 1.2f * v.s);
+    if (on) v.dl->AddCircleFilled(c, rc * v.s, kLvAccFill, 0);
+    else {
+        ImVec4 a = ImGui::ColorConvertU32ToFloat4(IM_COL32(0x3b, 0x40, 0x4e, 255)), b = ImGui::ColorConvertU32ToFloat4(IM_COL32(0x1a, 0x1d, 0x24, 255));
+        float fx = x - 0.16f * rc, fy = y - 0.30f * rc;  // (the gradient's centre)
+        const int n = 12;
+        for (int i = 0; i < n; i++) {  // circles shrinking towards the centre, each one lighter
+            float k = (float)i / n, r = rc * (1 - k), t = fminf(1, (r + hypotf(fx - x, fy - y) * (1 - k)) / (1.3f * rc));
+            ImVec2 cc = lv_p(v, x + (fx - x) * k, y + (fy - y) * k);
+            v.dl->AddCircleFilled(cc, r * v.s, ImGui::ColorConvertFloat4ToU32(ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, 1)), 0);
+        }
+    }
+    v.dl->AddCircle(c, rc * v.s, on ? kLvAccStroke : kLvEdge, 0, (on ? 2 : 1.5f) * v.s);
+}
+// the halo behind the controller (an ellipse blurred 28 px): stacked ellipses, fading out over the blur
+static void lv_halo(const LView &v, float cx, float cy, float rx, float ry) {
+    const int n = 12;
+    for (int i = 0; i < n; i++) {
+        float g = 28 * (1 - 2.0f * i / (n - 1));
+        v.dl->AddEllipseFilled(lv_p(v, cx, cy), ImVec2((rx + g) * v.s, (ry + g) * v.s), IM_COL32(255, 122, 24, (int)(0.07f * 255 / n + 0.5f)));
+    }
+}
+
+// Parts of the drawings: an SDL_GamepadButton / PADB value (by position), or the sticks themselves
+// (the gyro: no part on the drawings, so no leader line; the touchpad, on the DualSense-style only: sliding a finger
+// moves the cursor, pressing it touches with it - owner 2026-12-06)
+enum { LP_LSTICK = 100, LP_RSTICK, LP_GYRO, LP_TOUCH, LP_TOUCH_PRESS };
+enum { LS_XBOX, LS_DUALSENSE, LS_JOYCON, LS_COUNT };
+
+
+// the three controllers (the SVGs' 420 x 290 drawings, translated to (290, 50) or (290, 56)); `on(host)`: lit
+template <class On> static void lv_xbox(LView v, On on) {
+    lv_halo(v, 500, 200, 210, 125);
+    v.tx = 290, v.ty = 50;
+    lv_gshape(v, "M98 52 L103 25 Q105 18 113 18 L133 18 Q140 18 142 26 L145 52 Z", kLgTrigger, kLvEdgeDim, 1.4f, on(PADB_LTRIGGER));
+    lv_gshape(v, "M275 52 L278 26 Q280 18 287 18 L307 18 Q315 18 317 25 L322 52 Z", kLgTrigger, kLvEdgeDim, 1.4f, on(PADB_RTRIGGER));
+    lv_gshape(v, "M72 74 Q76 49 108 44 L148 44 Q154 44 154 51 L152 65 L72 74 Z", kLgBumper, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
+    lv_gshape(v, "M348 74 Q344 49 312 44 L272 44 Q266 44 266 51 L268 65 L348 74 Z", kLgBumper, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER));
+    lv_gshape(v, "M 152 60 L 268 60 Q 320 60 346 75 Q 362 85 370 115 L 382 192 Q 388 232 368 256 Q 352 274 332 268 "
+                 "Q 314 262 296 236 Q 282 216 254 212 L 166 212 Q 138 216 124 236 Q 106 262 88 268 Q 68 274 52 256 "
+                 "Q 32 232 38 192 L 50 115 Q 58 85 74 75 Q 100 60 152 60 Z",
+              kLgShell, kLvEdge, 1.8f);
+    lv_gcircle(v, 210, 88, 12, kLgBtn, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_GUIDE));
+    bool vw = on(SDL_GAMEPAD_BUTTON_BACK);
+    lv_gcircle(v, 176, 116, 8.5f, kLgBtn, kLvEdge, 1.2f, vw);
+    lv_glyph(v, "M172 112.5 H177.5 V117 H172 Z M174.5 119 H180 V115", vw);
+    bool mn = on(SDL_GAMEPAD_BUTTON_START);
+    lv_gcircle(v, 244, 116, 8.5f, kLgBtn, kLvEdge, 1.2f, mn);
+    lv_glyph(v, "M239.5 113 H248.5 M239.5 116 H248.5 M239.5 119 H248.5", mn);
+    bool sh = on(SDL_GAMEPAD_BUTTON_MISC1);
+    lv_grect(v, 201, 132, 18, 10, 5, kLgBtn, kLvEdge, 1.2f, sh);
+    lv_glyph(v, "M210 139 V135 M208 136.5 L210 134.5 L212 136.5", sh);
+    lv_stick(v, 114, 122, 24, 16, on(LP_LSTICK) || on(SDL_GAMEPAD_BUTTON_LEFT_STICK));
+    bool dp = on(SDL_GAMEPAD_BUTTON_DPAD_UP) || on(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || on(SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
+              on(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    v.dl->AddCircleFilled(lv_p(v, 154, 188), 23 * v.s, kLvWell, 0);
+    v.dl->AddCircle(lv_p(v, 154, 188), 23 * v.s, dp ? IM_COL32(255, 122, 24, 166) : kLvWellEdge, 0, 1.2f * v.s);
+    lv_gshape(v, "M148 170 H160 V182 H172 V194 H160 V206 H148 V194 H136 V182 H148 Z", kLgBumper, kLvEdge, 1.3f, dp);
+    lv_stick(v, 260, 188, 24, 16, on(LP_RSTICK) || on(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
+    lv_gcircle(v, 306, 98, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_NORTH));
+    lv_gcircle(v, 330, 122, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_EAST));
+    lv_gcircle(v, 306, 146, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_SOUTH));
+    lv_gcircle(v, 282, 122, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_WEST));
+}
+template <class On> static void lv_dualsense(LView v, On on) {
+    lv_halo(v, 500, 200, 210, 125);
+    v.tx = 290, v.ty = 50;
+    lv_gshape(v, "M88 52 L92 26 Q94 19 102 19 L124 19 Q131 19 133 27 L135 52 Z", kLgTrigger, kLvEdgeDim, 1.4f, on(PADB_LTRIGGER));
+    lv_gshape(v, "M285 52 L287 27 Q289 19 296 19 L318 19 Q326 19 328 26 L332 52 Z", kLgTrigger, kLvEdgeDim, 1.4f, on(PADB_RTRIGGER));
+    lv_gshape(v, "M74 72 Q78 50 106 46 L140 46 Q146 46 146 53 L144 65 L74 72 Z", kLgBumper, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
+    lv_gshape(v, "M346 72 Q342 50 314 46 L280 46 Q274 46 274 53 L276 65 L346 72 Z", kLgBumper, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER));
+    lv_gshape(v, "M 144 60 L 276 60 Q 328 60 350 76 Q 366 88 373 122 L 383 206 Q 388 248 370 268 Q 358 280 340 272 "
+                 "Q 322 264 304 222 Q 296 202 272 200 L 148 200 Q 124 202 116 222 Q 98 264 80 272 Q 62 280 50 268 "
+                 "Q 32 248 37 206 L 47 122 Q 54 88 70 76 Q 92 60 144 60 Z",
+              kLgShell, kLvEdge, 1.8f);
+    lv_line(v, "M 118 214 Q 126 192 152 156 L 268 156 Q 294 192 302 214", kLvWellEdge, 1.2f);
+    lv_gshape(v, "M 152 62 L 268 62 L 262 122 Q 261 128 254 128 L 166 128 Q 159 128 158 122 Z", kLgPad, kLvEdge, 1.4f,
+              on(SDL_GAMEPAD_BUTTON_TOUCHPAD));
+    lv_grect(v, 133, 76, 8, 19, 4, kLgBtn, kLvEdge, 1.2f, on(SDL_GAMEPAD_BUTTON_BACK), -8, 137, 85.5f);
+    lv_grect(v, 279, 76, 8, 19, 4, kLgBtn, kLvEdge, 1.2f, on(SDL_GAMEPAD_BUTTON_START), 8, 283, 85.5f);
+    lv_gcircle(v, 210, 149, 10.5f, kLgBtn, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_GUIDE));
+    lv_grect(v, 200, 168, 20, 7, 3.5f, kLgBtn, kLvEdge, 1.2f, on(SDL_GAMEPAD_BUTTON_MISC1));
+    lv_gshape(v, "M98 92 H110 V106 L104 112 L98 106 Z", kLgBumper, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_UP));
+    lv_gshape(v, "M98 144 H110 V130 L104 124 L98 130 Z", kLgBumper, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
+    lv_gshape(v, "M78 112 V124 H92 L98 118 L92 112 Z", kLgBumper, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
+    lv_gshape(v, "M130 112 V124 H116 L110 118 L116 112 Z", kLgBumper, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
+    lv_gcircle(v, 316, 94, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_NORTH));
+    lv_gcircle(v, 340, 118, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_EAST));
+    lv_gcircle(v, 316, 142, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_SOUTH));
+    lv_gcircle(v, 292, 118, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_WEST));
+    lv_stick(v, 154, 176, 24, 16, on(LP_LSTICK) || on(SDL_GAMEPAD_BUTTON_LEFT_STICK));
+    lv_stick(v, 266, 176, 24, 16, on(LP_RSTICK) || on(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
+}
+// the Joy-Con pair detached and upright (gamepad-joycon-vertical-simple.svg: owner 2026-12-06)
+template <class On> static void lv_joycon(LView v, On on) {
+    lv_halo(v, 500, 200, 190, 135);
+    v.tx = 290, v.ty = 56;
+    // the left Joy-Con
+    lv_gshape(v, "M107 62 Q108 31 140 28 L166 28 L166 36 L107 62 Z", kLgTrigger, kLvEdgeDim, 1.4f, on(PADB_LTRIGGER));
+    lv_gshape(v, "M107 62 Q112 36 146 34 L174 34 Q177 34 177 39 L177 45 L107 62 Z", kLgBumper, kLvEdge, 1.4f,
+              on(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
+    lv_grect(v, 174, 37, 18, 218, 4, kLgRail, kLvEdgeDim, 1.3f);
+    lv_grect(v, 191, 72, 4.5f, 24, 2, kLgBtn, kLvEdge, 1.1f);
+    lv_grect(v, 191, 182, 4.5f, 24, 2, kLgBtn, kLvEdge, 1.1f);
+    lv_gshape(v, "M 148 37 L 175 37 L 175 255 L 148 255 Q 107 255 107 214 L 107 78 Q 107 37 148 37 Z", kLgShell, kLvEdge, 1.8f);
+    lv_grect(v, 155, 50, 12, 4.5f, 2, kLgBtn, kLvEdge, 1.15f, on(SDL_GAMEPAD_BUTTON_BACK));
+    lv_stick(v, 141, 98, 20, 13.5f, on(LP_LSTICK) || on(SDL_GAMEPAD_BUTTON_LEFT_STICK));
+    lv_gcircle(v, 141, 153, 8.2f, kLgBtn, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_UP));
+    lv_gcircle(v, 141, 193, 8.2f, kLgBtn, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
+    lv_gcircle(v, 121, 173, 8.2f, kLgBtn, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
+    lv_gcircle(v, 161, 173, 8.2f, kLgBtn, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
+    lv_grect(v, 150, 218, 13, 13, 3, kLgBtn, kLvEdge, 1.25f, on(SDL_GAMEPAD_BUTTON_MISC1));
+    // the right Joy-Con
+    lv_gshape(v, "M313 62 Q312 31 280 28 L254 28 L254 36 L313 62 Z", kLgTrigger, kLvEdgeDim, 1.4f, on(PADB_RTRIGGER));
+    lv_gshape(v, "M313 62 Q308 36 274 34 L246 34 Q243 34 243 39 L243 45 L313 62 Z", kLgBumper, kLvEdge, 1.4f,
+              on(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER));
+    lv_grect(v, 228, 37, 18, 218, 4, kLgRail, kLvEdgeDim, 1.3f);
+    lv_grect(v, 224.5f, 72, 4.5f, 24, 2, kLgBtn, kLvEdge, 1.1f);
+    lv_grect(v, 224.5f, 182, 4.5f, 24, 2, kLgBtn, kLvEdge, 1.1f);
+    lv_gshape(v, "M 272 37 L 245 37 L 245 255 L 272 255 Q 313 255 313 214 L 313 78 Q 313 37 272 37 Z", kLgShell, kLvEdge, 1.8f);
+    lv_gshape(v, "M256.5 47 H260.5 V50.5 H264 V54.5 H260.5 V58 H256.5 V54.5 H253 V50.5 H256.5 Z", kLgBtn, kLvEdge, 1.15f,
+              on(SDL_GAMEPAD_BUTTON_START));
+    lv_gcircle(v, 279, 78, 8.5f, kLgBtn, kLvEdge, 1.45f, on(SDL_GAMEPAD_BUTTON_NORTH));
+    lv_gcircle(v, 299, 98, 8.5f, kLgBtn, kLvEdge, 1.45f, on(SDL_GAMEPAD_BUTTON_EAST));
+    lv_gcircle(v, 279, 118, 8.5f, kLgBtn, kLvEdge, 1.45f, on(SDL_GAMEPAD_BUTTON_SOUTH));
+    lv_gcircle(v, 259, 98, 8.5f, kLgBtn, kLvEdge, 1.45f, on(SDL_GAMEPAD_BUTTON_WEST));
+    lv_stick(v, 279, 173, 20, 13.5f, on(LP_RSTICK) || on(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
+    lv_gcircle(v, 262, 224, 8, kLgBtn, kLvEdge, 1.25f, on(SDL_GAMEPAD_BUTTON_GUIDE));
+}
+
+// where a leader line meets each part (SVG units, the whole stage): the mockup's anchors, the others at the part's
+// centre; x < 0: the drawing has no such part
+static ImVec2 lv_anchor(int style, int host) {
+    struct A { int host; float x, y; };
+    static const A xb[] = {
+        {PADB_LTRIGGER, 408, 82}, {PADB_RTRIGGER, 592, 82}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 386, 104},
+        {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 614, 104}, {SDL_GAMEPAD_BUTTON_BACK, 466, 166}, {SDL_GAMEPAD_BUTTON_START, 534, 166},
+        {SDL_GAMEPAD_BUTTON_GUIDE, 500, 138}, {SDL_GAMEPAD_BUTTON_MISC1, 500, 187}, {LP_LSTICK, 404, 172},
+        {SDL_GAMEPAD_BUTTON_LEFT_STICK, 404, 172}, {SDL_GAMEPAD_BUTTON_DPAD_UP, 444, 222}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, 444, 254},
+        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, 428, 238}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 460, 238}, {LP_RSTICK, 550, 238},
+        {SDL_GAMEPAD_BUTTON_RIGHT_STICK, 550, 238}, {SDL_GAMEPAD_BUTTON_NORTH, 596, 148}, {SDL_GAMEPAD_BUTTON_EAST, 620, 172},
+        {SDL_GAMEPAD_BUTTON_SOUTH, 596, 196}, {SDL_GAMEPAD_BUTTON_WEST, 572, 172}, {-1, 0, 0}};
+    static const A ds[] = {
+        {PADB_LTRIGGER, 400, 85}, {PADB_RTRIGGER, 600, 85}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 398, 106},
+        {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 602, 106}, {SDL_GAMEPAD_BUTTON_TOUCHPAD, 500, 145}, {SDL_GAMEPAD_BUTTON_BACK, 427, 135.5f},
+        {SDL_GAMEPAD_BUTTON_START, 573, 135.5f}, {SDL_GAMEPAD_BUTTON_GUIDE, 500, 199}, {SDL_GAMEPAD_BUTTON_MISC1, 500, 221.5f},
+        {LP_LSTICK, 444, 226}, {SDL_GAMEPAD_BUTTON_LEFT_STICK, 444, 226}, {SDL_GAMEPAD_BUTTON_DPAD_UP, 394, 152},
+        {SDL_GAMEPAD_BUTTON_DPAD_DOWN, 394, 184}, {SDL_GAMEPAD_BUTTON_DPAD_LEFT, 378, 168}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 410, 168},
+        {LP_RSTICK, 556, 226}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK, 556, 226}, {SDL_GAMEPAD_BUTTON_NORTH, 606, 144},
+        {SDL_GAMEPAD_BUTTON_EAST, 630, 168}, {SDL_GAMEPAD_BUTTON_SOUTH, 606, 192}, {SDL_GAMEPAD_BUTTON_WEST, 582, 168}, {-1, 0, 0}};
+    static const A jc[] = {
+        {PADB_LTRIGGER, 402, 106}, {PADB_RTRIGGER, 585, 84}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 416, 94},
+        {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 584, 94}, {SDL_GAMEPAD_BUTTON_BACK, 451, 108.25f}, {SDL_GAMEPAD_BUTTON_START, 548.5f, 108.5f},
+        {SDL_GAMEPAD_BUTTON_GUIDE, 552, 280}, {SDL_GAMEPAD_BUTTON_MISC1, 446.5f, 280.5f}, {LP_LSTICK, 431, 154},
+        {SDL_GAMEPAD_BUTTON_LEFT_STICK, 431, 154}, {SDL_GAMEPAD_BUTTON_DPAD_UP, 431, 209}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, 431, 249},
+        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, 411, 229}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 451, 229}, {LP_RSTICK, 569, 229},
+        {SDL_GAMEPAD_BUTTON_RIGHT_STICK, 569, 229}, {SDL_GAMEPAD_BUTTON_NORTH, 569, 134}, {SDL_GAMEPAD_BUTTON_EAST, 589, 154},
+        {SDL_GAMEPAD_BUTTON_SOUTH, 569, 174}, {SDL_GAMEPAD_BUTTON_WEST, 549, 154}, {-1, 0, 0}};
+    const A *t = style == LS_XBOX ? xb : style == LS_DUALSENSE ? ds : jc;
+    for (; t->host >= 0; t++)
+        if (t->host == host) return ImVec2(t->x, t->y);
+    return ImVec2(-1, -1);
+}
+
+// Captain Toad's actions on the controller (the mockup's cards, in its places: owner 2026-12-06). Inputs: Switch
+// buttons (BIND_*) - shown on the controller button bound to them - or the sticks (LP_*), which aren't rebound.
+struct LAct { const char *title, *desc; int in[2]; char join; bool left; float top; const char *line; };
+static const LAct k_lacts[] = {
+    // (line: the mockup's own leader, for the Joy-Con-style with that card's button where it is by default)
+    {"Move the camera", "Turn the camera", {BIND_L, BIND_R}, '|', true, 20.000f, "416,94 416,82 296,82"},
+    {"Center the camera", "Line the view up behind Toad", {BIND_ZL, -1}, 0, true, 37.561f, "402,106 344,106 344,154 296,154"},
+    {"Walk", "Move Toad", {LP_LSTICK, -1}, 0, true, 54.146f, "431,154 360,154 360,222 296,222"},
+    {"Run", "Move faster", {LP_LSTICK, BIND_A}, '+', true, 71.220f, "397,292 296,292"},
+    {"Aim the cursor", "Tilt the controller to move the pointer", {LP_GYRO, -1}, 0, true, 88.000f, ""},  // (owner 2026-12-06)
+    {"Center the cursor", "Bring the pointer back", {BIND_PLUS, BIND_RSTICK}, '|', false, 16.098f, "548.5,108.5 548.5,66 704,66"},
+    {"Use the cursor", "Turn things on the screen on or off with the cursor", {BIND_ZR, -1}, 0, false, 30.244f, "585,84 646,84 646,124 704,124"},
+    {"Zoom in / out", "Change the camera's zoom", {BIND_X, -1}, 0, false, 44.390f, "569,134 656,134 656,182 704,182"},
+    {"Pluck / Throw", "Pick up or throw things", {BIND_A, -1}, 0, false, 58.537f, "589,154 636,154 636,240 704,240"},
+    {"Headlamp on / off", "Turn the headlamp on or off", {BIND_Y, -1}, 0, false, 72.683f, "549,154 549,195 618,195 618,298 704,298"},
+    {"Look around", "Move the camera freely", {LP_RSTICK, -1}, 0, false, 86.341f, "569,229 569,354 704,354"},
+};
+enum { LACT_COUNT = (int)(sizeof k_lacts / sizeof k_lacts[0]) };
+
+// an input's part on the controller: the button bound to it (-1: none), or the stick
+static int lv_host(int in) {
+    return in == LP_TOUCH || in == LP_TOUCH_PRESS ? SDL_GAMEPAD_BUTTON_TOUCHPAD : in >= LP_LSTICK ? in : in >= 0 ? g_bind_pad[in] : -1;
+}
+static int lv_default_host(int in) {
+    return in == LP_TOUCH || in == LP_TOUCH_PRESS ? SDL_GAMEPAD_BUTTON_TOUCHPAD : in >= LP_LSTICK ? in : in >= 0 ? bind_default(BIND_DEV_PAD, in) : -1;
+}
+
+extern "C" void controls_layout_page(void) {
+    ImGuiIO &io = ImGui::GetIO();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImFont *f = ImGui::GetFont();
+    float u = ov_unit(), ln = ov_line(u);
+    bool deck = input_pad_is_deck();
+    int fam_pad = bind_label_family();
+    // the drawing: the player's controller (Steam Deck: the Xbox-style), or the one picked above the picture
+    static int picked = -1;
+    int style = picked >= 0 ? picked : deck || fam_pad == 1 ? LS_XBOX : fam_pad == 2 ? LS_DUALSENSE : LS_JOYCON;
+    int fam = style == LS_XBOX ? 1 : style == LS_DUALSENSE ? 2 : 0;  // (its button pictures and names)
+    bool deck_pics = deck && style == LS_XBOX;
+    ImVec2 p0 = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
+    // the cards: the DualSense-style's touchpad also aims the cursor and touches with it. Without a gyro (the
+    // Xbox-style but on the Steam Deck, or Motion controls off) ZR held shows the cursor, the right stick moves it and
+    // its click touches (input.c stick_cursor_mode; owner 2026-12-06) - the touchpad, a DualSense's, still too.
+    bool stick_cursor = (style == LS_XBOX && !deck_pics) || !g_settings.motion;
+    LAct acts[LACT_COUNT];
+    for (int i = 0; i < LACT_COUNT; i++) {
+        acts[i] = k_lacts[i];
+        bool aim = acts[i].in[0] == LP_GYRO, use = acts[i].in[0] == BIND_ZR && acts[i].in[1] < 0;
+        if (stick_cursor && (aim || use)) {
+            acts[i].in[0] = BIND_ZR, acts[i].in[1] = aim ? LP_RSTICK : BIND_RSTICK, acts[i].join = '+';
+            acts[i].desc = aim ? (style == LS_DUALSENSE ? "Hold it and move the right stick, or slide on the touchpad"
+                                                        : "Hold it and move the right stick")
+                               : (style == LS_DUALSENSE ? "Click the right stick while holding it, or press the touchpad"
+                                                        : "Click the right stick while holding it");
+        } else if (style == LS_DUALSENSE && (aim || use))
+            acts[i].in[1] = aim ? LP_TOUCH : LP_TOUCH_PRESS, acts[i].join = '|';
+    }
+    bool hidden[LACT_COUNT] = {};  // (none now: a card a controller doesn't have)
+
+    // ---- the cards' buttons and the controller's cursor: submitted first, so going into the page lands on a card
+    static int active = 2;  // (the mockup starts on Walk)
+    if (hidden[active]) active = 2;
+    float sw = fminf(avail.x, 1020 * u), top_h = 26 * u, strip_h = 30 * u, gap = 8 * u;
+    sw = fminf(sw, (avail.y - top_h - strip_h - gap) * 1000 / 410);
+    float sh = sw * 0.41f, s = sw / 1000;
+    float body_y = p0.y + top_h, body_h = avail.y - top_h;
+    ImVec2 so(p0.x + (avail.x - sw) * 0.5f, body_y + fmaxf(0, (body_h - sh - gap - strip_h) * 0.5f));
+    float cw = sw * 0.284f, ch = 32 * u;
+    auto card_rect = [&](int i, ImVec2 *a, ImVec2 *b) {
+        const LAct &c = acts[i];
+        float x = c.left ? so.x + sw * 0.012f : so.x + sw * (1 - 0.012f - 0.284f), y = so.y + sh * c.top / 100 - ch * 0.5f;
+        *a = ImVec2(x, y), *b = ImVec2(x + cw, y + ch);
+    };
+    int hovered = -1, focused = -1;
+    ImGuiID ids[LACT_COUNT] = {};
+    for (int i = 0; i < LACT_COUNT; i++) {
+        if (hidden[i]) continue;
+        ImVec2 a, b;
+        card_rect(i, &a, &b);
+        ImGui::SetCursorScreenPos(a);
+        ImGui::PushID(i);
+        ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));  // (drawn as the active card)
+        ImGui::InvisibleButton("##act", ImVec2(cw, ch), ImGuiButtonFlags_EnableNav);
+        ImGui::PopStyleColor();
+        ids[i] = ImGui::GetItemID();
+        if (ImGui::IsItemFocused()) focused = i;
+        if (ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible)) hovered = i;
+        ImGui::PopID();
+    }
+    // Up / Down stay in the card's own column (owner 2026-12-06: ImGui's nearest item went back and forth between the
+    // two columns); Up from a column's top card is ImGui's own (the picker, the tabs), Down from its bottom one: nothing
+    if (focused >= 0 && ImGui::GetCurrentContext()->NavCursorVisible) {
+        bool up = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadUp) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickUp) ||
+                  ImGui::IsKeyPressed(ImGuiKey_UpArrow);
+        bool down = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickDown) ||
+                    ImGui::IsKeyPressed(ImGuiKey_DownArrow);
+        bool left = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft) ||
+                    ImGui::IsKeyPressed(ImGuiKey_LeftArrow);
+        bool right = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight) ||
+                     ImGui::IsKeyPressed(ImGuiKey_RightArrow);
+        // Left / Right: across to the other column's card nearest in height (owner 2026-12-06)
+        if (left != right && acts[focused].left == right) {
+            const LAct &c = acts[focused];
+            int to = -1;
+            for (int i = 0; i < LACT_COUNT; i++)
+                if (!hidden[i] && acts[i].left != c.left && (to < 0 || fabsf(acts[i].top - c.top) < fabsf(acts[to].top - c.top)))
+                    to = i;
+            if (to >= 0) {
+                ImGui::NavMoveRequestCancel();
+                ImGui::SetFocusID(ids[to], ImGui::GetCurrentWindow());
+                ImGui::SetNavCursorVisible(true);
+                hovered = to;
+            }
+        } else if (up != down) {
+            const LAct &c = acts[focused];
+            int to = -1;
+            for (int i = 0; i < LACT_COUNT; i++) {  // the nearest card above / below in the same column
+                if (hidden[i] || acts[i].left != c.left) continue;
+                if (up ? acts[i].top < c.top && (to < 0 || acts[i].top > acts[to].top)
+                       : acts[i].top > c.top && (to < 0 || acts[i].top < acts[to].top))
+                    to = i;
+            }
+            if (to >= 0 || down) ImGui::NavMoveRequestCancel();
+            if (to >= 0) {
+                ImGui::SetFocusID(ids[to], ImGui::GetCurrentWindow());
+                ImGui::SetNavCursorVisible(true);
+                hovered = to;
+            }
+        }
+    }
+    if (hovered >= 0) active = hovered;
+    const LAct &act = acts[active];
+    auto lit = [&](int host) {
+        for (int in : act.in)
+            if (in >= 0 && lv_host(in) == host) return true;
+        return false;
+    };
+
+    // ---- the picker (.scheme-switcher): which drawing
+    {
+        static const char *const names[LS_COUNT] = {"Asymmetric (Xbox-style)", "Symmetric (DualSense-style)", "Split (Joy-Con-style)"};
+        float fs = 11.5f * u, x = p0.x + avail.x, y = p0.y;
+        for (int k = LS_COUNT - 1; k >= 0; k--) {
+            const char *t = tr(names[k]);
+            float w = ov_text_w(f, fs, t, 0.04f) + 20 * u, h = fs + 10 * u;
+            x -= w;
+            ImVec2 a(x, y), b(x + w, y + h);
+            ImGui::SetCursorScreenPos(a);
+            ImGui::PushID(100 + k);
+            if (ImGui::InvisibleButton("##style", ImVec2(w, h), ImGuiButtonFlags_EnableNav)) picked = k;
+            bool hov = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible);
+            ImGui::PopID();
+            bool on = k == style;
+            dl->AddRectFilled(a, b, on ? ov_col(OV_ACCENT, 0.18f) : ov_col(255, 255, 255, hov ? 0.08f : 0.03f));
+            dl->AddRect(a, b, on ? ov_col(OV_ACCENT) : ov_col(255, 255, 255, hov ? 0.4f : 0.16f), 0, 0, ln);
+            ov_text(dl, f, fs, ImVec2(a.x + 10 * u, a.y + 5 * u), on ? ov_col(255, 255, 255) : ov_col(180, 183, 190), t, 0.04f, on);
+            x -= 6 * u;
+        }
+        const char *t = tr("Layout:");
+        float fs2 = 12 * u, w = f->CalcTextSizeA(fs2, FLT_MAX, 0, t).x;
+        ov_text(dl, f, fs2, ImVec2(x - w, y + (fs + 10 * u - fs2) * 0.5f), ov_col(154, 156, 161), t);
+    }
+
+    // ---- the controller
+    LView v = {dl, so.x, so.y, s, 0, 0};
+    dl->PushClipRect(ImVec2(so.x - 40 * s, so.y - 40 * s), ImVec2(so.x + sw + 40 * s, so.y + sh + 40 * s), true);
+    if (style == LS_XBOX) lv_xbox(v, lit);
+    else if (style == LS_DUALSENSE) lv_dualsense(v, lit);
+    else lv_joycon(v, lit);
+    dl->PopClipRect();
+
+    // ---- the leader lines: the mockup's for the Joy-Con-style where the button is the default one; else from the
+    // button across to a lane, then along to the card (lanes kept apart so the lines don't cross: owner's mockup look)
+    std::vector<ImVec2> lines[LACT_COUNT];
+    bool dashed[LACT_COUNT] = {};
+    {
+        struct Up { int i; float cy, ay; };
+        std::vector<Up> side[2][2];  // [left/right][going up / down]
+        for (int i = 0; i < LACT_COUNT; i++) {
+            if (hidden[i]) continue;
+            const LAct &c = acts[i];
+            int h = lv_host(c.in[0]);
+            ImVec2 an = h >= 0 ? lv_anchor(style, h) : ImVec2(-1, -1);
+            if (an.x < 0 && c.in[1] >= 0 && (h = lv_host(c.in[1])) >= 0) an = lv_anchor(style, h);  // (the gyro: the touchpad)
+            if (an.x < 0) continue;
+            if (c.in[0] == LP_LSTICK && c.in[1] >= 0) an.y += style == LS_JOYCON ? 22 : 24;  // (Run: under the stick)
+            dashed[i] = h == PADB_LTRIGGER || h == PADB_RTRIGGER;
+            float cy = c.top / 100 * 410, ex = c.left ? 296 : 704;
+            if (style == LS_JOYCON && *c.line && h == lv_default_host(c.in[0])) {
+                for (const char *q = c.line; *q;) {  // "x,y x,y ..."
+                    char *e;
+                    float x = strtof(q, &e), y = strtof(e + 1, &e);
+                    lines[i].push_back(ImVec2(x, y));
+                    q = e;
+                    while (*q == ' ') q++;
+                }
+                continue;
+            }
+            lines[i].push_back(an);
+            if (fabsf(an.y - cy) < 8) { lines[i].push_back(ImVec2(ex, an.y)); continue; }  // (nearly level: straight)
+            side[c.left ? 0 : 1][cy < an.y ? 0 : 1].push_back({i, cy, an.y});
+            (void)ex;
+        }
+        for (int sd = 0; sd < 2; sd++) {
+            // going up: the lower card on the outer lane; going down: the upper one
+            std::vector<Up> &up = side[sd][0], &dn = side[sd][1];
+            std::sort(up.begin(), up.end(), [](const Up &a, const Up &b) { return a.cy > b.cy; });
+            std::sort(dn.begin(), dn.end(), [](const Up &a, const Up &b) { return a.cy < b.cy; });
+            int lane = 0;
+            for (std::vector<Up> *g : {&up, &dn})
+                for (const Up &e : *g) {
+                    float lx = sd == 0 ? 318 + 13 * lane : 682 - 13 * lane, ex = sd == 0 ? 296 : 704;
+                    ImVec2 an = lines[e.i][0];
+                    if (sd == 0 ? lx > an.x - 10 : lx < an.x + 10) lx = sd == 0 ? an.x - 10 : an.x + 10;
+                    lines[e.i].push_back(ImVec2(lx, an.y));
+                    lines[e.i].push_back(ImVec2(lx, e.cy));
+                    lines[e.i].push_back(ImVec2(ex, e.cy));
+                    lane++;
+                }
+        }
+    }
+    for (int pass = 0; pass < 2; pass++)  // (the active one last: on top)
+        for (int i = 0; i < LACT_COUNT; i++) {
+            bool on = i == active;
+            if (on != (pass == 1) || lines[i].size() < 2) continue;
+            std::vector<ImVec2> pts;
+            for (ImVec2 q : lines[i]) pts.push_back(ImVec2(so.x + q.x * s, so.y + q.y * s));
+            if (on) dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(255, 122, 24, 66), 0, 5 * s);  // (.leader-glow)
+            ImU32 col = on ? ov_col(OV_ACCENT_BRIGHT) : ov_col(255, 255, 255, 0.3f);
+            float th = (on ? 1.85f : 1.25f) * s;
+            if (!dashed[i]) dl->AddPolyline(pts.data(), (int)pts.size(), col, 0, th);
+            else  // (stroke-dasharray 4 3)
+                for (size_t k = 0; k + 1 < pts.size(); k++) {
+                    ImVec2 a = pts[k], b = pts[k + 1];
+                    float len = hypotf(b.x - a.x, b.y - a.y), d = 0;
+                    if (len <= 0) continue;
+                    while (d < len) {
+                        float e = fminf(len, d + 4 * s);
+                        dl->AddLine(ImVec2(a.x + (b.x - a.x) * d / len, a.y + (b.y - a.y) * d / len),
+                                    ImVec2(a.x + (b.x - a.x) * e / len, a.y + (b.y - a.y) * e / len), col, th);
+                        d += 7 * s;
+                    }
+                }
+            dl->AddCircle(pts[0], 6 * s, on ? ov_col(OV_ACCENT) : ov_col(255, 255, 255, 0.28f), 0, 1 * s);  // (.anchor-ring)
+            dl->AddCircleFilled(pts[0], 2.8f * s, on ? ov_col(OV_ACCENT_BRIGHT) : ov_col(212, 214, 219));
+        }
+
+    // ---- the cards (.callout-card): the buttons' pictures, then the action
+    auto icon_png = [&](int in) -> const char * {
+        if (in == LP_TOUCH) return "playstation5_touchpad_touch";
+        if (in == LP_TOUCH_PRESS) return "playstation5_touchpad_press";
+        if (in == LP_GYRO)  // (Kenney's: a turning Joy-Con, or the controller itself)
+            return deck_pics ? "controller_steamdeck" : fam == 1 ? "controller_xboxseries" : fam == 2 ? "controller_playstation5"
+                                                                                               : "switch_joycon_right_rotate";
+        if (in == LP_LSTICK || in == LP_RSTICK) {
+            static char buf[40];
+            snprintf(buf, sizeof buf, "%s_stick_%c", deck_pics ? "steamdeck" : fam == 1 ? "xbox" : fam == 2 ? "playstation" : "switch",
+                     in == LP_LSTICK ? 'l' : 'r');
+            return buf;
+        }
+        return pad_png(lv_host(in), fam, deck_pics);
+    };
+    for (int i = 0; i < LACT_COUNT; i++) {
+        if (hidden[i]) continue;
+        const LAct &c = acts[i];
+        bool on = i == active;
+        ImVec2 a, b;
+        card_rect(i, &a, &b);
+        if (on) {  // an orange glow towards the controller, orange lines above and below, a bar on its inner side
+            ImU32 c22 = ov_col(OV_ACCENT, 0.22f), c06 = ov_col(OV_ACCENT, 0.06f);
+            dl->AddRectFilledMultiColor(a, b, c.left ? c06 : c22, c.left ? c22 : c06, c.left ? c22 : c06, c.left ? c06 : c22);
+            dl->AddRectFilled(a, ImVec2(b.x, a.y + ln), ov_col(OV_ACCENT, 0.7f));
+            dl->AddRectFilled(ImVec2(a.x, b.y - ln), b, ov_col(OV_ACCENT, 0.7f));
+            if (c.left) dl->AddRectFilled(ImVec2(b.x - 2 * u, a.y), b, ov_col(OV_ACCENT));
+            else dl->AddRectFilled(a, ImVec2(a.x + 2 * u, b.y), ov_col(OV_ACCENT));
+        } else {
+            dl->AddRectFilled(a, b, ov_col(255, 255, 255, hovered == i ? 0.05f : 0.015f));
+            dl->AddRectFilled(ImVec2(a.x, b.y - ln), b, ov_col(255, 255, 255, 0.1f));
+        }
+        // the pictures (19 px, the Controls tab's size: owner 2026-12-06; two with | or + between them)
+        bool two = c.in[1] >= 0;
+        float ih = 19 * u, cy = (a.y + b.y) * 0.5f;
+        const char *sep = c.join == '+' ? "+" : "|";
+        float sfs = (c.join == '+' ? 12 : 13) * u, sepw = f->CalcTextSizeA(sfs, FLT_MAX, 0, sep).x + 2 * u;
+        auto pic_w = [&](int in) {
+            if (lv_host(in) < 0) return f->CalcTextSizeA(15 * u, FLT_MAX, 0, "-").x;
+            float w = menu_prompt_png(NULL, ImVec2(0, 0), ih, icon_png(in));
+            return w > 0 ? w : ov_keycap(NULL, ImVec2(0, 0), bind_pad_label(lv_host(in), fam), u);
+        };
+        float iw = pic_w(c.in[0]) + (two ? 3 * u + sepw + 3 * u + pic_w(c.in[1]) : 0);
+        float ix = c.left ? b.x - 10 * u - iw : a.x + 10 * u;
+        for (int k = 0; k < (two ? 2 : 1); k++) {
+            int in = c.in[k];
+            if (k) {
+                ix += 3 * u;
+                ov_text(dl, f, sfs, ImVec2(ix + u, cy - sfs * 0.55f), c.join == '+' ? ov_col(255, 255, 255, 0.75f) : ov_col(255, 255, 255, 0.45f),
+                        sep, 0, c.join == '+');
+                ix += sepw + 3 * u;
+            }
+            float w = pic_w(in);
+            if (lv_host(in) < 0) ov_text(dl, f, 15 * u, ImVec2(ix, cy - 15 * u * 0.55f), ov_col(122, 125, 130), "-");
+            else if (!menu_prompt_png(dl, ImVec2(ix, cy - ih * 0.5f), ih, icon_png(in)))
+                ov_keycap(dl, ImVec2(ix, cy - 8.5f * u), bind_pad_label(lv_host(in), fam), u);
+            ix += w;
+        }
+        // the action (.callout-action: 12.5 px, weight 600)
+        const char *t = tr(c.title);
+        float fs = 12.5f * u, room = cw - 20 * u - iw - 9 * u, tw = f->CalcTextSizeA(fs, FLT_MAX, 0, t).x;
+        if (tw > room && tw > 0) fs *= fmaxf(0.75f, room / tw), tw = f->CalcTextSizeA(fs, FLT_MAX, 0, t).x;
+        float tx = c.left ? b.x - 10 * u - iw - 9 * u - tw : a.x + 10 * u + iw + 9 * u;
+        dl->PushClipRect(a, b, true);
+        ov_text(dl, f, fs, ImVec2(tx, cy - fs * 0.5f), on ? ov_col(255, 255, 255) : ov_col(239, 239, 239), t, 0, true);
+        dl->PopClipRect();
+    }
+
+    // ---- the strip under the picture (.active-detail-strip): the action, its buttons and what it does
+    {
+        std::string btns;
+        for (int k = 0; k < 2; k++) {
+            int in = act.in[k];
+            if (in < 0) break;
+            if (k) btns += act.join == '+' ? " + " : std::string(" ") + tr("or") + " ";
+            int h = lv_host(in);
+            btns += in == LP_LSTICK ? tr("Left stick") : in == LP_RSTICK ? tr("Right stick") : in == LP_GYRO ? tr("Gyro") : in == LP_TOUCH ? tr("Touchpad") : in == LP_TOUCH_PRESS ? tr("Touchpad press") : h < 0 ? tr("(none)") : tr(bind_pad_label(h, fam));
+        }
+        std::string tag = tr(act.title), desc = tr(act.desc);
+        for (char &ch2 : tag) ch2 = (char)toupper((unsigned char)ch2);
+        // (the mockup's em dash between the buttons and the words is drawn: the menu font has none)
+        float fs = 12.5f * u, tagw = ov_text_w(f, fs, tag.c_str(), 0.05f), bw = f->CalcTextSizeA(fs, FLT_MAX, 0, btns.c_str()).x;
+        float dw = fs * 0.9f, dg = fs * 0.3f, rw = bw + dg + dw + dg + f->CalcTextSizeA(fs, FLT_MAX, 0, desc.c_str()).x;
+        float w = 18 * u + tagw + 12 * u + rw + 18 * u, x = p0.x + (avail.x - w) * 0.5f, y = so.y + sh + gap;
+        ImVec2 a(x, y), b(x + w, y + strip_h);
+        dl->AddRectFilled(a, b, ov_col(255, 255, 255, 0.02f));
+        dl->AddRectFilled(a, ImVec2(b.x, a.y + ln), ov_col(255, 255, 255, 0.12f));
+        dl->AddRectFilled(ImVec2(a.x, b.y - ln), b, ov_col(255, 255, 255, 0.12f));
+        float ty = y + (strip_h - fs) * 0.5f;
+        ov_text(dl, f, fs, ImVec2(x + 18 * u, ty), ov_col(OV_ACCENT_BRIGHT), tag.c_str(), 0.05f, true);
+        float rx = x + 18 * u + tagw + 12 * u, my = ty + fs * 0.55f;
+        ov_text(dl, f, fs, ImVec2(rx, ty), ov_col(212, 214, 219), btns.c_str());
+        rx += bw + dg;
+        dl->AddRectFilled(ImVec2(rx, my - fmaxf(0.5f, 0.04f * fs)), ImVec2(rx + dw, my + fmaxf(0.5f, 0.04f * fs)), ov_col(212, 214, 219));
+        ov_text(dl, f, fs, ImVec2(rx + dw + dg, ty), ov_col(212, 214, 219), desc.c_str());
+    }
+    ImGui::SetCursorScreenPos(p0);
+    ImGui::Dummy(ImVec2(avail.x, fmaxf(1, avail.y - 1)));
 }
