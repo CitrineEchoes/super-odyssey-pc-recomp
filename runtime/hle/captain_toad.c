@@ -373,7 +373,22 @@ bool ct_shared_play(void) {
     uint64_t inst = *(uint64_t *)(uintptr_t)var;
     return guest_ptr(inst, 4) && *(int32_t *)(uintptr_t)inst == 1;
 }
-static struct { uint64_t self; uint8_t base[48]; float off[2], shown[2]; bool mouse; } tps[2];
+static struct { uint64_t self; uint8_t base[52]; float off[2], shown[2]; bool mouse, from_mouse; } tps[2];
+// The base pose kept (+0x6c .. +0xa0) to see the game re-centre. Without a gyro feeding it (Motion controls off) the
+// pose never changes and a re-centre wrote the same bytes: the touchpad's / stick's offset stayed and the cursor went
+// back at once (owner 2026-12-06). So the base's first angle (+0x9c, from calcJoyConBaseAngle) gets its lowest bit
+// flipped here - a millionth of a degree - and any re-centre, writing it again, differs from the copy.
+// The cursor where the mouse left it, nothing having moved it since, no gyro aiming it (input.c drops the game's
+// re-centre button then)
+bool ct_cursor_mouse_placed(void) {
+    extern bool input_ct_gyro(void);
+    return tps[0].from_mouse && !input_ct_gyro();
+}
+static void keep_base(__typeof__(tps[0]) *tp, uint64_t self) {
+    uint32_t *a = (uint32_t *)(uintptr_t)(self + 0x9c);
+    *a ^= 1;
+    memcpy(tp->base, (const void *)(uintptr_t)(self + 0x6c), sizeof tp->base);
+}
 
 // The minecart aimed with the cursor in one-player games (always: truck_cursor_on). In two-player
 // mode the game rides it differently: the camera stays free and each player throws turnips where their cursor points
@@ -440,17 +455,22 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
         // cursor leaves the edge as soon as the controller turns back. Left from a controller's turn, it put the mouse's
         // cursor that far off the pointer.)
         ((float *)(uintptr_t)(self + 0x60))[0] = ((float *)(uintptr_t)(self + 0x60))[1] = 0;
-        tp->self = self, memcpy(tp->base, (const void *)(uintptr_t)(self + 0x6c), sizeof tp->base);
-        tp->shown[0] = f[0], tp->shown[1] = f[1], tp->mouse = true;
+        tp->self = self, keep_base(tp, self);
+        tp->shown[0] = f[0], tp->shown[1] = f[1], tp->mouse = tp->from_mouse = true;
         if (lg && n++ % 30 == 0) LOG("[ct] mouse cursor at %.3f %.3f: angles %.2f %.2f (span %.2f x %.2f)\n", u, v, f[0], f[1], s, t);
         return;
     }
     original(c);  // (the motion's angles)
     const uint8_t *base = (const uint8_t *)(uintptr_t)(self + 0x6c);
+    // (the cursor where the mouse left it, nothing else having moved it since, and no gyro: the game's re-centre - Plus,
+    // the right stick's click - is ignored; with the mouse the cursor isn't re-centred: owner 2026-12-06)
+    extern bool input_ct_gyro(void);
+    bool keep = tp->self == self && tp->from_mouse && !input_ct_gyro();
     if (tp->self != self || memcmp(tp->base, base, sizeof tp->base)) {
-        tp->self = self, memcpy(tp->base, base, sizeof tp->base);
-        tp->off[0] = tp->off[1] = 0;
-        tp->mouse = false;
+        if (lg && tp->self == self && (tp->off[0] || tp->off[1] || tp->mouse))
+            LOG("[ct] cursor: re-centred by the game%s\n", keep ? " - ignored, the mouse placed it" : "");
+        tp->self = self, keep_base(tp, self);
+        if (!keep) tp->off[0] = tp->off[1] = 0, tp->mouse = tp->from_mouse = false;
     }
     if (tp->mouse) {  // (the mouse used last: the cursor goes on from its place)
         tp->mouse = false;
@@ -459,6 +479,17 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
         if (lg) LOG("[ct] cursor: from the mouse to the controller at %.2f %.2f\n", tp->shown[0], tp->shown[1]);
     }
     float dx = 0, dy = 0;
+    // (a controller without a gyro: the right stick, ZR held - input.c input_ct_stick_cursor)
+    extern bool input_ct_stick_cursor(float *dx, float *dy);
+    if (!p2 && !first_person_now() && input_ct_stick_cursor(&dx, &dy) && (dx || dy)) {
+        cursor_span(c, &s, &t);
+        float ax = fmaxf(-s / 2, fminf(s / 2, tp->shown[0] + dx * s)), ay = fmaxf(-t / 2, fminf(t / 2, tp->shown[1] + dy * t));
+        tp->off[0] = ax - f[0], tp->off[1] = ay - f[1];
+        tp->shown[0] = ax, tp->shown[1] = ay;  // (the touchpad below goes on from there)
+        tp->from_mouse = false;
+        if (lg && n++ % 10 == 0) LOG("[ct] stick cursor %+.3f %+.3f: cursor angles %.2f %.2f\n", dx, dy, ax, ay);
+    }
+    dx = dy = 0;
     bool down = p2 ? input_p2_touchpad(&dx, &dy)
                    : !first_person_now() && input_ct_touchpad(&dx, &dy);  // (in first person the touchpad turns the view)
     if (down || dx || dy) {
@@ -466,6 +497,7 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
         float ax = tp->shown[0] + dx * speed * s, ay = tp->shown[1] - dy * speed * 0.5f * (16.0f / 9.0f) * t;
         ax = fmaxf(-s / 2, fminf(s / 2, ax)), ay = fmaxf(-t / 2, fminf(t / 2, ay));
         tp->off[0] = ax - f[0], tp->off[1] = ay - f[1];
+        if (dx || dy) tp->from_mouse = false;
         if (lg && (dx || dy) && n++ % 10 == 0) LOG("[ct] player %d touchpad %+.3f %+.3f: cursor angles %.2f %.2f\n", p2 + 1, dx, dy, ax, ay);
     }
     f[0] += tp->off[0], f[1] += tp->off[1];

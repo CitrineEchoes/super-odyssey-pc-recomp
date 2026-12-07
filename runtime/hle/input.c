@@ -209,6 +209,22 @@ static uint64_t touchpad_tap_buttons(void) {
     return until && plat_now_ns() < until ? 1ull << BIND_ZR : 0;
 }
 
+// Captain Toad with a controller whose gyro doesn't aim the cursor (none: an Xbox controller, or Motion controls off;
+// owner 2026-12-06): holding ZR shows the cursor and the right stick moves it (not the camera, meanwhile); the right
+// stick's click touches there (the game's ZR, its touch). ZR itself doesn't reach the game then: it would touch at once.
+// captain_toad.c moves the cursor (ct_drc_diff_angle: input_ct_stick_cursor) and shows it (input_ct_cursor_aimable).
+static _Atomic bool stick_cursor_on;           // ZR held in that mode
+static _Atomic int32_t stick_cursor_x, stick_cursor_y;  // the right stick then (up positive)
+bool input_ct_gyro(void);
+// CTOAD_CT_STICK_CURSOR=1: that mode with any controller (a test: a DualSense too), 0: never.
+static bool stick_cursor_mode(void) {
+    static int force = -2;
+    if (force == -2) { const char *e = getenv("CTOAD_CT_STICK_CURSOR"); force = e ? atoi(e) != 0 : -1; }
+    if (!game_is_captain_toad() || !pad || host_test || force == 0) return false;
+    if (force == 1) return true;
+    return !input_ct_gyro();  // (a gyro turned off counts: owner 2026-12-06 - the touchpad still moves it too)
+}
+
 // Controller buttons (and the triggers as buttons) -> Switch buttons through g_bind_pad; the sticks stay the sticks.
 static void recompute_pad(void) {
     uint32_t host = test_pad;
@@ -228,6 +244,13 @@ static void recompute_pad(void) {
         atomic_store(&touchpad_clicked, true);  // (this touch was a click: its lift is no tap too)
         if (touchpad_touches()) b |= 1ull << BIND_ZR;
     }
+    bool sc = (b >> BIND_ZR & 1) && stick_cursor_mode();
+    if (sc) {  // (ZR: the cursor shown, not the game's touch; the right stick's click: the touch)
+        bool r3 = b >> BIND_RSTICK & 1;
+        b &= ~(1ull << BIND_ZR | 1ull << BIND_RSTICK);
+        if (r3) b |= 1ull << BIND_ZR;
+    }
+    atomic_store(&stick_cursor_on, sc);
     atomic_store(&pad_buttons, b);
     if (!pad || host_test) { pad_lx = test_lx, pad_ly = test_ly, pad_rx = pad_ry = 0; return; }
     int32_t x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), y = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
@@ -235,7 +258,23 @@ static void recompute_pad(void) {
     pad_lx = x, pad_ly = y;
     x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), y = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY);
     deadzone(&x, &y, true);
+    stick_cursor_x = x, stick_cursor_y = y;
+    if (sc) x = y = 0;  // (the stick moves the cursor, not the camera)
     pad_rx = x, pad_ry = y;
+}
+// The stick cursor's movement since the last call (dx, dy: fractions of the screen's width / height, up positive),
+// false when it isn't in use. A full tilt crosses the screen in about a second; the tilt is squared, for small moves.
+bool input_ct_stick_cursor(float *dx, float *dy) {
+    static uint64_t last;
+    uint64_t now = plat_now_ns();
+    float dt = last ? fminf(0.05f, (now - last) / 1e9f) : 0;
+    last = now;
+    *dx = *dy = 0;
+    if (!atomic_load(&stick_cursor_on)) return false;
+    float x = atomic_load(&stick_cursor_x) / 32767.0f, y = atomic_load(&stick_cursor_y) / 32767.0f, m = hypotf(x, y);
+    const float speed = 0.9f;  // (screen widths a second)
+    *dx = x * m * speed * dt, *dy = y * m * speed * dt * (16.0f / 9.0f);  // (as fast up and down, in pixels)
+    return true;
 }
 
 // Mouse camera (Controls tab "Mouse camera", `mouse_camera` in settings.ini): while the game has the window and no
@@ -922,7 +961,7 @@ bool input_ct_gyro(void) {
     return g && g_settings.motion;
 }
 bool input_ct_cursor_aimable(void) {
-    if (atomic_load(&kbm_last)) return true;
+    if (atomic_load(&kbm_last) || atomic_load(&stick_cursor_on)) return true;
     return input_ct_gyro() || (g_settings.touchpad_cursor && pad && SDL_GetNumGamepadTouchpads(pad) > 0);
 }
 
@@ -1873,7 +1912,16 @@ void input_frame(uint64_t frame) {
 extern bool menu_input_captured(void);  // runtime/ui/menu.mm: overlay menu or name entry up (it has the keys / pad)
 
 // Buttons held right now (keyboard, gamepad, test script), independent of whether the game polls (movies).
-uint64_t input_buttons_now(void) { return (menu_input_captured() ? 0 : key_buttons | pad_buttons | ct_pointer_buttons()) | script_buttons; }
+// Captain Toad: the cursor aimed with the mouse isn't re-centred (owner 2026-12-06: it went to the middle, then back
+// under the mouse) - the game re-centres it with the right stick's click (DrcAssistDirector::update:
+// kp::isPadTriggerRightStick, the cursor always shown), so that click doesn't reach the game while the mouse aims it
+// (the keyboard and mouse in use, or the cursor still where the mouse left it). Not in first person (the minecart).
+static uint64_t ct_no_recentre(uint64_t b) {
+    extern bool ct_cursor_mouse_placed(void);
+    if (ct_touch_mode() && !ct_first_person() && (atomic_load(&kbm_last) || ct_cursor_mouse_placed())) b &= ~(1ull << BIND_RSTICK);
+    return b;
+}
+uint64_t input_buttons_now(void) { return ct_no_recentre((menu_input_captured() ? 0 : key_buttons | pad_buttons | ct_pointer_buttons()) | script_buttons); }
 
 static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }
 
@@ -1976,7 +2024,7 @@ static void fill_state_raw(Cpu *c) {
         LOG("[input] watching controller object %llx\n", c->x[1] - 8);
     }
     bool menu = menu_input_captured();  // the overlay menu / name entry has the controls (typing there isn't for the game)
-    uint64_t b = (menu ? 0 : key_buttons | pad_buttons | ct_pointer_buttons()) | script_buttons;
+    uint64_t b = ct_no_recentre((menu ? 0 : key_buttons | pad_buttons | ct_pointer_buttons()) | script_buttons);
     {   // injected Plus: held for ~10 presented frames (the game polls several times per frame)
         extern uint64_t renderer_present_count(void);
         static uint64_t until;
