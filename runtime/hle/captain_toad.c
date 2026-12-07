@@ -7,6 +7,8 @@
 
 #include "../rt.h"
 #include "../settings.h"
+#include "../input_bind.h"
+#include "renhdrum_ct.h"
 
 // The mouse camera. The game's camera is CameraPoserKinopioBrigade: calcBaseAngle (called from its update, which is
 // virtual) reads the right stick (kp::tryGetKinopioCameraInputStickDir) and turns ONE axis a frame - the larger one -
@@ -277,11 +279,17 @@ static void gyro_cameras(uint64_t scene) {
 // controller without a gyro (or with Motion controls off) - its cursor would stay in the middle of the screen.
 // CTOAD_CT_CURSOR_ALWAYS=1 leaves the flag as the game has it.
 static uint8_t *cursor_always_on;
+static _Atomic bool tp_holding;  // (something without pointer states of its own held: ct_touch_trig, below)
 static GuestFn original_stage_play;
 static void stage_play(Cpu *c) {
     extern void input_game_playing(void);
     extern bool input_ct_cursor_aimable(void);
     input_game_playing();
+    if (atomic_load(&tp_holding)) {  // (R2 as a stroked Shy Guy while it is held: ct_touch_trig; ZR let go ends it)
+        extern uint64_t input_buttons_now(void);
+        if (input_buttons_now() >> BIND_ZR & 1) renhdrum_ct_pointer(RH_TP_STROKE);
+        else atomic_store(&tp_holding, false);
+    }
     if (cursor_always_on) {
         uint8_t want = input_ct_cursor_aimable();
         if (*cursor_always_on != want) {
@@ -504,6 +512,27 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     tp->shown[0] = f[0], tp->shown[1] = f[1];
 }
 
+// al::sendMsgTouchAssistTrig(receiver, sender): ZR pressed on something (the touch pointer's checkTouchFlag sends it),
+// wrapped by the generator (tools/gen.py ORIGINAL_WRAPPERS_BY_BUILD). Some things the cursor holds have no pointer
+// state of their own - KyoroHei, the wall-like Shy Guy (owner 2026-12-06: R2 felt nothing there): the pointer just
+// waits while ZR stays held. So the press knocks R2, and from then until ZR is let go, or the pointer runs one of its
+// own states, R2 feels as a stroked Shy Guy (stage_play reports it each frame; owner: "the same as the Shy Guy"). A
+// Shy Guy itself goes on to its knock / stroke states at once, which end it. CTOAD_LOG_TRIGGER=1 logs what was
+// pressed on (the receiving sensor's host, +0x40: its vtable as a main offset - tools/sym.py names it).
+void ct_touch_trig(Cpu *c, GuestFn original) {
+    uint64_t host = guest_ptr(c->x[0], 0x48) ? *(uint64_t *)(uintptr_t)(c->x[0] + 0x40) : 0;
+    original(c);
+    if (!host) return;
+    atomic_store(&tp_holding, true);
+    renhdrum_ct_pointer(RH_TP_TOUCH);
+    static int lg = -1;
+    if (lg < 0) lg = getenv("CTOAD_LOG_TRIGGER") != NULL;
+    uint64_t vt = guest_ptr(host, 8) ? *(uint64_t *)(uintptr_t)host : 0;
+    if (lg && ct_main_base)
+        LOG("[trigger] ZR on actor %llx (vtable main+%llx)\n", (unsigned long long)host,
+            (unsigned long long)(vt ? vt - ct_main_base : 0));
+}
+
 // The settings Captain Toad's menu doesn't show (runtime/ui/menu.mm: Odyssey's own code, or effects found by how
 // Odyssey draws them) kept at the Switch's, whatever a settings file says: none of them is tested on this game.
 void ct_settings(void) {  // (also after the menu's Restore defaults)
@@ -542,7 +571,6 @@ void ct_settings(void) {  // (also after the menu's Restore defaults)
 // the game calls them (their execute: virtual, no name - `ldr x0, [x1]; b exeX`, or the state inlined after
 // `str x19, [sp, #-0x20]!; ...; ldr x19, [x1]`, each starting its own action: "Throw", "Stroke", "BurnLoop", "Hold"),
 // each checked in place. Each reports its state, then runs as before.
-#include "renhdrum_ct.h"
 static const struct { uint32_t off; const char *exe; int state; } tp_nerves[] = {
     {0x131090, "_ZN15DrcTouchPointer8exeKnockEv", RH_TP_KNOCK},
     {0x1310a0, "_ZN15DrcTouchPointer16exeGrabItemStartEv", RH_TP_GRAB_START},
@@ -554,7 +582,8 @@ static const struct { uint32_t off; const char *exe; int state; } tp_nerves[] = 
 };
 #define TP_N (int)(sizeof tp_nerves / sizeof tp_nerves[0])
 static GuestFn tp_original[TP_N];
-#define TP_HOOK(i) static void tp_hook##i(Cpu *c) { renhdrum_ct_pointer(tp_nerves[i].state); tp_original[i](c); }
+#define TP_HOOK(i) \
+    static void tp_hook##i(Cpu *c) { atomic_store(&tp_holding, false); renhdrum_ct_pointer(tp_nerves[i].state); tp_original[i](c); }
 TP_HOOK(0) TP_HOOK(1) TP_HOOK(2) TP_HOOK(3) TP_HOOK(4) TP_HOOK(5) TP_HOOK(6)
 static void (*const tp_hooks[TP_N])(Cpu *) = {tp_hook0, tp_hook1, tp_hook2, tp_hook3, tp_hook4, tp_hook5, tp_hook6};
 static void tp_install(Module *m) {

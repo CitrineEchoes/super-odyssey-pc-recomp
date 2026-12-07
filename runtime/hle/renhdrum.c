@@ -182,6 +182,7 @@ static const struct { const char *name; uint8_t preset; float level; bool shot; 
     [RH_TP_GRAB_START] = {"grab", RENHDRUM_TRIG_KNOCK, 0.6f, true},
     [RH_TP_GRAB] = {"carry", RENHDRUM_TRIG_HEAVY_LOAD, 0.35f, false},
     [RH_TP_THROW] = {"throw", RENHDRUM_TRIG_IMPACT_PULSE, 0.7f, true},
+    [RH_TP_TOUCH] = {"touch", RENHDRUM_TRIG_KNOCK, 0.8f, true},  // (ZR pressed on something: knocks, as the pointer's own)
 };
 static int triggers_on = -1;
 
@@ -193,6 +194,8 @@ void renhdrum_ct_pointer(int state) {
     if (lg < 0) lg = getenv("CTOAD_LOG_TRIGGER") != NULL;
     int was = atomic_load(&tp_state);
     uint64_t gap = now - atomic_load(&tp_ns);
+    // (ZR pressed on something doesn't replace a pointer state that runs: a Shy Guy, stroked, is sent it too)
+    if (state == RH_TP_TOUCH && was > 0 && was != RH_TP_TOUCH && gap < 100000000ull) return;
     if (lg && (was != state || gap > 30000000ull))  // (each run of one state: where it starts, after what gap)
         LOG("[trigger] t=%llu ms pointer %s (after %s, %llu ms quiet)\n", (unsigned long long)(now / 1000000), tp_fx[state].name,
             was ? tp_fx[was].name : "-", (unsigned long long)(gap / 1000000));
