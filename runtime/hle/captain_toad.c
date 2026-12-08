@@ -469,6 +469,13 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
         return;
     }
     original(c);  // (the motion's angles)
+    // (player 1 aiming with the stick or the touchpad - input.c input_ct_aim, owner 2026-12-07: one way at a time - the
+    // gyro left out: the cursor is only the offset below)
+    extern int input_ct_aim(void);
+    if (!p2 && input_ct_aim() != 0) {
+        f[0] = f[1] = f[2] = 0;
+        ((float *)(uintptr_t)(self + 0x60))[0] = ((float *)(uintptr_t)(self + 0x60))[1] = 0;
+    }
     const uint8_t *base = (const uint8_t *)(uintptr_t)(self + 0x6c);
     // (the cursor where the mouse left it, nothing else having moved it since, and no gyro: the game's re-centre - Plus,
     // the right stick's click - is ignored; with the mouse the cursor isn't re-centred: owner 2026-12-06)
@@ -487,7 +494,7 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
         if (lg) LOG("[ct] cursor: from the mouse to the controller at %.2f %.2f\n", tp->shown[0], tp->shown[1]);
     }
     float dx = 0, dy = 0;
-    // (a controller without a gyro: the right stick, ZR held - input.c input_ct_stick_cursor)
+    // (the right stick, ZL held - input.c input_ct_stick_cursor)
     extern bool input_ct_stick_cursor(float *dx, float *dy);
     if (!p2 && !first_person_now() && input_ct_stick_cursor(&dx, &dy) && (dx || dy)) {
         cursor_span(c, &s, &t);
@@ -500,6 +507,7 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     dx = dy = 0;
     bool down = p2 ? input_p2_touchpad(&dx, &dy)
                    : !first_person_now() && input_ct_touchpad(&dx, &dy);  // (in first person the touchpad turns the view)
+    if (!p2 && input_ct_aim() != 2) down = false, dx = dy = 0;  // (player 1: the touchpad aims only when chosen)
     if (down || dx || dy) {
         cursor_span(c, &s, &t);
         float ax = tp->shown[0] + dx * speed * s, ay = tp->shown[1] - dy * speed * 0.5f * (16.0f / 9.0f) * t;

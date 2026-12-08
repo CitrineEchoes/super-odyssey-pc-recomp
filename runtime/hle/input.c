@@ -199,8 +199,10 @@ static _Atomic uint64_t touchpad_tap_until;    // a tap's ZR press lasts until t
 #define TOUCHPAD_TAP_NS 200000000ull           // a touch shorter than this ...
 #define TOUCHPAD_TAP_MOVE 0.03f                // ... that moved less than this (of the touchpad's width / height) is a tap
 #define TOUCHPAD_TAP_PRESS_NS 80000000ull      // its press (as long as a wheel turn's)
+int input_ct_aim(void);
 static bool touchpad_touches(void) {
-    if (!game_is_captain_toad() || !g_settings.touchpad_cursor || bind_action_owns_pad(SDL_GAMEPAD_BUTTON_TOUCHPAD)) return false;
+    // (not with the right stick aiming: owner 2026-12-07 - R2 / ZR touches then; the gyro or the touchpad: it does)
+    if (!game_is_captain_toad() || bind_action_owns_pad(SDL_GAMEPAD_BUTTON_TOUCHPAD) || input_ct_aim() == 1) return false;
     for (int i = 0; i < BIND_PAD_COUNT; i++) if (g_bind_pad[i] == SDL_GAMEPAD_BUTTON_TOUCHPAD) return false;
     return true;
 }
@@ -209,20 +211,30 @@ static uint64_t touchpad_tap_buttons(void) {
     return until && plat_now_ns() < until ? 1ull << BIND_ZR : 0;
 }
 
-// Captain Toad with a controller whose gyro doesn't aim the cursor (none: an Xbox controller, or Motion controls off;
-// owner 2026-12-06): holding ZR shows the cursor and the right stick moves it (not the camera, meanwhile); the right
-// stick's click touches there (the game's ZR, its touch). ZR itself doesn't reach the game then: it would touch at once.
-// captain_toad.c moves the cursor (ct_drc_diff_angle: input_ct_stick_cursor) and shows it (input_ct_cursor_aimable).
-static _Atomic bool stick_cursor_on;           // ZR held in that mode
+// Captain Toad, the cursor aimed with the right stick (input_ct_aim: chosen in Accessibility, or a controller without
+// what was chosen - an Xbox controller, Motion controls off): holding ZL lets the right stick move it (not the camera,
+// meanwhile); ZR touches, as in the game (owner 2026-12-07: aim with L2, touch with R2, as a shooter - it was ZR held +
+// the right stick's click to touch). The cursor stays shown, where it was left (input_ct_cursor_aimable). ZL doesn't
+// reach the game then: the left stick's click is its ZL instead ("line the camera up behind Toad"; owner: L3 - a short
+// tap of ZL was tried first). captain_toad.c moves the cursor (ct_drc_diff_angle: input_ct_stick_cursor).
+static _Atomic bool stick_cursor_on;           // ZL held in that mode
 static _Atomic int32_t stick_cursor_x, stick_cursor_y;  // the right stick then (up positive)
 bool input_ct_gyro(void);
-// CTOAD_CT_STICK_CURSOR=1: that mode with any controller (a test: a DualSense too), 0: never.
+// Player 1's way to aim the cursor (owner 2026-12-07: one at a time, Accessibility > "Move the cursor with"): 0 the
+// gyro, 1 the right stick with ZL held, 2 the touchpad - the right stick when the controller lacks the one chosen. The
+// others don't move it then (captain_toad.c ct_drc_diff_angle); pressing / tapping the touchpad touches, but not with
+// the stick (touchpad_touches).
+int input_ct_aim(void) {
+    int a = g_settings.cursor_aim;
+    if (a == 0 && !input_ct_gyro()) a = 1;
+    if (a == 2 && !(pad && SDL_GetNumGamepadTouchpads(pad) > 0)) a = 1;
+    return a;
+}
+// CTOAD_CT_STICK_CURSOR=0: never (ZL and L3 the game's own again).
 static bool stick_cursor_mode(void) {
     static int force = -2;
     if (force == -2) { const char *e = getenv("CTOAD_CT_STICK_CURSOR"); force = e ? atoi(e) != 0 : -1; }
-    if (!game_is_captain_toad() || !pad || host_test || force == 0) return false;
-    if (force == 1) return true;
-    return !input_ct_gyro();  // (a gyro turned off counts: owner 2026-12-06 - the touchpad still moves it too)
+    return game_is_captain_toad() && pad && !host_test && force != 0 && input_ct_aim() == 1;
 }
 
 // Controller buttons (and the triggers as buttons) -> Switch buttons through g_bind_pad; the sticks stay the sticks.
@@ -244,11 +256,12 @@ static void recompute_pad(void) {
         atomic_store(&touchpad_clicked, true);  // (this touch was a click: its lift is no tap too)
         if (touchpad_touches()) b |= 1ull << BIND_ZR;
     }
-    bool sc = (b >> BIND_ZR & 1) && stick_cursor_mode();
-    if (sc) {  // (ZR: the cursor shown, not the game's touch; the right stick's click: the touch)
-        bool r3 = b >> BIND_RSTICK & 1;
-        b &= ~(1ull << BIND_ZR | 1ull << BIND_RSTICK);
-        if (r3) b |= 1ull << BIND_ZR;
+    bool sc = false;
+    if (stick_cursor_mode()) {  // (ZL: the cursor shown and aimed; the left stick's click: the game's ZL)
+        bool l3 = b >> BIND_LSTICK & 1;
+        sc = b >> BIND_ZL & 1;
+        b &= ~(1ull << BIND_ZL | 1ull << BIND_LSTICK);
+        if (l3) b |= 1ull << BIND_ZL;
     }
     atomic_store(&stick_cursor_on, sc);
     atomic_store(&pad_buttons, b);
@@ -477,7 +490,6 @@ static bool touchpad_owns_mouse(const SDL_Event *e) {
 }
 static void touchpad_event(const SDL_Event *e) {
     if (pad && e->gtouchpad.which == SDL_GetGamepadID(pad)) atomic_store(&touchpad_touch_ns, plat_now_ns());
-    if (!g_settings.touchpad_cursor) { atomic_store(&touchpad_down, false); return; }  // (Controls: Touchpad moves the cursor)
     if (!pad || e->gtouchpad.which != SDL_GetGamepadID(pad) || e->gtouchpad.touchpad != 0) return;
     float x = e->gtouchpad.x, y = e->gtouchpad.y;
     if (e->gtouchpad.finger == 1) {  // (the second finger: the scroll)
@@ -962,7 +974,9 @@ bool input_ct_gyro(void) {
 }
 bool input_ct_cursor_aimable(void) {
     if (atomic_load(&kbm_last) || atomic_load(&stick_cursor_on)) return true;
-    return input_ct_gyro() || (g_settings.touchpad_cursor && pad && SDL_GetNumGamepadTouchpads(pad) > 0);
+    // (the gyro, the touchpad, the stick: shown - the stick's too, owner 2026-12-07: shown only while ZL was held, the
+    // game put it back in the middle each time it came back)
+    return input_ct_aim() != 1 || pad;
 }
 
 void input_motion_settle(void) {

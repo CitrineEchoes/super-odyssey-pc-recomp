@@ -80,6 +80,7 @@ Settings g_settings = {
     .mouse_camera = true,
     .mouse_menus = true,
     .touchpad_cursor = true,
+    .cursor_aim = 0,  // (owner 2026-12-07: one way at a time, chosen in Accessibility; the gyro first)
     .fov = 100,
     // First start (owner, 2026-11-16): the Switch's docked setup (always docked: owner 2026-12-05), its dynamic resolution off
     // (always the full resolution) and VSync off (owner 2026-11-20, after a day of Fast: Off again for new players).
@@ -510,6 +511,7 @@ void settings_load(void) {
         else if (!strcmp(key, "mouse_camera")) g_settings.mouse_camera = atoi(val) != 0;
         else if (!strcmp(key, "mouse_menus")) g_settings.mouse_menus = atoi(val) != 0;
         else if (!strcmp(key, "touchpad_cursor")) g_settings.touchpad_cursor = atoi(val) != 0;
+        else if (!strcmp(key, "cursor_aim")) { int v = atoi(val); g_settings.cursor_aim = v >= 0 && v <= 2 ? v : 0; }
         else if (!strcmp(key, "mouse_sensitivity")) {
             g_settings.mouse_sensitivity = atoi(val) < 25 ? 25 : atoi(val) > 400 ? 400 : atoi(val);
             if (!mouse_vertical_set) g_settings.mouse_sensitivity_y = g_settings.mouse_sensitivity;
@@ -679,6 +681,7 @@ void settings_save(void) {
     fprintf(f, "mouse_camera = %d\n", g_settings.mouse_camera);
     fprintf(f, "mouse_menus = %d\n", g_settings.mouse_menus);
     fprintf(f, "touchpad_cursor = %d\n", g_settings.touchpad_cursor);
+    fprintf(f, "cursor_aim = %d\n", g_settings.cursor_aim);
     fprintf(f, "mouse_sensitivity = %d\n", g_settings.mouse_sensitivity);
     fprintf(f, "mouse_sensitivity_y = %d\n", g_settings.mouse_sensitivity_y);
     fprintf(f, "mouse_invert_x = %d\n", g_settings.mouse_invert_x);
@@ -755,7 +758,7 @@ __attribute__((constructor)) static void keep_first_start(void) { g_first_start 
 void settings_restore_controls(void) {
     const Settings *d = &g_first_start;
 #define DEF(f) g_settings.f = d->f
-    DEF(motion); DEF(touchpad_cursor); DEF(motion_invert_x); DEF(motion_invert_y); DEF(motion_gyro_sens); DEF(motion_shake_threshold);
+    DEF(motion); DEF(touchpad_cursor); DEF(cursor_aim); DEF(motion_invert_x); DEF(motion_invert_y); DEF(motion_gyro_sens); DEF(motion_shake_threshold);
     DEF(controller_style); DEF(dsu); DEF(rumble); DEF(rumble_strength); DEF(switch2);
     DEF(stick_deadzone_l); DEF(stick_deadzone_r); DEF(stick_range_l); DEF(stick_range_r);
     DEF(walk_mode); DEF(walk_speed);
@@ -801,7 +804,7 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     g_settings.early_fences = 0;
     // the player's own
 #define KEEP(f) g_settings.f = keep.f
-    KEEP(motion); KEEP(touchpad_cursor); KEEP(motion_shake_pad); KEEP(motion_invert_x); KEEP(motion_invert_y); KEEP(motion_shake_key);
+    KEEP(motion); KEEP(touchpad_cursor); KEEP(cursor_aim); KEEP(motion_shake_pad); KEEP(motion_invert_x); KEEP(motion_invert_y); KEEP(motion_shake_key);
     memcpy(g_settings.motion_gyro_bias, keep.motion_gyro_bias, sizeof keep.motion_gyro_bias);
     KEEP(spin_pad); KEEP(spin_key); KEEP(shot_pad); KEEP(shot_key); KEEP(amiibo);
     KEEP(up_pad); KEEP(up_key); KEEP(down_pad); KEEP(down_key); KEEP(controller_style);

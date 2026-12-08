@@ -765,22 +765,27 @@ extern "C" void controls_layout_page(void) {
     int fam = style == LS_XBOX ? 1 : style == LS_DUALSENSE ? 2 : 0;  // (its button pictures and names)
     bool deck_pics = deck && style == LS_XBOX;
     ImVec2 p0 = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
-    // the cards: the DualSense-style's touchpad also aims the cursor and touches with it. Without a gyro (the
-    // Xbox-style but on the Steam Deck, or Motion controls off) ZR held shows the cursor, the right stick moves it and
-    // its click touches (input.c stick_cursor_mode; owner 2026-12-06) - the touchpad, a DualSense's, still too.
-    bool stick_cursor = (style == LS_XBOX && !deck_pics) || !g_settings.motion;
+    // the cards: the way chosen to aim the cursor (Accessibility > "Move the cursor with", input.c input_ct_aim; owner
+    // 2026-12-07) - the right stick with ZL held when the controller drawn lacks it (the Xbox-style but on the Steam
+    // Deck: no gyro; only the DualSense-style has a touchpad; Motion controls off: no gyro); ZL then aims, so the left
+    // stick's click centres the camera. The DualSense-style's touchpad pressed touches, but not with the stick.
+    int aim_way = g_settings.cursor_aim;
+    if (aim_way == 0 && ((style == LS_XBOX && !deck_pics) || !g_settings.motion)) aim_way = 1;
+    if (aim_way == 2 && style != LS_DUALSENSE) aim_way = 1;
     LAct acts[LACT_COUNT];
     for (int i = 0; i < LACT_COUNT; i++) {
         acts[i] = k_lacts[i];
         bool aim = acts[i].in[0] == LP_GYRO, use = acts[i].in[0] == BIND_ZR && acts[i].in[1] < 0;
-        if (stick_cursor && (aim || use)) {
-            acts[i].in[0] = BIND_ZR, acts[i].in[1] = aim ? LP_RSTICK : BIND_RSTICK, acts[i].join = '+';
-            acts[i].desc = aim ? (style == LS_DUALSENSE ? "Hold it and move the right stick, or slide on the touchpad"
-                                                        : "Hold it and move the right stick")
-                               : (style == LS_DUALSENSE ? "Click the right stick while holding it, or press the touchpad"
-                                                        : "Click the right stick while holding it");
-        } else if (style == LS_DUALSENSE && (aim || use))
-            acts[i].in[1] = aim ? LP_TOUCH : LP_TOUCH_PRESS, acts[i].join = '|';
+        if (aim && aim_way == 1) {
+            acts[i].in[0] = BIND_ZL, acts[i].in[1] = LP_RSTICK, acts[i].join = '+';
+            acts[i].desc = "Hold it and move the right stick";
+        } else if (aim && aim_way == 2) {
+            acts[i].in[0] = LP_TOUCH;
+            acts[i].desc = "Slide a finger on the touchpad";
+        } else if (aim_way == 1 && acts[i].in[0] == BIND_ZL && acts[i].in[1] < 0)
+            acts[i].in[0] = BIND_LSTICK;
+        else if (style == LS_DUALSENSE && use && aim_way != 1)  // (with the stick the touchpad doesn't touch)
+            acts[i].in[1] = LP_TOUCH_PRESS, acts[i].join = '|';
     }
     bool hidden[LACT_COUNT] = {};  // (none now: a card a controller doesn't have)
 

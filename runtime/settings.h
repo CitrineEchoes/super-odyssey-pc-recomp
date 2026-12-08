@@ -146,6 +146,7 @@ typedef struct {
     int motion_shake_threshold;  // tenths of a G, 0..20: smaller jolts than this are not passed on (rumble, #107)
     bool mouse_camera;   // the mouse turns the camera (the right stick; the pointer is held in the window while playing)
     bool touchpad_cursor;  // Captain Toad: a PlayStation controller's touchpad moves the gyro cursor, pressing it in touches (hle/input.c)
+    int cursor_aim;        // Captain Toad, player 1: what moves the cursor - 0 the gyro, 1 the right stick with ZL held, 2 the touchpad (hle/input.c input_ct_aim)
     bool mouse_menus;    // in the game's menus, the mouse buttons are A / B (bound or not) and an unbound wheel the D-pad (hle/input.c, #64)
     int mouse_sensitivity;  // percent, 25..400 (runtime/hle/input.c mouse_stick)
     int mouse_sensitivity_y; // independent vertical speed; old mouse_sensitivity files initialize both axes

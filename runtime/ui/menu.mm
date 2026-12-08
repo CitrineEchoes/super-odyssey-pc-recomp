@@ -1972,10 +1972,15 @@ static void tab_about(void) {
                        "seconds) and saved. Use it if the game sees motion while the controller lies still."))
             input_motion_calibrate();
     }
-    opt_toggle("Touchpad moves the cursor", &g_settings.touchpad_cursor, true,
-               "The touchpad of a PlayStation controller (DualSense, DualShock 4) moves the game's cursor, like a "
-               "laptop's: slide a finger to move it, tap it or press it in to touch where the cursor is. When you lift "
-               "the finger, the gyro aims on from there. Off: only the gyro aims the cursor.");
+    {   // runtime/hle/input.c input_ct_aim (owner 2026-12-07: one way at a time)
+        static const char *const names[] = {"Gyro", "Right stick", "Touchpad"};
+        opt_choice("Move the cursor with", &g_settings.cursor_aim, names, 3, 0,
+                   "What moves the game's cursor. Gyro: tilt the controller. Right stick: hold L2 / ZL and move the right "
+                   "stick - L2 / ZL no longer centres the camera then: press the left stick (L3) to line the camera up "
+                   "behind Toad. Touchpad (PlayStation "
+                   "controllers): slide a finger on it, like a laptop's. A controller without the one chosen uses the "
+                   "right stick. Pressing or tapping the touchpad touches, except with the right stick (R2 / ZR touches).");
+    }
     {   // Controller type (#145): what the game is told player 1 holds
         static const char *const names[] = {"Auto", "Pro Controller", "Two Joy-Cons"};
         int i = g_settings.controller_style;
