@@ -1084,7 +1084,7 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
                 static unsigned n_not;
                 bool known = false;
                 for (unsigned i = 0; i < n_not && i < 128 && !known; i++) known = not_sheet[i] == h;
-                int id = cpu && !known ? kbprompts_identify(cpu, l.wb, l.hb) : 0;
+                int id = cpu && !known ? kbprompts_identify(cpu, l.wb, l.hb, fi->bpb) : 0;
                 b->kbp = id > 0 ? (int8_t)(10 + id) : -1;  // (10 + which: the font's sheet or a layout's button picture)
                 if (b->kbp < 0 && !known) not_sheet[n_not++ % 128] = h;
             }

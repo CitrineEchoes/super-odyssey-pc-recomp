@@ -12,8 +12,9 @@
 //   the Xbox letter (in the font's own letters), the PlayStation shape, LB / RT / L1 / R2..., Menu / View or Options /
 //   Create;
 // - the keyboard / mouse: key caps with the bound keys, in the icons' style (dark outline, light face).
-// The sticks, the d-pad, the buttons by their place in the diamond and the pictures of the Switch and its Joy-Con stay
-// the game's own. The glyph sheet's levels: 0 nothing, ~128 the light part (the text's border colour on screen),
+// The sticks: Xbox LS / RS, the keyboard's four keys (or the mouse, for the camera); PlayStation's are the game's own.
+// The tutorials' pictures of the Switch and its Joy-Con are hidden. The d-pad (on a controller) and the buttons by
+// their place in the diamond stay the game's own. The glyph sheet's levels: 0 nothing, ~128 the light part (the text's border colour on screen),
 // 255 the dark part (the text's colour).
 #include <pthread.h>
 #include <stdatomic.h>
@@ -184,6 +185,8 @@ bool kbprompts_candidate(uint32_t w, uint32_t h, uint32_t bw, uint32_t bh, uint3
     if (bw != 4 || bh != 4) return false;
     if (w == 512 && h == 1024 && bpb == 8) return true;  // (the font's sheet, BC4: before reading the font)
     if (w == 64 && h == 1024 && bpb == 8) return true;  // (the balloons' icon font's sheet)
+    if (w == 200 && h == 128 && (bpb == 16 || bpb == 8)) return true;  // (the tutorials' pictures of the Switch)
+    if (w == 24 && h == 24 && bpb == 8) return true;  // (their dot)
     return bpb == 16 && w == h && (w == 64 || w == 74 || w == 128);  // (the layouts' button pictures, BC5)
 }
 
@@ -207,9 +210,9 @@ static void cell_ink(const FontRef *f, const uint8_t *blocks, uint32_t wb, uint3
 }
 #define INKED 12  // (pixels: a drawn cell; a full stop has about 40)
 
-static int pic_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb);
-int kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb) {
-    if (wb * 4 == 64 && hb * 4 == 1024) {  // (the balloons' icon font: its twelve cells drawn, the rest empty)
+static int pic_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t bpb);
+int kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t bpb) {
+    if (bpb == 8 && wb * 4 == 64 && hb * 4 == 1024) {  // (the balloons' icon font: its twelve cells drawn, the rest empty)
         load_ref();
         if (nx.state != 1) return 0;
         uint32_t n = nx.ref.cols * nx.ref.rows, *ink = malloc(n * sizeof *ink), missing = 0, extra = 0;
@@ -224,7 +227,7 @@ int kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb) {
         LOG("[prompts] the balloons' icon font's sheet found\n");
         return NX_WHICH;
     }
-    if (wb * 4 != 512 || hb * 4 != 1024) return pic_identify(blocks, wb, hb);
+    if (bpb != 8 || wb * 4 != 512 || hb * 4 != 1024) return pic_identify(blocks, wb, hb, bpb);
     load_ref();
     if (ref.state != 1) return 0;
     const FontRef *best = NULL;
@@ -644,6 +647,8 @@ static void system_mark(Canvas *c, const Inner *in, bool start, int style) {
     }
 }
 
+#define SLOT_LS_TILT 100  // (a stick tilted: not a button of the bindings)
+#define SLOT_RS_TILT 101
 // The Switch button each private-use character shows (the icons this font has: U+E0A0.. outlined, U+E0E0.. filled)
 static int slot_of_code(uint32_t code) {
     switch (code) {
@@ -657,6 +662,11 @@ static int slot_of_code(uint32_t code) {
     case 0xE0A7: case 0xE0E7: return BIND_ZR;
     case 0xE0B3: case 0xE0EF: return BIND_PLUS;
     case 0xE0B4: case 0xE0F0: return BIND_MINUS;
+    // the sticks: tilted (the plain stick is the left one, Toad's), pressed (the stick's button)
+    case 0xE077: case 0xE0C0: case 0xE0C1: case 0xE100: case 0xE101: return SLOT_LS_TILT;
+    case 0xE0C2: case 0xE102: return SLOT_RS_TILT;
+    case 0xE0C3: case 0xE0C4: case 0xE103: case 0xE104: return BIND_LSTICK;
+    case 0xE0C5: case 0xE105: return BIND_RSTICK;
     default: return -1;
     }
 }
@@ -683,8 +693,14 @@ static void pad_mark(Canvas *c, Inner in, int host, int style) {
 
 // The controller's icon for Switch button `slot` in glyph g's cell: false where the game's own stays
 static bool draw_pad_icon(Canvas *c, int g, int slot, int style) {
-    int host = bind_prompt_host(slot);
     Inner in;
+    if (slot >= SLOT_LS_TILT) {  // a stick: Xbox LS / RS in the ring; PlayStation's sticks are L / R, the game's own
+        if (style != STYLE_XBOX || !frame_of(c, g, &in)) return false;
+        float cx = (in.x0 + in.x1) / 2, cy = (in.y0 + in.y1) / 2, w = in.x1 - in.x0, h = in.y1 - in.y0;
+        text(c, slot == SLOT_LS_TILT ? "LS" : "RS", cx, cy, w * 0.86f, fminf(h * 0.62f, w * 0.5f), in.lv);
+        return true;
+    }
+    int host = bind_prompt_host(slot);
     if (host < 0 || !frame_of(c, g, &in)) return false;
     pad_mark(c, in, host, style);
     return true;
@@ -729,6 +745,7 @@ static void mouse_button(Canvas *c, float x0, float y0, float x1, float y1, int 
     rrect(c, cx - bw / 2, split - line / 2, cx + bw / 2, split + line / 2, 0, INK);  // under the buttons
     rrect(c, cx - line / 2, top, cx + line / 2, split, 0, INK);                      // between them
     switch (code) {
+    case 0: break;  // (the mouse itself: moved)
     case BIND_MOUSE_LEFT: rrect(c, cx - bw / 2, top, cx, split, bw * 0.4f, INK); break;
     case BIND_MOUSE_RIGHT: rrect(c, cx, top, cx + bw / 2, split, bw * 0.4f, INK); break;
     case BIND_MOUSE_MIDDLE: case BIND_WHEEL_UP: case BIND_WHEEL_DOWN: {
@@ -752,6 +769,7 @@ static void keycap(Canvas *c, float x0, float y0, float x1, float y1, int sc) {
     rrect(c, x0 + line, y0 + line, x1 - line, y1 - line * 1.8f, m * 0.16f, MID);
     char name[16];
     int k = key_name(sc, name, sizeof name);
+    if (k > 0 && m < 26 && !strncmp(name, "Num", 3)) memmove(name, name + 3, strlen(name + 3) + 1);  // (a small cap)
     float fx0 = x0 + line, fy0 = y0 + line, fx1 = x1 - line, fy1 = y1 - line * 1.8f;
     float cx = (fx0 + fx1) / 2, cy = (fy0 + fy1) / 2, fw = fx1 - fx0, fh = fy1 - fy0, s = fminf(fw, fh);
     float bar = fmaxf(2.0f, s * 0.13f);
@@ -771,7 +789,7 @@ static void keycap(Canvas *c, float x0, float y0, float x1, float y1, int sc) {
 // The keyboard's icon for Switch button `slot` in a cell: a cap for its key (wider for a long name), in the box the
 // game's glyph covered, with the glyphs' light border round it
 static bool draw_key_icon(Canvas *c, int g, int slot) {
-    int sc = g_bind_key[slot];
+    int sc = slot >= SLOT_LS_TILT ? 1 : g_bind_key[slot];
     if (!sc) return false;
     int x0, y0, x1, y1;  // (the game's icon: its whole box, border included)
     uint32_t sw = cur->cellw + 1, sh = cur->cellh + 1;
@@ -787,6 +805,23 @@ static bool draw_key_icon(Canvas *c, int g, int slot) {
     if (x1 < 0) return false;
     memset(c->a, 0, (size_t)c->w * c->h * sizeof *c->a);
     float b = 3.0f, bx0 = x0 + b, by0 = y0 + b, bx1 = x1 + 1 - b, by1 = y1 + 1 - b;  // (inside the border)
+    if (slot >= SLOT_LS_TILT) {  // a stick tilted: the mouse (the right one, with the mouse camera on) or its four keys
+        float h = by1 - by0, w = bx1 - bx0, cx = (bx0 + bx1) / 2;
+        if (slot == SLOT_RS_TILT && g_settings.mouse_camera) mouse_button(c, cx - h / 2, by0, cx + h / 2, by1, 0);
+        else {
+            int base = slot == SLOT_LS_TILT ? BIND_LS_UP : BIND_RS_UP;  // (up, down, left, right)
+            int up = g_bind_key[base], down = g_bind_key[base + 1], left = g_bind_key[base + 2], right = g_bind_key[base + 3];
+            if (!up || !down || !left || !right) return false;
+            float gap = 1.0f, s = fminf((h - gap) / 2, (w - 2 * gap) / 3), top = by0 + (h - (2 * s + gap)) / 2;
+            float row = top + s + gap;  // (up above down, left and right beside it)
+            keycap(c, cx - s / 2, top, cx + s / 2, top + s, up);
+            keycap(c, cx - s / 2 - gap - s, row, cx - s / 2 - gap, row + s, left);
+            keycap(c, cx - s / 2, row, cx + s / 2, row + s, down);
+            keycap(c, cx + s / 2 + gap, row, cx + s / 2 + gap + s, row + s, right);
+        }
+        outline(c, b);
+        return true;
+    }
     char name[16];
     int k = key_name(sc, name, sizeof name);
     float h = by1 - by0, w = bx1 - bx0, cw = fminf(w, k > 0 && strlen(name) > 2 ? w : h), cx = (bx0 + bx1) / 2;
@@ -1077,12 +1112,20 @@ static const struct { const char *arc, *name; int slot; bool kb_only; } k_pics[]
     {"GuideBalloon", "SKPBalloonIcon_ZR^t", BIND_ZR},  // (the guide balloons)
     {"GuideBalloon", "balloonIcon_A^t", BIND_A},
     {"GuideBalloon", "SKPBalloonIcon_GenericABtn^t", BIND_A, true},  // (the levels' balloons: the diamond)
+    // The tutorials' pictures of the Switch (GuideMessage): with other icons, hidden (slot -1: made clear) - the
+    // Joy-Con, the console (held), and the dot that lights the button on them
+    {"GuideMessage", "MDT_Icon_joycon_both^t", -1},
+    {"GuideMessage", "MDT_Icon_joycon_left^t", -1},
+    {"GuideMessage", "MDT_Icon_joycon_right^t", -1},
+    {"GuideMessage", "NyIconNX^s", -1},
+    {"GuideMessage", "NyIconNXhand^s", -1},
+    {"GuideMessage", "NyIconGamePad02^s", -1},
 };
 #define NPICS (int)(sizeof k_pics / sizeof *k_pics)
 static struct {
     int state;  // 0 not read yet, 1 read
     uint64_t hash[NPICS];  // (level 0's blocks, deswizzled; 0: not found)
-    uint32_t wb[NPICS], hb[NPICS];
+    uint32_t wb[NPICS], hb[NPICS], bpb[NPICS];  // (bpb: 16 BC5, 8 BC4)
 } pics;
 static pthread_mutex_t g_pic_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -1093,8 +1136,8 @@ static uint64_t fnv64(const uint8_t *p, size_t n) {
 }
 static uint64_t r64(const uint8_t *p) { return r32(p) | (uint64_t)r32(p + 4) << 32; }
 
-// A picture's level 0 in a BNTX file, deswizzled to rows of blocks (malloc'd); BC5 only
-static uint8_t *bntx_picture(const uint8_t *d, size_t n, const char *name, uint32_t *wb, uint32_t *hb) {
+// A picture's level 0 in a BNTX file, deswizzled to rows of blocks (malloc'd); BC5 or BC4 (*bpb 16 or 8)
+static uint8_t *bntx_picture(const uint8_t *d, size_t n, const char *name, uint32_t *wb, uint32_t *hb, uint32_t *bpb) {
     size_t len = strlen(name);
     for (size_t i = 0; i + 0x100 <= n; i++) {
         if (memcmp(d + i, "BRTI", 4)) continue;
@@ -1102,13 +1145,13 @@ static uint8_t *bntx_picture(const uint8_t *d, size_t n, const char *name, uint3
         uint64_t na = r64(t + 0x60), pa = r64(t + 0x70);
         if (na + 2 + len > n || r16(d + na) != len || memcmp(d + na + 2, name, len)) continue;
         uint32_t fmt = r32(t + 0x1C), w = r32(t + 0x24), h = r32(t + 0x28), bhl = r32(t + 0x34);
-        if (fmt >> 8 != 0x1E || bhl > 5 || pa + 8 > n) return NULL;
+        if ((fmt >> 8 != 0x1E && fmt >> 8 != 0x1D) || bhl > 5 || pa + 8 > n) return NULL;
         uint64_t mip0 = r64(d + pa);
-        *wb = (w + 3) / 4, *hb = (h + 3) / 4;
-        size_t need = (size_t)(((*wb * 16 + 63) / 64) * 64) * (((*hb + (8u << bhl) - 1) / (8u << bhl)) * (8u << bhl));
+        *wb = (w + 3) / 4, *hb = (h + 3) / 4, *bpb = fmt >> 8 == 0x1E ? 16 : 8;
+        size_t need = (size_t)(((*wb * *bpb + 63) / 64) * 64) * (((*hb + (8u << bhl) - 1) / (8u << bhl)) * (8u << bhl));
         if (mip0 > n || need > n - mip0) return NULL;
-        uint8_t *lin = malloc((size_t)*wb * *hb * 16);
-        if (lin) tegra_deswizzle(d + mip0, lin, *wb, *hb, 1, 16, bhl, 0);
+        uint8_t *lin = malloc((size_t)*wb * *hb * *bpb);
+        if (lin) tegra_deswizzle(d + mip0, lin, *wb, *hb, 1, *bpb, bhl, 0);
         return lin;
     }
     return NULL;
@@ -1138,10 +1181,10 @@ static void load_pics(void) {
         uint8_t *d = yaz0_decode(raw, n, &dn);
         const uint8_t *arc = d ? d : raw, *lyarc = sarc_find(arc, d ? dn : n, "layout.lyarc", &ln);
         const uint8_t *bntx = lyarc ? sarc_find(lyarc, ln, "timg/__Combined.bntx", &bn) : NULL;
-        uint32_t wb = 0, hb = 0;
-        uint8_t *lin = bntx ? bntx_picture(bntx, bn, k_pics[k].name, &wb, &hb) : NULL;
+        uint32_t wb = 0, hb = 0, bpb = 0;
+        uint8_t *lin = bntx ? bntx_picture(bntx, bn, k_pics[k].name, &wb, &hb, &bpb) : NULL;
         if (lin) {
-            pics.hash[k] = fnv64(lin, (size_t)wb * hb * 16), pics.wb[k] = wb, pics.hb[k] = hb;
+            pics.hash[k] = fnv64(lin, (size_t)wb * hb * bpb), pics.wb[k] = wb, pics.hb[k] = hb, pics.bpb[k] = bpb;
             found++;
             free(lin);
         }
@@ -1151,14 +1194,14 @@ static void load_pics(void) {
     LOG("[prompts] the layouts' button pictures: %d of %d found\n", found, NPICS);
 }
 
-static int pic_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb) {
+static int pic_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t bpb) {
     pthread_mutex_lock(&g_pic_lock);
     load_pics();
     pthread_mutex_unlock(&g_pic_lock);
     uint64_t h = 0;
     for (int k = 0; k < NPICS; k++) {
-        if (!pics.hash[k] || pics.wb[k] != wb || pics.hb[k] != hb) continue;
-        if (!h) h = fnv64(blocks, (size_t)wb * hb * 16);
+        if (!pics.hash[k] || pics.wb[k] != wb || pics.hb[k] != hb || pics.bpb[k] != bpb) continue;
+        if (!h) h = fnv64(blocks, (size_t)wb * hb * bpb);
         if (h == pics.hash[k]) {
             LOG("[prompts] button picture found: %s\n", k_pics[k].name);
             return 2 + k;
@@ -1292,6 +1335,10 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
     uint32_t gen = kbprompts_generation();
     int style = (int)(gen & 3);
     if (style == STYLE_GAME || (k_pics[k].kb_only && style != STYLE_KEYBOARD)) return;  // (the game's bytes, as uploaded)
+    if (k_pics[k].slot < 0) {  // (hidden: all of it 0, the coverage too)
+        memset(blocks, 0, (size_t)wb * hb * pics.bpb[k]);
+        return;
+    }
     size_t size = (size_t)wb * hb * 16;
     pthread_mutex_lock(&g_pic_lock);
     for (int i = 0; i < 16; i++)

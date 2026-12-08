@@ -16,7 +16,7 @@ bool kbprompts_active(void);
 bool kbprompts_candidate(uint32_t w, uint32_t h, uint32_t bw, uint32_t bh, uint32_t bpb);
 // Which icons such a texture's level 0, deswizzled to rows of blocks (wb x hb), holds (compared with the game's files):
 // 0 none, else what kbprompts_apply takes
-int kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb);
+int kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t bpb);
 // The icons shown now, as a PROMPTS_* value (settings.h; the menu's Auto)
 int kbprompts_resolved(void);
 // What the icons show now: changes when the player switches between keyboard and controller or rebinds a key
