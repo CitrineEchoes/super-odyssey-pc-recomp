@@ -50,6 +50,10 @@ static struct {
     int n;
 } ref;
 static const FontRef *cur;  // the one the game's texture was found to be (kbprompts_identify)
+// MessageNXIconFont38: the guide balloons' font (LayoutData/GuideBalloon), twelve button icons alone - A B X Y, the
+// d-pad, L R ZL ZR - in one column, characters '0'.. ';' (a 64x1024 BC4 sheet)
+static struct { int state; FontRef ref; } nx;
+#define NX_WHICH 100  // (kbprompts_identify's number for its sheet)
 
 static uint16_t r16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 static uint32_t r32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -165,6 +169,11 @@ static void load_ref(void) {
                     r.cellh, r.glyphs, langs[i]);
             }
         }
+        const uint8_t *nxf = nx.state ? NULL : sarc_find(arc, d ? dn : n, "MessageNXIconFont38.bffnt", &fn);
+        if (nxf && parse_font(nxf, fn, &nx.ref)) {
+            nx.state = 1;
+            LOG("[prompts] the balloons' icon font: %ux%u sheet, %u glyphs\n", nx.ref.w, nx.ref.h, nx.ref.glyphs);
+        }
         free(d);
         free(raw);
     }
@@ -174,6 +183,7 @@ static void load_ref(void) {
 bool kbprompts_candidate(uint32_t w, uint32_t h, uint32_t bw, uint32_t bh, uint32_t bpb) {
     if (bw != 4 || bh != 4) return false;
     if (w == 512 && h == 1024 && bpb == 8) return true;  // (the font's sheet, BC4: before reading the font)
+    if (w == 64 && h == 1024 && bpb == 8) return true;  // (the balloons' icon font's sheet)
     return bpb == 16 && w == h && (w == 64 || w == 74 || w == 128);  // (the layouts' button pictures, BC5)
 }
 
@@ -199,6 +209,21 @@ static void cell_ink(const FontRef *f, const uint8_t *blocks, uint32_t wb, uint3
 
 static int pic_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb);
 int kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb) {
+    if (wb * 4 == 64 && hb * 4 == 1024) {  // (the balloons' icon font: its twelve cells drawn, the rest empty)
+        load_ref();
+        if (nx.state != 1) return 0;
+        uint32_t n = nx.ref.cols * nx.ref.rows, *ink = malloc(n * sizeof *ink), missing = 0, extra = 0;
+        if (!ink) return 0;
+        cell_ink(&nx.ref, blocks, wb, hb, ink);
+        for (uint32_t i = 0; i < n; i++) {
+            if (i < nx.ref.glyphs && ink[i] <= INKED) missing++;
+            if (i >= nx.ref.glyphs && ink[i] > INKED) extra++;
+        }
+        free(ink);
+        if (missing || extra) return 0;
+        LOG("[prompts] the balloons' icon font's sheet found\n");
+        return NX_WHICH;
+    }
     if (wb * 4 != 512 || hb * 4 != 1024) return pic_identify(blocks, wb, hb);
     load_ref();
     if (ref.state != 1) return 0;
@@ -901,8 +926,10 @@ static void prebuild_kick(uint32_t gen) {
 }
 
 static void pic_apply(int which, uint8_t *blocks, uint32_t wb, uint32_t hb);
+static void nx_apply(uint8_t *blocks, uint32_t wb, uint32_t hb);
 void kbprompts_apply(int which, uint32_t lv, uint8_t *blocks, uint32_t wb, uint32_t hb) {
     if (lv) return;
+    if (which == NX_WHICH) { nx_apply(blocks, wb, hb); return; }
     if (which >= 2) { pic_apply(which - 2, blocks, wb, hb); return; }
     if (!cur || wb * 4 != cur->w || hb * 4 != cur->h) return;
     if (!g_orig) {  // (the game's own texels: once, from its first upload)
@@ -928,19 +955,128 @@ void kbprompts_apply(int which, uint32_t lv, uint8_t *blocks, uint32_t wb, uint3
     prebuild_kick(gen);
 }
 
+// ---------------------------------------------------------------- the balloons' icon font
+// The Switch button of each of its characters ('0'.. ';': A B X Y, up down right left, L R ZL ZR)
+static int nx_slot(uint32_t code) {
+    static const int slots[12] = {BIND_A, BIND_B, BIND_X, BIND_Y, BIND_UP, BIND_DOWN, BIND_RIGHT, BIND_LEFT,
+                                  BIND_L, BIND_R, BIND_ZL, BIND_ZR};
+    return code >= '0' && code < '0' + 12 ? slots[code - '0'] : -1;
+}
+
+static struct { uint32_t gen; uint8_t *blocks; } g_nx_cache[4];
+static unsigned g_nx_next;
+static pthread_mutex_t g_nx_lock = PTHREAD_MUTEX_INITIALIZER;
+
+// Its sheet with the icons of the device in use, drawn as the text font's are (the drawing reads the font through
+// cur / g_orig: the icon font's put there for the while, under the build lock)
+static void nx_apply(uint8_t *blocks, uint32_t wb, uint32_t hb) {
+    if (nx.state != 1 || wb * 4 != nx.ref.w || hb * 4 != nx.ref.h || !kbprompts_active()) return;
+    uint32_t gen = kbprompts_generation();
+    int style = (int)(gen & 3);
+    if (style == STYLE_GAME) return;  // (the game's bytes, as uploaded)
+    size_t size = (size_t)wb * hb * 8;
+    pthread_mutex_lock(&g_nx_lock);
+    for (int i = 0; i < 4; i++)
+        if (g_nx_cache[i].blocks && g_nx_cache[i].gen == gen) {
+            memcpy(blocks, g_nx_cache[i].blocks, size);
+            pthread_mutex_unlock(&g_nx_lock);
+            return;
+        }
+    pthread_mutex_unlock(&g_nx_lock);
+    uint32_t W = wb * 4, H = hb * 4;
+    uint8_t *o = malloc((size_t)W * H), *img = malloc((size_t)W * H), *out = malloc(size), *touched = calloc((size_t)wb * hb, 1);
+    if (!o || !img || !out || !touched) { free(o); free(img); free(out); free(touched); return; }
+    for (uint32_t by = 0; by < hb; by++)
+        for (uint32_t bx = 0; bx < wb; bx++) {
+            uint8_t v[16];
+            bc4_decode(blocks + ((size_t)by * wb + bx) * 8, v);
+            for (int i = 0; i < 16; i++) o[(by * 4 + i / 4) * W + bx * 4 + i % 4] = v[i];
+        }
+    memcpy(img, o, (size_t)W * H);
+    memcpy(out, blocks, size);
+    const char *dump = getenv("CTOAD_DUMP_PROMPTS");  // (tests) <path>.nx.pgm: the game's sheet, top row first
+    if (dump) {
+        char path[1100];
+        snprintf(path, sizeof path, "%s.nx.pgm", dump);
+        FILE *f = fopen(path, "wb");
+        if (f) {
+            fprintf(f, "P5 %u %u 255\n", W, H);
+            for (uint32_t y = 0; y < H; y++) fwrite(o + (size_t)(H - 1 - y) * W, 1, W, f);
+            fclose(f);
+        }
+    }
+    pthread_mutex_lock(&g_build_lock);
+    const FontRef *was_cur = cur;
+    uint8_t *was_orig = g_orig;
+    uint32_t was_W = g_W, was_H = g_H;
+    cur = &nx.ref, g_orig = o, g_W = W, g_H = H;
+    uint32_t sw = nx.ref.cellw + 1, sh = nx.ref.cellh + 1;
+    Canvas c = {calloc((size_t)sw * sh, sizeof(float)), (int)sw, (int)sh};
+    int drawn = 0;
+    for (uint32_t m = 0; c.a && m < nx.ref.nmap; m++) {
+        int slot = nx_slot(nx.ref.map[m].code), g = (int)nx.ref.map[m].glyph;
+        if (slot < 0 || (uint32_t)g >= nx.ref.cols * nx.ref.rows) continue;
+        if (style != STYLE_KEYBOARD && slot >= BIND_LEFT && slot <= BIND_DOWN) continue;  // (a controller's d-pad: the game's)
+        uint32_t x0 = (uint32_t)g % nx.ref.cols * sw, y0 = (uint32_t)g / nx.ref.cols * sh;  // (y from the top)
+        if (x0 + sw > W || y0 + sh > H) continue;
+        bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style);
+        if (!ok) continue;
+        for (uint32_t y = 0; y < sh; y++)
+            for (uint32_t x = 0; x < sw; x++) {
+                uint32_t X = x0 + x, Y = H - 1 - (y0 + y);
+                img[(size_t)Y * W + X] = (uint8_t)lroundf(fminf(fmaxf(c.a[y * sw + x], 0), 1) * 255);
+                touched[(size_t)(Y / 4) * wb + X / 4] = 1;
+            }
+        drawn++;
+    }
+    free(c.a);
+    cur = was_cur, g_orig = was_orig, g_W = was_W, g_H = was_H;
+    if (dump) {  // (tests) <path>.nx.<style>.pgm: as drawn
+        char path[1100];
+        snprintf(path, sizeof path, "%s.nx.%d.pgm", dump, style);
+        FILE *f = fopen(path, "wb");
+        if (f) {
+            fprintf(f, "P5 %u %u 255\n", W, H);
+            for (uint32_t y = 0; y < H; y++) fwrite(img + (size_t)(H - 1 - y) * W, 1, W, f);
+            fclose(f);
+        }
+    }
+    pthread_mutex_unlock(&g_build_lock);
+    for (uint32_t by = 0; by < hb; by++)
+        for (uint32_t bx = 0; bx < wb; bx++) {
+            if (!touched[(size_t)by * wb + bx]) continue;
+            uint8_t v[16];
+            for (int i = 0; i < 16; i++) v[i] = img[(by * 4 + i / 4) * W + bx * 4 + i % 4];
+            bc4_encode(v, out + ((size_t)by * wb + bx) * 8);
+        }
+    free(o);
+    free(img);
+    free(touched);
+    memcpy(blocks, out, size);
+    pthread_mutex_lock(&g_nx_lock);
+    unsigned k = g_nx_next++ % 4;
+    free(g_nx_cache[k].blocks);
+    g_nx_cache[k].gen = gen, g_nx_cache[k].blocks = out;
+    pthread_mutex_unlock(&g_nx_lock);
+    LOG("[prompts] the balloons' %s icons drawn (%d)\n", style == STYLE_KEYBOARD ? "keyboard" :
+        style == STYLE_XBOX ? "Xbox" : "PlayStation", drawn);
+}
+
 // ---------------------------------------------------------------- the layouts' button pictures
 // Some buttons are pictures in the layouts' texture archives (LayoutData/<name>.szs: layout.lyarc, timg/
 // __Combined.bntx), BC5: red the shade (white / black, the pane's two colours), green the coverage. Each is recognized
 // at its upload by its bytes, compared with the same picture read from the player's files, and gets the same change
 // as the font's icons: its ring (or the rim joined to its edge) kept, what was inside it black, the new mark white.
-// Not changed: SL / SR, the buttons by their place, the pause menu's pictures of the Joy-Con.
-static const struct { const char *arc, *name; int slot; } k_pics[] = {
+// Not changed: SL / SR, the pause menu's pictures of the Joy-Con; the buttons by their place (the guide balloons'
+// diamond, its right one filled) only with the keyboard, made A's key (kb_only).
+static const struct { const char *arc, *name; int slot; bool kb_only; } k_pics[] = {
     {"IconAParts", "SKP_BtnIcnA2^t", BIND_A},           // (the message windows' A)
     {"ButtonBackParts", "SKP_BtnIcnB1^t", BIND_B},      // (the back button)
     {"AmiiboButtonParts", "SKP_BtnIcnPlus^t", BIND_PLUS},
     {"ButtonPixelToadParts", "SKP_BtnIcnZR^t", BIND_ZR},
     {"GuideBalloon", "SKPBalloonIcon_ZR^t", BIND_ZR},  // (the guide balloons)
     {"GuideBalloon", "balloonIcon_A^t", BIND_A},
+    {"GuideBalloon", "SKPBalloonIcon_GenericABtn^t", BIND_A, true},  // (the levels' balloons: the diamond)
 };
 #define NPICS (int)(sizeof k_pics / sizeof *k_pics)
 static struct {
@@ -1090,6 +1226,35 @@ static bool pic_frame(Canvas *c, const float *a, Inner *in) {
     return true;
 }
 
+// The keyboard's frame in a picture: its ring (or the trigger's outline) made a key's rounded square, as thick and
+// as far in as the ring was across the middle (the dark rim outside it kept), the coverage made that square too.
+// The shades stay white / black: the pane gives them the ring's colours.
+static void square_frame(Canvas *c, float *a) {
+    int w = c->w, h = c->h, x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (int i = 0; i < w * h; i++)
+        if (a[i] >= 0.5f) {
+            int x = i % w, y = i / w;
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+        }
+    if (x1 < 0) return;
+    float bw = (float)(x1 + 1 - x0), bh = (float)(y1 + 1 - y0), m = fminf(bw, bh);
+    int my = (y0 + y1) / 2, x = x0, rim = 0, ring = 0;  // (across the middle row, from the left)
+    while (x <= x1 && a[my * w + x] >= 0.5f && c->a[my * w + x] < 0.5f) rim++, x++;
+    while (x <= x1 && c->a[my * w + x] >= 0.5f) ring++, x++;
+    if (rim > m * 0.15f) rim = 0;
+    if (ring < 2 || ring > m * 0.2f) ring = (int)fmaxf(2.0f, m * 0.09f);
+    Canvas cv = {a, w, h};
+    memset(a, 0, (size_t)w * h * sizeof *a);
+    memset(c->a, 0, (size_t)w * h * sizeof *c->a);
+    float r = m * 0.24f, o = (float)rim, t = (float)(rim + ring);
+    rrect(&cv, x0, y0, x1 + 1, y1 + 1, r, 1.0f);
+    rrect(c, x0 + o, y0 + o, x1 + 1 - o, y1 + 1 - o, fmaxf(r - o, 1.0f), 1.0f);
+    rrect(c, x0 + t, y0 + t, x1 + 1 - t, y1 + 1 - t, fmaxf(r - t, 1.0f), 0.0f);
+}
+
 // The keyboard's mark inside a picture: the key's name (or its arrow), a mouse for a mouse button
 static void key_mark(Canvas *c, Inner in, int sc) {
     float cx = (in.x0 + in.x1) / 2, cy = (in.y0 + in.y1) / 2, w = in.x1 - in.x0, h = in.y1 - in.y0, s = fminf(w, h);
@@ -1126,7 +1291,7 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
     if (k < 0 || k >= NPICS || wb != pics.wb[k] || hb != pics.hb[k] || !kbprompts_active()) return;
     uint32_t gen = kbprompts_generation();
     int style = (int)(gen & 3);
-    if (style == STYLE_GAME) return;  // (the game's bytes, as uploaded)
+    if (style == STYLE_GAME || (k_pics[k].kb_only && style != STYLE_KEYBOARD)) return;  // (the game's bytes, as uploaded)
     size_t size = (size_t)wb * hb * 16;
     pthread_mutex_lock(&g_pic_lock);
     for (int i = 0; i < 16; i++)
@@ -1159,7 +1324,7 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
     g_roboto = true;
     if (pic_frame(&c, cover, &in)) {
         if (style == STYLE_KEYBOARD) {
-            if (g_bind_key[slot]) key_mark(&c, in, g_bind_key[slot]), drawn = true;
+            if (g_bind_key[slot]) square_frame(&c, cover), key_mark(&c, in, g_bind_key[slot]), drawn = true;
         } else {
             int host = bind_prompt_host(slot);
             if (host >= 0) pad_mark(&c, in, host, style), drawn = true;
@@ -1174,6 +1339,11 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
                 for (int i = 0; i < 16; i++)
                     v[i] = (uint8_t)lroundf(fminf(fmaxf(shade[(size_t)(by * 4 + i / 4) * W + bx * 4 + i % 4], 0), 1) * 255);
                 bc4_encode(v, out + ((size_t)by * wb + bx) * 16);
+                if (style == STYLE_KEYBOARD) {  // (the coverage: the square's)
+                    for (int i = 0; i < 16; i++)
+                        v[i] = (uint8_t)lroundf(fminf(fmaxf(cover[(size_t)(by * 4 + i / 4) * W + bx * 4 + i % 4], 0), 1) * 255);
+                    bc4_encode(v, out + ((size_t)by * wb + bx) * 16 + 8);
+                }
             }
         memcpy(blocks, out, size);
         const char *dump = getenv("CTOAD_DUMP_PROMPTS");  // (tests) <path>.pic<k>.<style>.pgm: shade | coverage
