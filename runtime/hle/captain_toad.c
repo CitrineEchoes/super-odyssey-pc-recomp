@@ -629,7 +629,13 @@ void ct_settings(void) {  // (also after the menu's Restore defaults)
     g_settings.hud_quality = 0;
     g_settings.fast_arrival = false;
     g_settings.frame_rate = FPS_60;
-    g_settings.prompts = PROMPTS_SWITCH;   // (the game's own button icons: the other sheets are Odyssey's)
+    // (button icons: the Accessibility page's Button prompts, nvn/kbprompts.c.) CTOAD_PROMPTS=switch|xbox|playstation|
+    // keyboard: one of them always, whatever the setting (tests)
+    if (getenv("CTOAD_PROMPTS")) {
+        const char *e = getenv("CTOAD_PROMPTS");
+        g_settings.prompts = !strcmp(e, "switch") ? PROMPTS_SWITCH : !strcmp(e, "xbox") ? PROMPTS_XBOX :
+                             !strcmp(e, "playstation") ? PROMPTS_PLAYSTATION : !strcmp(e, "keyboard") ? PROMPTS_KEYBOARD : PROMPTS_AUTO;
+    }
     g_settings.amiibo = 0;
     g_settings.hdr = false;                // (HDR and colour grading: Odyssey's composite pass, exec.c glow_comp)
     g_settings.grade_exposure = 100;

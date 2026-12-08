@@ -522,7 +522,7 @@ void settings_load(void) {
         }
         else if (!strcmp(key, "mouse_invert_x")) g_settings.mouse_invert_x = atoi(val) != 0;
         else if (!strcmp(key, "mouse_invert_y")) g_settings.mouse_invert_y = atoi(val) != 0;
-        else if (!strcmp(key, "button_prompts"))
+        else if (!strcmp(key, "button_icons"))  // (not "button_prompts": Captain Toad saved "switch" there, forced, before it could be chosen)
             g_settings.prompts = !strcmp(val, "controller") ? PROMPTS_CONTROLLER : !strcmp(val, "keyboard") ? PROMPTS_KEYBOARD :
                                  !strcmp(val, "switch") ? PROMPTS_SWITCH : !strcmp(val, "xbox") ? PROMPTS_XBOX :
                                  !strcmp(val, "playstation") ? PROMPTS_PLAYSTATION : PROMPTS_AUTO;
@@ -686,7 +686,7 @@ void settings_save(void) {
     fprintf(f, "mouse_sensitivity_y = %d\n", g_settings.mouse_sensitivity_y);
     fprintf(f, "mouse_invert_x = %d\n", g_settings.mouse_invert_x);
     fprintf(f, "mouse_invert_y = %d\n", g_settings.mouse_invert_y);
-    fprintf(f, "button_prompts = %s\n", g_settings.prompts == PROMPTS_CONTROLLER ? "controller" :
+    fprintf(f, "button_icons = %s\n", g_settings.prompts == PROMPTS_CONTROLLER ? "controller" :
                                         g_settings.prompts == PROMPTS_KEYBOARD ? "keyboard" :
                                         g_settings.prompts == PROMPTS_SWITCH ? "switch" :
                                         g_settings.prompts == PROMPTS_XBOX ? "xbox" :

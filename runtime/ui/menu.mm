@@ -1094,6 +1094,7 @@ extern "C" void vk_request_swapchain_remake(void);
 extern "C" void output_scale_preview(double dw, double dh, double want, int mode, double *w, double *h);
 extern "C" int input_pad_family(void);  // runtime/hle/input.c
 extern "C" bool kbprompts_active(void);  // runtime/nvn/kbprompts.c (keyboard / mouse icons shown now)
+extern "C" int kbprompts_resolved(void);  // runtime/nvn/kbprompts.c (the PROMPTS_* shown now)
 extern "C" void input_stick_now(int right, float *x, float *y);  // runtime/hle/input.c
 extern "C" void input_motion_calibrate(void);
 extern "C" int input_motion_calibration(void);
@@ -2085,6 +2086,16 @@ static void tab_about(void) {
                "In the game's own menus (title, file select, pause menu, shops, dialogue): left click confirms (A), "
                "right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you "
                "bound to something else keep that binding. Not while you play.");
+    {   // (owner 2026-12-08) Auto shows as the icons in use now
+        static const int vals[] = {PROMPTS_CONTROLLER, PROMPTS_KEYBOARD, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION};
+        static const char *const names[] = {"Connected controller", "Keyboard and mouse", "Switch", "Xbox", "PlayStation"};
+        opt_next_dropdown();
+        opt_choice_resolved("Button prompts", &g_settings.prompts, PROMPTS_AUTO, vals, names, 5, kbprompts_resolved(),
+                            "The game's button icons. Until you pick one they switch as you play: the keys you bound "
+                            "after you use the keyboard or mouse, the controller's own buttons after you use a "
+                            "controller. Connected controller always shows the connected controller's; Switch, Xbox "
+                            "and PlayStation always those.");
+    }
 
     // (owner 2026-12-06: the bindings table has its own tab now, Controls - tab_controls; this one is Accessibility)
     opt_section("Defaults");
