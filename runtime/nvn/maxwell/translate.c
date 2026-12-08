@@ -2767,6 +2767,18 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
             static long long solid = -1;
             if (solid < 0) { const char *e = getenv("CTOAD_FS_SOLID"); solid = e ? (long long)strtoull(e, NULL, 16) : 0; }
             bool solid_here = solid == 1 || (solid > 1 && (uintptr_t)(c->code - 0x80) == (uintptr_t)solid);
+            // CTOAD_FS_SHOWREG=<program address>:<register> (debug): that program's colour outputs all show the register
+            static long long show_at = -1;
+            static int show_reg;
+            if (show_at < 0) { const char *e = getenv("CTOAD_FS_SHOWREG"); show_at = 0; if (e) sscanf(e, "%llx:%d", &show_at, &show_reg); }
+            if (show_at && (uintptr_t)(c->code - 0x80) == (uintptr_t)show_at && kind == 0) {
+                for (int comp = 0; comp < 4; comp++)
+                    if (m & (1u << comp)) {
+                        if (comp == 3) sp(&s, "  c%d[3] = 1.0f;\n", rt);
+                        else sp(&s, "  c%d[%d] = as_f(r%d);\n", rt, comp, show_reg);
+                    }
+                continue;
+            }
             for (int comp = 0; comp < 4; comp++) {
                 if (!(m & (1u << comp))) continue;
                 if (solid_here && kind == 0) {
