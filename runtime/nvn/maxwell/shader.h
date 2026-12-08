@@ -60,6 +60,10 @@ typedef struct {
                             // game's blur keeps its shape at the larger size (translate.c). In the padding, as above.
     uint8_t soft_shadow;    // (fragment, GLSL) Shadow edges Soft: each 2D (array) shadow-map compare averaged over a
                             // small disc (translate.c softShadow). In the padding, as above.
+    uint8_t alpha_func;     // (fragment, GLSL) NVN's alpha test (nvnColorStateSetAlphaTest, 1 NEVER .. 7 GEQUAL; 0 and
+                            // 8 ALWAYS = none): colour target 0's alpha against the draw's alpha reference (the Tint
+                            // uniform's ltint[2].x), a failing fragment discarded. A layout's alpha compare (the title's
+                            // dot wipe) uses it. In the padding, as above.
 } ShaderKey;
 
 typedef struct {

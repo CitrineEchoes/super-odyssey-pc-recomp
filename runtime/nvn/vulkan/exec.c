@@ -2073,6 +2073,7 @@ static struct {
     int32_t scissor[16][4];
     float depth_range[16][2];
     float blend_color[4];
+    float alpha_ref;  // (nvnCommandBufferSetAlphaRef: the alpha test's reference, ShaderKey.alpha_func)
     uint32_t stencil_ref[2], stencil_mask[2], stencil_vmask[2];
     bool prim_restart;
     bool depth_clamp;  // nvnCommandBufferSetDepthClamp: depths outside the view's range clamped instead of clipped
@@ -3899,7 +3900,7 @@ static uint64_t variant_code_hash(const uint8_t *code, size_t max, int stage) {
 static bool key_has_variant(const ShaderKey *k) {
     bool rt = false;
     for (int i = 0; i < 8; i++) rt |= k->rt_kind[i] >= 3;
-    return k->hud_filter || k->glow_comp || k->glow_chain || k->soft_shadow || rt;
+    return k->hud_filter || k->glow_comp || k->glow_chain || k->soft_shadow || k->alpha_func || rt;
 }
 static void variant_append(const VariantRec *r);
 static void variant_record(const Prog *p) {
@@ -4781,6 +4782,7 @@ uint64_t prog_key_hash(const NvnProgram *np, const ShaderKey *vkey, const Shader
     // draws got the program without soft edges)
     uint8_t fs_bits[4] = {fkey->hud_filter, fkey->glow_comp, fkey->glow_chain, fkey->soft_shadow};
     h = hash_words(h, fs_bits, sizeof fs_bits);
+    if (fkey->alpha_func) h = hash_words(h, &fkey->alpha_func, 1);  // (only then: the other keys hash as before)
     h ^= h >> 32;
     return h ? h : 1;
 }
@@ -9005,7 +9007,7 @@ static float hud_filter_strength(void) {
 static float g_hud_draw_filter;  // (draw_) this draw's: > 0 for a layout's draw at High
 
 static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t set, int stage, ShaderInfo *si, const float *rscale_row0,
-                                 const float tint[8], uint32_t gx, uint32_t gy, uint32_t gz, const VkDescriptorImageInfo *pre_ii,
+                                 const float tint[12], uint32_t gx, uint32_t gy, uint32_t gz, const VkDescriptorImageInfo *pre_ii,
                                  const VkImageView *storage_views) {
     VkDescriptorSet ds = dq_mode ? VK_NULL_HANDLE : vk_alloc_set(layout);  // (queued: the recording thread allocates it)
     VkWriteDescriptorSet w[MAX_BIND];
@@ -9095,8 +9097,8 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
             }
             bi[n] = ubo_span(vk_transient_copy(k, sizeof k, 256), sizeof k);
         } else {
-            float zero[8] = {0};
-            bi[n] = ubo_span(copy_dedupe(DEDUPE_TINT, tint ? tint : zero, 32, 256), 32);
+            float zero[12] = {0};  // (ltint[2].x: the alpha test's reference)
+            bi[n] = ubo_span(copy_dedupe(DEDUPE_TINT, tint ? tint : zero, 48, 256), 48);
         }
         w[n].pBufferInfo = &bi[n];
         n++;
@@ -9677,6 +9679,23 @@ static void draw_(CmdRec *r, bool indexed) {
                 fkey.rt_kind[i] = 3;
         }
     }
+    // NVN's alpha test (the bound ColorState's byte 2, nvnColorStateSetAlphaTest): a version of the fragment program that
+    // discards against st.alpha_ref (translate.c, ShaderKey.alpha_func). The title's dot wipe sweeps its layout's alpha
+    // compare over a dot mask; without the test its panes drew whole - sky over the same sky, no dots.
+    uint8_t afunc = st.color_state[2];
+    if (afunc >= 1 && afunc <= 7) {
+        fkey.alpha_func = afunc;
+        static uint64_t logged[8];
+        static int nlog;
+        uint64_t fs = st.program ? st.program->stages[1].code_addr : 0;
+        bool seen = false;
+        for (int i = 0; i < nlog; i++) seen |= logged[i] == fs;
+        if (!seen && nlog < 8) {
+            logged[nlog++] = fs;
+            LOG("[alpha] alpha test func %d for fs %llx (frame %llu)\n", afunc, (unsigned long long)fs,
+                (unsigned long long)renderer_present_count());
+        }
+    }
     Prog *pr = get_program(st.program, &vkey, &fkey);
     // Shadow edges Soft: only a fragment program with a shadow-map compare changes (translate.c: c->soft_shadow is used
     // there alone). Set on every draw's keys, vertex and fragment, it made a variant of every program the game draws -
@@ -10069,7 +10088,8 @@ have_pipe:
     vp_sx = pass_sx; vp_sy = pass_sy; vp_ox = 0; vp_oy = 0;
     // (the fragment shaders' tint uniform - recolouring a draw - stays off: nothing sets it for Odyssey; kept in the
     // shaders so their translation, and with it the shader caches, stays as it is)
-    float tint[8] = {0};
+    float tint[12] = {0};
+    tint[8] = st.alpha_ref;  // (ltint[2].x: translate.c, ShaderKey.alpha_func)
     // fragment textures are bound before deciding the viewport (tex_sc / tex_wh), rscale depends on the decision:
     // build the vertex set now and the fragment set after the decision (stage_set fills tex_sc for stage 1).
     if (prof) prof_dyn += SDL_GetTicksNS() - prof_td_;
@@ -12283,6 +12303,7 @@ static void exec_list(uint64_t handle, int depth) {
             for (uint64_t i = 0; i < r->x[1] && r->x[0] + i < 16; i++) memcpy(st.depth_range[r->x[0] + i], (uint8_t *)x + i * 8, 8);
             break;
         case CMD_SET_BLEND_COLOR: memcpy(st.blend_color, x, 16); break;
+        case CMD_SET_ALPHA_REF: st.alpha_ref = r->f[0]; break;
         case CMD_SET_STENCIL: {
             int face = (int)r->x[0];
             for (int f = 0; f < 2; f++) {

@@ -2596,8 +2596,11 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
                "}\n");
     }
     bool tint = stage == STAGE_FRAGMENT && !dbg && (c->omap_target & 0x7) == 0x7 && (!key || key->rt_kind[0] == 0);
-    if (tint) {
-        sp(&s, "layout(std140, set = %d, binding = 19) uniform Tint { vec4 ltint[2]; };\n", set);
+    // NVN's alpha test (ShaderKey.alpha_func): target 0's alpha against the reference in ltint[2].x
+    bool atest = stage == STAGE_FRAGMENT && !dbg && key && key->alpha_func >= 1 && key->alpha_func <= 7 &&
+                 (c->omap_target & 0x8) && key->rt_kind[0] != 1 && key->rt_kind[0] != 2;
+    if (tint || atest) {
+        sp(&s, "layout(std140, set = %d, binding = 19) uniform Tint { vec4 ltint[%d]; };\n", set, atest ? 3 : 2);
         info->uses_tint = true;
     }
     if (c->comp_hdr) {  // (comp_main's settings: exec.c stage_set, HDRC_BUFFER_INDEX, comp_hdr_params)
@@ -2783,6 +2786,12 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
         if (tint)
             sp(&s, "  if (ltint[0].w > 0.0f) { vec3 g = c0.rgb; float l = dot(g, vec3(0.299f, 0.587f, 0.114f));\n"
                    "    c0.rgb = mix(g, ltint[0].rgb * pow(l, ltint[1].w) + ltint[1].rgb * l, ltint[0].w); }\n");
+        if (atest) {  // (the pass condition per NVN func: 1 never, 2 <, 3 ==, 4 <=, 5 >, 6 !=, 7 >=)
+            static const char *const pass[8] = {"", "false", "c0.a < ltint[2].x", "c0.a == ltint[2].x", "c0.a <= ltint[2].x",
+                                                "c0.a > ltint[2].x", "c0.a != ltint[2].x", "c0.a >= ltint[2].x"};
+            sp(&s, "  if (!(%s)) discard;\n", pass[key->alpha_func]);
+            info->uses_discard = true;
+        }
         // rt_kind 3: a target the hardware stores as 8-bit sRGB (the game's last copy into its window): dithered by +-1
         // step of the encoded value (triangular noise from two interleaved-gradient-noise values, fixed per pixel), so
         // smooth gradients don't round into visible steps ("banding"; vulkan/textures.c, exec.c draw_). Pure black and
