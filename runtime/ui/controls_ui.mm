@@ -587,8 +587,10 @@ static void lv_halo(const LView &v, float cx, float cy, float rx, float ry) {
 // Parts of the drawings: an SDL_GamepadButton / PADB value (by position), or the sticks themselves
 // (the gyro: no part on the drawings, so no leader line; the touchpad, on the DualSense-style only: sliding a finger
 // moves the cursor, pressing it touches with it - owner 2026-12-06)
-enum { LP_LSTICK = 100, LP_RSTICK, LP_GYRO, LP_TOUCH, LP_TOUCH_PRESS };
-enum { LS_XBOX, LS_DUALSENSE, LS_JOYCON, LS_COUNT };
+enum { LP_LSTICK = 100, LP_RSTICK, LP_GYRO, LP_TOUCH, LP_TOUCH_PRESS, LP_MOUSE_MOVE, LP_MOUSE_DRAG, LP_MOUSE_TOUCH };
+enum { LS_XBOX, LS_DUALSENSE, LS_JOYCON, LS_KEYBOARD, LS_COUNT };
+// (the keyboard drawing's parts: a scancode or BIND_MOUSE_* code + LK_BASE, apart from the LP_* values)
+#define LK_BASE 1000
 
 
 // the three controllers (the SVGs' 420 x 290 drawings, translated to (290, 50) or (290, 56)); `on(host)`: lit
@@ -691,6 +693,65 @@ template <class On> static void lv_joycon(LView v, On on) {
     lv_gcircle(v, 262, 224, 8, kLgBtn, kLvEdge, 1.25f, on(SDL_GAMEPAD_BUTTON_GUIDE));
 }
 
+// the keyboard and mouse (keyboard-mouse-simple.svg: owner 2026-12-08), each key as a scancode
+struct LKey { int sc; float x, y, w; };
+static const LKey k_lkeys[] = {
+    {SDL_SCANCODE_ESCAPE, 27, 82, 16}, {SDL_SCANCODE_1, 45, 82, 16}, {SDL_SCANCODE_2, 63, 82, 16}, {SDL_SCANCODE_3, 81, 82, 16},
+    {SDL_SCANCODE_4, 99, 82, 16}, {SDL_SCANCODE_5, 117, 82, 16}, {SDL_SCANCODE_6, 135, 82, 16}, {SDL_SCANCODE_7, 153, 82, 16},
+    {SDL_SCANCODE_8, 171, 82, 16}, {SDL_SCANCODE_9, 189, 82, 16}, {SDL_SCANCODE_0, 207, 82, 16}, {SDL_SCANCODE_MINUS, 225, 82, 16},
+    {SDL_SCANCODE_EQUALS, 243, 82, 16}, {SDL_SCANCODE_BACKSPACE, 261, 82, 34},
+    {SDL_SCANCODE_TAB, 27, 108, 25}, {SDL_SCANCODE_Q, 54, 108, 16}, {SDL_SCANCODE_W, 72, 108, 16}, {SDL_SCANCODE_E, 90, 108, 16},
+    {SDL_SCANCODE_R, 108, 108, 16}, {SDL_SCANCODE_T, 126, 108, 16}, {SDL_SCANCODE_Y, 144, 108, 16}, {SDL_SCANCODE_U, 162, 108, 16},
+    {SDL_SCANCODE_I, 180, 108, 16}, {SDL_SCANCODE_O, 198, 108, 16}, {SDL_SCANCODE_P, 216, 108, 16},
+    {SDL_SCANCODE_LEFTBRACKET, 234, 108, 16}, {SDL_SCANCODE_RIGHTBRACKET, 252, 108, 16}, {SDL_SCANCODE_BACKSLASH, 270, 108, 25},
+    {SDL_SCANCODE_CAPSLOCK, 27, 134, 29.5f}, {SDL_SCANCODE_A, 58.5f, 134, 16}, {SDL_SCANCODE_S, 76.5f, 134, 16},
+    {SDL_SCANCODE_D, 94.5f, 134, 16}, {SDL_SCANCODE_F, 112.5f, 134, 16}, {SDL_SCANCODE_G, 130.5f, 134, 16},
+    {SDL_SCANCODE_H, 148.5f, 134, 16}, {SDL_SCANCODE_J, 166.5f, 134, 16}, {SDL_SCANCODE_K, 184.5f, 134, 16},
+    {SDL_SCANCODE_L, 202.5f, 134, 16}, {SDL_SCANCODE_SEMICOLON, 220.5f, 134, 16}, {SDL_SCANCODE_APOSTROPHE, 238.5f, 134, 16},
+    {SDL_SCANCODE_RETURN, 256.5f, 134, 38.5f},
+    {SDL_SCANCODE_LSHIFT, 27, 160, 38.5f}, {SDL_SCANCODE_Z, 67.5f, 160, 16}, {SDL_SCANCODE_X, 85.5f, 160, 16},
+    {SDL_SCANCODE_C, 103.5f, 160, 16}, {SDL_SCANCODE_V, 121.5f, 160, 16}, {SDL_SCANCODE_B, 139.5f, 160, 16},
+    {SDL_SCANCODE_N, 157.5f, 160, 16}, {SDL_SCANCODE_M, 175.5f, 160, 16}, {SDL_SCANCODE_COMMA, 193.5f, 160, 16},
+    {SDL_SCANCODE_PERIOD, 211.5f, 160, 16}, {SDL_SCANCODE_SLASH, 229.5f, 160, 16}, {SDL_SCANCODE_RSHIFT, 247.5f, 160, 47.5f},
+    {SDL_SCANCODE_LCTRL, 27, 186, 20.5f}, {SDL_SCANCODE_LGUI, 49.5f, 186, 20.5f}, {SDL_SCANCODE_LALT, 72, 186, 20.5f},
+    {SDL_SCANCODE_SPACE, 94.5f, 186, 110.5f}, {SDL_SCANCODE_RALT, 207, 186, 20.5f}, {0, 229.5f, 186, 20.5f},  // (Fn)
+    {SDL_SCANCODE_APPLICATION, 252, 186, 20.5f}, {SDL_SCANCODE_RCTRL, 274.5f, 186, 20.5f},
+};
+static const LGrad kLgKey = {IM_COL32(0x28, 0x2d, 0x38, 255), 0, IM_COL32(0x15, 0x18, 0x20, 255), 0};
+static const LGrad kLgMouseBtn = {IM_COL32(0x32, 0x37, 0x44, 255), 0, IM_COL32(0x1a, 0x1d, 0x25, 255), 0};
+template <class On> static void lv_keyboard(LView v, On on) {
+    lv_halo(v, 500, 195, 215, 115);
+    v.tx = 290, v.ty = 50;
+    lv_grect(v, 18, 68, 286, 154, 10, kLgShell, kLvEdge, 1.8f);
+    v.dl->AddRectFilled(lv_p(v, 23.5f, 75), lv_p(v, 298.5f, 215), kLvWell, 6 * v.s);
+    v.dl->AddRect(lv_p(v, 23.5f, 75), lv_p(v, 298.5f, 215), kLvWellEdge, 6 * v.s, 0, 1.1f * v.s);
+    for (const LKey &k : k_lkeys) lv_grect(v, k.x, k.y, k.w, 22, 3, kLgKey, kLvEdge, 1.2f, k.sc && on(LK_BASE + k.sc));
+    // the mouse: its side buttons, body (lit: moved), buttons and wheel
+    lv_grect(v, 321.5f, 146, 4.5f, 15, 2, kLgKey, kLvEdge, 1.1f, on(LK_BASE + BIND_MOUSE_X1));
+    lv_grect(v, 321.5f, 128, 4.5f, 15, 2, kLgKey, kLvEdge, 1.1f, on(LK_BASE + BIND_MOUSE_X2));
+    lv_gshape(v, "M 325 134 L 325 112 Q 325 82 363 82 Q 401 82 401 112 L 401 168 Q 401 210 363 210 Q 325 210 325 168 Z",
+              kLgShell, kLvEdge, 1.8f, on(LP_MOUSE_MOVE));
+    lv_gshape(v, "M 326 132 L 326 112 Q 326 83 360 83 L 360 132 Z", kLgMouseBtn, kLvEdge, 1.3f, on(LK_BASE + BIND_MOUSE_LEFT));
+    lv_gshape(v, "M 366 132 L 366 83 Q 400 83 400 112 L 400 132 Z", kLgMouseBtn, kLvEdge, 1.3f, on(LK_BASE + BIND_MOUSE_RIGHT));
+    v.dl->AddRectFilled(lv_p(v, 357, 90), lv_p(v, 369, 124), kLvWell, 6 * v.s);
+    v.dl->AddRect(lv_p(v, 357, 90), lv_p(v, 369, 124), kLvWellEdge, 6 * v.s, 0, 1 * v.s);
+    lv_grect(v, 359, 94, 8, 24, 4, kLgMouseBtn, kLvEdge, 1.2f,
+             on(LK_BASE + BIND_MOUSE_MIDDLE) || on(LK_BASE + BIND_WHEEL_UP) || on(LK_BASE + BIND_WHEEL_DOWN));
+}
+// a keyboard part's anchor (SVG units of keyboard-mouse-simple.svg; x < 0: not on the drawing)
+static ImVec2 lv_key_anchor(int code) {
+    switch (code) {
+    case BIND_MOUSE_LEFT: return ImVec2(343, 112);
+    case BIND_MOUSE_RIGHT: return ImVec2(383, 112);
+    case BIND_MOUSE_MIDDLE: case BIND_WHEEL_UP: case BIND_WHEEL_DOWN: return ImVec2(363, 106);
+    case BIND_MOUSE_X1: return ImVec2(323.75f, 153.5f);
+    case BIND_MOUSE_X2: return ImVec2(323.75f, 135.5f);
+    }
+    for (const LKey &k : k_lkeys)
+        if (k.sc && k.sc == code) return ImVec2(k.x + k.w / 2, k.y + 11);
+    return ImVec2(-1, -1);
+}
+
 // where a leader line meets each part (SVG units, the whole stage): the mockup's anchors, the others at the part's
 // centre; x < 0: the drawing has no such part
 static ImVec2 lv_anchor(int style, int host) {
@@ -719,6 +780,14 @@ static ImVec2 lv_anchor(int style, int host) {
         {SDL_GAMEPAD_BUTTON_DPAD_LEFT, 411, 229}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 451, 229}, {LP_RSTICK, 569, 229},
         {SDL_GAMEPAD_BUTTON_RIGHT_STICK, 569, 229}, {SDL_GAMEPAD_BUTTON_NORTH, 569, 134}, {SDL_GAMEPAD_BUTTON_EAST, 589, 154},
         {SDL_GAMEPAD_BUTTON_SOUTH, 569, 174}, {SDL_GAMEPAD_BUTTON_WEST, 549, 154}, {-1, 0, 0}};
+    if (style == LS_KEYBOARD) {  // (the drawing translated by (290, 50))
+        ImVec2 a(-1, -1);
+        if (host >= LK_BASE) a = lv_key_anchor(host - LK_BASE);
+        else if (host == LP_MOUSE_MOVE) a = ImVec2(363, 172);
+        else if (host == LP_MOUSE_DRAG) a = lv_key_anchor(BIND_MOUSE_RIGHT);  // (owner 2026-12-08: the line to the right button)
+        else if (host == LP_LSTICK || host == LP_RSTICK) a = lv_key_anchor(g_bind_key[host == LP_LSTICK ? BIND_LS_UP : BIND_RS_UP]);
+        return a.x < 0 ? a : ImVec2(a.x + 290, a.y + 50);
+    }
     const A *t = style == LS_XBOX ? xb : style == LS_DUALSENSE ? ds : jc;
     for (; t->host >= 0; t++)
         if (t->host == host) return ImVec2(t->x, t->y);
@@ -744,14 +813,38 @@ static const LAct k_lacts[] = {
 };
 enum { LACT_COUNT = (int)(sizeof k_lacts / sizeof k_lacts[0]) };
 
-// an input's part on the controller: the button bound to it (-1: none), or the stick
+// an input's part on the controller: the button bound to it (-1: none), or the stick; on the keyboard drawing
+// (g_lv_kb) the key or mouse button bound to it (+ LK_BASE), the sticks' keys, the mouse moved
+static bool g_lv_kb;
 static int lv_host(int in) {
+    if (g_lv_kb) {
+        if (in == LP_MOUSE_TOUCH) return LK_BASE + BIND_MOUSE_LEFT;
+        if (in == LP_GYRO || in == LP_TOUCH || in == LP_TOUCH_PRESS) return -1;
+        if (in >= LP_LSTICK) return in;
+        return in >= 0 && g_bind_key[in] ? LK_BASE + g_bind_key[in] : -1;
+    }
     return in == LP_TOUCH || in == LP_TOUCH_PRESS ? SDL_GAMEPAD_BUTTON_TOUCHPAD : in >= LP_LSTICK ? in : in >= 0 ? g_bind_pad[in] : -1;
 }
 static int lv_default_host(int in) {
     return in == LP_TOUCH || in == LP_TOUCH_PRESS ? SDL_GAMEPAD_BUTTON_TOUCHPAD : in >= LP_LSTICK ? in : in >= 0 ? bind_default(BIND_DEV_PAD, in) : -1;
 }
+// a stick's four keys (up, down, left, right) as one label: "W A S D"
+static const char *lv_stick_keys(bool left) {
+    static char buf[2][64];
+    char *o = buf[left];
+    int base = left ? BIND_LS_UP : BIND_RS_UP;
+    o[0] = 0;
+    static const int order[4] = {0, 2, 1, 3};  // (W A S D)
+    for (int k : order) {
+        int sc = g_bind_key[base + k];
+        if (!sc) continue;
+        if (*o) strncat(o, " ", 63 - strlen(o));
+        strncat(o, bind_key_label(sc), 63 - strlen(o));
+    }
+    return *o ? o : "(none)";
+}
 
+extern "C" int kbprompts_resolved(void);  // runtime/nvn/kbprompts.c (the PROMPTS_* shown now)
 extern "C" void controls_layout_page(void) {
     ImGuiIO &io = ImGui::GetIO();
     ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -761,7 +854,9 @@ extern "C" void controls_layout_page(void) {
     int fam_pad = bind_label_family();
     // the drawing: the player's controller (Steam Deck: the Xbox-style), or the one picked above the picture
     static int picked = -1;
-    int style = picked >= 0 ? picked : deck || fam_pad == 1 ? LS_XBOX : fam_pad == 2 ? LS_DUALSENSE : LS_JOYCON;
+    int style = picked >= 0 ? picked : kbprompts_resolved() == PROMPTS_KEYBOARD ? LS_KEYBOARD
+                                     : deck || fam_pad == 1 ? LS_XBOX : fam_pad == 2 ? LS_DUALSENSE : LS_JOYCON;
+    g_lv_kb = style == LS_KEYBOARD;
     int fam = style == LS_XBOX ? 1 : style == LS_DUALSENSE ? 2 : 0;  // (its button pictures and names)
     bool deck_pics = deck && style == LS_XBOX;
     ImVec2 p0 = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
@@ -786,6 +881,22 @@ extern "C" void controls_layout_page(void) {
             acts[i].in[0] = BIND_LSTICK;
         else if (style == LS_DUALSENSE && use && aim_way != 1)  // (with the stick the touchpad doesn't touch)
             acts[i].in[1] = LP_TOUCH_PRESS, acts[i].join = '|';
+        // the keyboard and mouse with the mouse camera (input.c ct_touch_mode): the mouse moves the pointer, its left
+        // button touches with it, the right one held turns the camera as the mouse moves
+        if (style == LS_KEYBOARD && g_settings.mouse_camera) {
+            const LAct &k = k_lacts[i];
+            if (k.in[0] == LP_GYRO) {
+                acts[i].in[0] = LP_MOUSE_MOVE, acts[i].in[1] = -1, acts[i].join = 0;
+                acts[i].desc = "Move the mouse";
+            } else if (k.in[0] == BIND_ZR && k.in[1] < 0) {
+                acts[i].in[0] = LP_MOUSE_TOUCH, acts[i].in[1] = BIND_ZR, acts[i].join = '|';
+            } else if (k.in[0] == BIND_ZL && k.in[1] < 0) {
+                acts[i].in[0] = BIND_ZL;  // (the left stick's click doesn't centre: the mouse aims)
+            } else if (k.in[0] == LP_RSTICK) {
+                acts[i].in[0] = LP_MOUSE_DRAG, acts[i].in[1] = LP_RSTICK, acts[i].join = '|';
+                acts[i].desc = "Hold the right button and move the mouse";
+            }
+        }
     }
     bool hidden[LACT_COUNT] = {};  // (none now: a card a controller doesn't have)
 
@@ -863,14 +974,24 @@ extern "C" void controls_layout_page(void) {
     if (hovered >= 0) active = hovered;
     const LAct &act = acts[active];
     auto lit = [&](int host) {
-        for (int in : act.in)
-            if (in >= 0 && lv_host(in) == host) return true;
+        for (int in : act.in) {
+            if (in < 0) continue;
+            if (lv_host(in) == host) return true;
+            if (style != LS_KEYBOARD) continue;
+            if (in == LP_MOUSE_DRAG && (host == LK_BASE + BIND_MOUSE_RIGHT || host == LP_MOUSE_MOVE)) return true;
+            if ((in == LP_LSTICK || in == LP_RSTICK) && host >= LK_BASE) {  // (the stick's four keys)
+                int base = in == LP_LSTICK ? BIND_LS_UP : BIND_RS_UP;
+                for (int k = 0; k < 4; k++)
+                    if (g_bind_key[base + k] && LK_BASE + g_bind_key[base + k] == host) return true;
+            }
+        }
         return false;
     };
 
     // ---- the picker (.scheme-switcher): which drawing
     {
-        static const char *const names[LS_COUNT] = {"Asymmetric (Xbox-style)", "Symmetric (DualSense-style)", "Split (Joy-Con-style)"};
+        static const char *const names[LS_COUNT] = {"Asymmetric (Xbox-style)", "Symmetric (DualSense-style)", "Split (Joy-Con-style)",
+                                                    "Keyboard and Mouse"};
         float fs = 11.5f * u, x = p0.x + avail.x, y = p0.y;
         for (int k = LS_COUNT - 1; k >= 0; k--) {
             const char *t = tr(names[k]);
@@ -898,7 +1019,8 @@ extern "C" void controls_layout_page(void) {
     dl->PushClipRect(ImVec2(so.x - 40 * s, so.y - 40 * s), ImVec2(so.x + sw + 40 * s, so.y + sh + 40 * s), true);
     if (style == LS_XBOX) lv_xbox(v, lit);
     else if (style == LS_DUALSENSE) lv_dualsense(v, lit);
-    else lv_joycon(v, lit);
+    else if (style == LS_JOYCON) lv_joycon(v, lit);
+    else lv_keyboard(v, lit);
     dl->PopClipRect();
 
     // ---- the leader lines: the mockup's for the Joy-Con-style where the button is the default one; else from the
@@ -915,7 +1037,7 @@ extern "C" void controls_layout_page(void) {
             ImVec2 an = h >= 0 ? lv_anchor(style, h) : ImVec2(-1, -1);
             if (an.x < 0 && c.in[1] >= 0 && (h = lv_host(c.in[1])) >= 0) an = lv_anchor(style, h);  // (the gyro: the touchpad)
             if (an.x < 0) continue;
-            if (c.in[0] == LP_LSTICK && c.in[1] >= 0) an.y += style == LS_JOYCON ? 22 : 24;  // (Run: under the stick)
+            if (c.in[0] == LP_LSTICK && c.in[1] >= 0 && style != LS_KEYBOARD) an.y += style == LS_JOYCON ? 22 : 24;  // (Run: under the stick)
             dashed[i] = h == PADB_LTRIGGER || h == PADB_RTRIGGER;
             float cy = c.top / 100 * 410, ex = c.left ? 296 : 704;
             if (style == LS_JOYCON && *c.line && h == lv_default_host(c.in[0])) {
@@ -979,6 +1101,11 @@ extern "C" void controls_layout_page(void) {
 
     // ---- the cards (.callout-card): the buttons' pictures, then the action
     auto icon_png = [&](int in) -> const char * {
+        if (style == LS_KEYBOARD) {  // (the sticks' keys and the mouse moved: a key cap with their names)
+            if (in == LP_MOUSE_DRAG) return "mouse_right";
+            int h = lv_host(in);
+            return h >= LK_BASE ? key_png(h - LK_BASE) : NULL;
+        }
         if (in == LP_TOUCH) return "playstation5_touchpad_touch";
         if (in == LP_TOUCH_PRESS) return "playstation5_touchpad_press";
         if (in == LP_GYRO)  // (Kenney's: a turning Joy-Con, or the controller itself)
@@ -1014,10 +1141,18 @@ extern "C" void controls_layout_page(void) {
         float ih = 19 * u, cy = (a.y + b.y) * 0.5f;
         const char *sep = c.join == '+' ? "+" : "|";
         float sfs = (c.join == '+' ? 12 : 13) * u, sepw = f->CalcTextSizeA(sfs, FLT_MAX, 0, sep).x + 2 * u;
+        auto cap_label = [&](int in) -> const char * {  // (no picture: a key cap with this)
+            if (style != LS_KEYBOARD) return bind_pad_label(lv_host(in), fam);
+            if (in == LP_LSTICK || in == LP_RSTICK) return lv_stick_keys(in == LP_LSTICK);
+            if (in == LP_MOUSE_MOVE) return tr("Mouse");
+            int h = lv_host(in);
+            return h >= LK_BASE ? bind_key_label(h - LK_BASE) : "?";
+        };
         auto pic_w = [&](int in) {
             if (lv_host(in) < 0) return f->CalcTextSizeA(15 * u, FLT_MAX, 0, "-").x;
-            float w = menu_prompt_png(NULL, ImVec2(0, 0), ih, icon_png(in));
-            return w > 0 ? w : ov_keycap(NULL, ImVec2(0, 0), bind_pad_label(lv_host(in), fam), u);
+            const char *png = icon_png(in);
+            float w = png ? menu_prompt_png(NULL, ImVec2(0, 0), ih, png) : 0;
+            return w > 0 ? w : ov_keycap(NULL, ImVec2(0, 0), cap_label(in), u);
         };
         float iw = pic_w(c.in[0]) + (two ? 3 * u + sepw + 3 * u + pic_w(c.in[1]) : 0);
         float ix = c.left ? b.x - 10 * u - iw : a.x + 10 * u;
@@ -1031,8 +1166,8 @@ extern "C" void controls_layout_page(void) {
             }
             float w = pic_w(in);
             if (lv_host(in) < 0) ov_text(dl, f, 15 * u, ImVec2(ix, cy - 15 * u * 0.55f), ov_col(122, 125, 130), "-");
-            else if (!menu_prompt_png(dl, ImVec2(ix, cy - ih * 0.5f), ih, icon_png(in)))
-                ov_keycap(dl, ImVec2(ix, cy - 8.5f * u), bind_pad_label(lv_host(in), fam), u);
+            else if (!icon_png(in) || !menu_prompt_png(dl, ImVec2(ix, cy - ih * 0.5f), ih, icon_png(in)))
+                ov_keycap(dl, ImVec2(ix, cy - 8.5f * u), cap_label(in), u);
             ix += w;
         }
         // the action (.callout-action: 12.5 px, weight 600)
@@ -1053,7 +1188,11 @@ extern "C" void controls_layout_page(void) {
             if (in < 0) break;
             if (k) btns += act.join == '+' ? " + " : std::string(" ") + tr("or") + " ";
             int h = lv_host(in);
-            btns += in == LP_LSTICK ? tr("Left stick") : in == LP_RSTICK ? tr("Right stick") : in == LP_GYRO ? tr("Gyro") : in == LP_TOUCH ? tr("Touchpad") : in == LP_TOUCH_PRESS ? tr("Touchpad press") : h < 0 ? tr("(none)") : tr(bind_pad_label(h, fam));
+            if (style == LS_KEYBOARD)
+                btns += in == LP_LSTICK || in == LP_RSTICK ? lv_stick_keys(in == LP_LSTICK) : in == LP_MOUSE_MOVE ? tr("Mouse")
+                      : in == LP_MOUSE_DRAG ? tr("Right button + mouse") : h < LK_BASE ? tr("(none)") : bind_key_label(h - LK_BASE);
+            else
+                btns += in == LP_LSTICK ? tr("Left stick") : in == LP_RSTICK ? tr("Right stick") : in == LP_GYRO ? tr("Gyro") : in == LP_TOUCH ? tr("Touchpad") : in == LP_TOUCH_PRESS ? tr("Touchpad press") : h < 0 ? tr("(none)") : tr(bind_pad_label(h, fam));
         }
         std::string tag = tr(act.title), desc = tr(act.desc);
         for (char &ch2 : tag) ch2 = (char)toupper((unsigned char)ch2);
