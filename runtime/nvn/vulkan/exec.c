@@ -8850,15 +8850,20 @@ static void texture_info(int stage, ShaderInfo *si, int i, VkDescriptorImageInfo
             static int nomemo = -1;
             if (nomemo < 0) nomemo = getenv("CTOAD_VK_NO_TEX_MEMO") != NULL;
             // (a replay drawing into twins, textures.c: its own memo, valid until the next twin starts - reads move to it)
-            static struct { NvnTexture *tex; uint64_t vh, frame; uint32_t gen; uint8_t type, has_view; VkImageView view; } memo_g[1024], memo_r[1024];
+            // (prev: the entry's replaced 1D texture, for a 1D lookup - the same 2D target sits in several entries, each with
+            // its own replaced ramp: keyed by the texture alone, the first material drawn in a frame chose the ramp of
+            // the others - Wingo's pillars without their wet shine, and the scene flashing brighter when the draw order
+            // changed, owner 2026-12-07)
+            static struct { NvnTexture *tex, *prev; uint64_t vh, frame; uint32_t gen; uint8_t type, has_view; VkImageView view; } memo_g[1024], memo_r[1024];
             extern __thread bool g_twin_redirect;
             extern uint32_t vk_twin_epoch;
             __typeof__(memo_g[0]) *memo = g_twin_redirect ? memo_r : memo_g;
             uint64_t vh = e->has_view ? hash_words(0, &e->view, sizeof e->view) : 0,
                      frame = g_twin_redirect ? vk_twin_epoch : vk_frame_counter();
             uint32_t ms = (uint32_t)((((uintptr_t)e->tex >> 4) ^ vh ^ (uint64_t)st_->type * 0x9E3779B97F4A7C15ull) & 1023);
-            if (!nomemo && memo[ms].tex == e->tex && memo[ms].vh == vh && memo[ms].frame == frame && memo[ms].gen == vk_view_gen &&
-                memo[ms].type == st_->type && memo[ms].has_view == e->has_view) {
+            NvnTexture *prev = st_->type == TEXTYPE_1D ? e->prev_1d : NULL;
+            if (!nomemo && memo[ms].tex == e->tex && memo[ms].prev == prev && memo[ms].vh == vh && memo[ms].frame == frame &&
+                memo[ms].gen == vk_view_gen && memo[ms].type == st_->type && memo[ms].has_view == e->has_view) {
                 view = memo[ms].view;
             } else {
                 extern __thread bool vk_view_mismatch;
@@ -8898,7 +8903,7 @@ static void texture_info(int stage, ShaderInfo *si, int i, VkDescriptorImageInfo
                             nn ? ones : " none");
                     }
                 }
-                memo[ms].tex = e->tex; memo[ms].vh = vh; memo[ms].frame = frame; memo[ms].gen = vk_view_gen;
+                memo[ms].tex = e->tex; memo[ms].prev = prev; memo[ms].vh = vh; memo[ms].frame = frame; memo[ms].gen = vk_view_gen;
                 memo[ms].type = (uint8_t)st_->type; memo[ms].has_view = e->has_view; memo[ms].view = view;
             }
             renderer_texture_scale(e->tex, &sc[0], &sc[1]);
