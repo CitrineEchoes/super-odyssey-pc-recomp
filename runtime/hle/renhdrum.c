@@ -183,6 +183,8 @@ static const struct { const char *name; uint8_t preset; float level; bool shot; 
     [RH_TP_GRAB] = {"carry", RENHDRUM_TRIG_HEAVY_LOAD, 0.35f, false},
     [RH_TP_THROW] = {"throw", RENHDRUM_TRIG_IMPACT_PULSE, 0.7f, true},
     [RH_TP_TOUCH] = {"touch", RENHDRUM_TRIG_KNOCK, 0.8f, true},  // (ZR pressed on something: knocks, as the pointer's own)
+    [RH_TP_SCENERY] = {"scenery", RENHDRUM_TRIG_ENGINE_ROUGH, 0.3f, false},  // (fixed scenery held: subtle, no resistance)
+    [RH_TP_SPIN] = {"spin", RENHDRUM_TRIG_OFF, 0, false},  // (a coin spinning: a steady vibration of its own, triggers_frame)
 };
 static int triggers_on = -1;
 
@@ -196,6 +198,8 @@ void renhdrum_ct_pointer(int state) {
     uint64_t gap = now - atomic_load(&tp_ns);
     // (ZR pressed on something doesn't replace a pointer state that runs: a Shy Guy, stroked, is sent it too)
     if (state == RH_TP_TOUCH && was > 0 && was != RH_TP_TOUCH && gap < 100000000ull) return;
+    // (a coin spinning: the pointer knocks each frame meanwhile - each knock would restart R2's knock over the spin)
+    if (state == RH_TP_KNOCK && was == RH_TP_SPIN && gap < 100000000ull) return;
     if (lg && (was != state || gap > 30000000ull))  // (each run of one state: where it starts, after what gap)
         LOG("[trigger] t=%llu ms pointer %s (after %s, %llu ms quiet)\n", (unsigned long long)(now / 1000000), tp_fx[state].name,
             was ? tp_fx[was].name : "-", (unsigned long long)(gap / 1000000));
@@ -244,6 +248,20 @@ static void triggers_frame(SDL_Gamepad *p) {
         memcpy(fx, ms % 150 >= 100 ? resist : vib, sizeof fx);
         fresh = memcmp(fx, sent, sizeof fx) != 0;
     }
+    // A coin spinning (owner 2026-12-07): a steady vibration for as long as one spins, a new coin held going on with it -
+    // not the library's wheelspin preset, which fades and stops after 5 s and wasn't started again for the next coin.
+    // The vibration (mode 0x26, positions 2-9, its amplitudes, 32 Hz) is the preset's first at 0.7; off when it stops.
+    static bool spun;
+    bool spin_now = now_in && st == RH_TP_SPIN;
+    if (spin_now) {
+        static const uint8_t spin[11] = {0x26, 0xfc, 0x03, 0xc0, 0xb6, 0x6d, 0x1b, 0, 0, 0x20, 0};
+        memcpy(fx, spin, sizeof fx);
+        fresh = memcmp(fx, sent, sizeof fx) != 0;
+    } else if (spun && !fresh) {
+        memset(fx, 0, sizeof fx), fx[0] = 0x05;  // (off)
+        fresh = true;
+    }
+    spun = spin_now;
     if (fresh) memcpy(sent, fx, sizeof fx);
     if (fresh && rh.trigger_block(1, fx, block) == 0) {
         SDL_SendGamepadEffect(p, block, sizeof block);
@@ -305,6 +323,21 @@ void renhdrum_frame(void) {
     if (!have && ds && tried != id) { tried = id; start(p); }
     if (!ds) tried = 0;
     if (atomic_load(&driven_id) && p) triggers_frame(p);
+    // The microphone muted (owner 2026-12-07): ONCE per controller taken, 0.5 s after, with its mute light off - SDL's
+    // DS5 effects block: [1] 0x01 mic light + 0x02 power save controlled, [8] the light (off), [9] 0x10 mic muted
+    static uint32_t mic_id;
+    static uint64_t mic_ns;
+    if (!atomic_load(&driven_id)) mic_ns = 0;
+    else if (p && mic_id != id) {
+        if (!mic_ns) mic_ns = plat_now_ns();
+        else if (plat_now_ns() - mic_ns >= 500000000ull) {
+            uint8_t fx[47] = {0};
+            fx[1] = 0x03, fx[8] = 0x00, fx[9] = 0x10;
+            bool ok = SDL_SendGamepadEffect(p, fx, sizeof fx);
+            LOG("[rumble] DualSense: microphone muted (light off)%s\n", ok ? "" : ": SDL refused it");
+            mic_id = id, mic_ns = 0;
+        }
+    }
     if (atomic_load(&driven_id) && wired && !stream && plat_now_ns() - audio_tried_ns > 2000000000ull) {
         audio_tried_ns = plat_now_ns();
         audio_open();

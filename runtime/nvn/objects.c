@@ -951,7 +951,26 @@ static void register_texture(Cpu *c) {
     }
     if (id < 0 || id >= d->count) return;
     NvnTexEntry *e = &((NvnTexEntry *)d->entries)[id];
-    e->tex = HOST(NvnTexture, A(2));
+    NvnTexture *nt = HOST(NvnTexture, A(2));
+    // Captain Toad (owner 2026-12-07, the level's lighting went flat a few seconds in): the game registers its
+    // materials' 1D ramps (64x1) when a level loads, and a few seconds later its allocator starts over at an earlier
+    // entry and registers the scene's targets over them - the materials still name those entries. The 1D texture
+    // replaced is kept for a 1D lookup there (exec.c texture_info); a new 1D texture in the entry drops it.
+    if (nt && nt->target == 0) e->prev_1d = NULL;
+    else if (e->tex && e->tex->target == 0 && nt != e->tex) {
+        e->prev_1d = e->tex, e->prev_view = e->view, e->prev_has_view = e->has_view;
+    }
+    e->tex = nt;
+    {   // CTOAD_WATCH_TIC=<first>-<last> (diagnostics): the registrations into those pool entries
+        static int w0 = -2, w1, nw;
+        if (w0 == -2) { const char *ev = getenv("CTOAD_WATCH_TIC"); w0 = -1; if (ev) sscanf(ev, "%d-%d", &w0, &w1); }
+        if (w0 >= 0 && id >= w0 && id <= w1 && nw++ < 3000) {
+            extern uint64_t renderer_present_count(void);
+            LOG("[tic] frame %llu pool %p id %d <- %ux%u target %u fmt %#x view %d (lr %llx)\n",
+                (unsigned long long)renderer_present_count(), (void *)d, id, e->tex ? e->tex->width : 0, e->tex ? e->tex->height : 0,
+                e->tex ? e->tex->target : 0, e->tex ? e->tex->format : 0, A(3) != 0, (unsigned long long)c->x[30]);
+        }
+    }
     e->has_view = A(3) != 0;
     if (e->has_view) memcpy(&e->view, AP(3), sizeof e->view);
     static int log_swz = -1;  // CTOAD_LOG_SWIZZLE=1: the component swizzle of two-channel (BC5, RG8) textures registered

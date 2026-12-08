@@ -1437,6 +1437,8 @@ VkImageView vk_storage_view(NvnTexture *t, const NvnTextureView *v, const Shader
 
 // render: attachment view (one level, one layer). Otherwise a sampled view of type want_textype (TEXTYPE_*),
 // with the NVN component swizzle, converting between compatible types the way renderer.m does.
+__thread bool vk_view_mismatch;          // (the last vk_view gave a black stand-in: the shader's type isn't the texture's)
+_Atomic uint64_t vk_view_mismatches;      // (how many, for the stats line)
 VkImageView vk_view(NvnTexture *t, const NvnTextureView *v, bool has_view, bool render, int want_textype) {
     TexBackend *b = vk_tex(t, render);
     if (!has_view) v = NULL;
@@ -1494,6 +1496,9 @@ VkImageView vk_view(NvnTexture *t, const NvnTextureView *v, bool has_view, bool 
         return vk_image_view(b, want, fmt, lv0, nlv, ly0 + 6 <= b->layers ? ly0 : 0, 6, sw, aspect);
     if (want == VK_IMAGE_VIEW_TYPE_1D_ARRAY && have == VK_IMAGE_VIEW_TYPE_1D)
         return vk_image_view(b, want, fmt, lv0, nlv, 0, 1, sw, aspect);
+    // (counted for the stats line; exec.c texture_info logs which shader and slot - Captain Toad's flat lighting)
+    vk_view_mismatch = true;
+    atomic_fetch_add(&vk_view_mismatches, 1);
     static int nlog;
     if (nlog++ < 30) LOG("[tex] type mismatch: want %d have %d (%ux%ux%u target %u fmt %#x layers %u)\n", want, have, t->width,
                          t->height, t->depth, t->target, t->format, b->layers);

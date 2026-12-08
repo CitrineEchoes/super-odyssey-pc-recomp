@@ -69,6 +69,12 @@ typedef struct {
     NvnTexture *tex;
     NvnTextureView view;
     bool has_view;
+    // A 1D texture this entry held before another kind replaced it (objects.c register_texture): Captain Toad's
+    // materials keep reading their 1D ramps there after the game's own allocator hands the entry to the scene's
+    // targets (exec.c texture_info)
+    NvnTexture *prev_1d;
+    NvnTextureView prev_view;
+    bool prev_has_view;
 } NvnTexEntry;
 
 typedef struct NvnDescPool {

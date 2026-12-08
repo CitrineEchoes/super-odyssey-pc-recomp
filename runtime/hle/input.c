@@ -1480,6 +1480,15 @@ void input_handle_event(const SDL_Event *e) {
             !(e->key.scancode >= SDL_SCANCODE_F1 && e->key.scancode <= SDL_SCANCODE_F12))
             kbprompts_note_device(true), pointer_note_device(true), atomic_store(&kbm_last, true);
         if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F9 && !e->key.repeat) g_debug_frame_request = 1;
+        if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F8 && !e->key.repeat && getenv("CTOAD_DEBUG_EXP")) {
+            extern _Atomic int g_dbg_exp;  // (runtime/nvn/vulkan/exec.c: which switch is off, diagnostics)
+            static const char *const names[] = {"normal", "no feedback copies", "no glow composite", "no snapshot reuse",
+                                                "a snapshot per draw", "depth feedback always copied", "same-level feedback copied"};
+            int m = (atomic_load(&g_dbg_exp) + 1) % 7;
+            atomic_store(&g_dbg_exp, m);
+            extern uint64_t renderer_present_count(void);
+            LOG("[debug-exp] F8: mode %d, %s (frame %llu)\n", m, names[m], (unsigned long long)renderer_present_count());
+        }
         if (e->key.scancode < SDL_SCANCODE_COUNT) keys_down[e->key.scancode] = e->type == SDL_EVENT_KEY_DOWN;
         recompute_keyboard();
         break;

@@ -21,8 +21,12 @@
 
 #define MAX_TEX 16384.0
 
-double output_game_w(void) { return 1600.0; }  // (always docked: services/am.c GetOperationMode)
-double output_game_h(void) { return 900.0; }
+// Captain Toad's screen-sized targets are 1920 x 1080 (Odyssey's: 1600 x 900). With Odyssey's size here every setting
+// rendered 1.2 times what its label says - 100% in a 1536 x 960 window at 1843 x 1037 instead of the window's 1536 x 864 -
+// and at that fractional size the sky pass left a white line around the silhouettes against it (the castle in Wingo's
+// lair, 2026-12-07; none at 1536 x 864 or at 1920 x 1080).
+double output_game_w(void) { return 1920.0; }  // (always docked: services/am.c GetOperationMode)
+double output_game_h(void) { return 1080.0; }
 
 // Odyssey's screen-sized targets: 1600x900 (scene, G-buffer, depth, the layout target, the display images it presents)
 // and the chain of halves down to 12x7 (floor: 200x112, 100x56 ... - bloom, depth of field), 1280x720 and 320x180 -

@@ -2405,6 +2405,9 @@ static void quick_exit_handler(void) {
     static int trace = -1;
     if (trace < 0) trace = getenv("CTOAD_VK_TRACE") != NULL;
     { extern void sampler_flush(void); sampler_flush(); }  // (a sampling session still going: written out)
+    // (the DualSense's speaker and triggers released: the controller keeps its last state - a speaker left open beeps
+    // on after the game is gone, owner 2026-12-06. Once: atexit also gets here)
+    { static bool once; extern void renhdrum_shutdown(void); if (!once) once = true, renhdrum_shutdown(); }
     { extern void vk_census_report(void); if (!g_vk.headless) vk_census_report(); }
     vk_validation_summary();  // (CTOAD_VK_VALIDATION: the distinct messages)
     if (trace) LOG("[vk] exit: waiting for the GPU\n");
@@ -2584,7 +2587,8 @@ static bool g_prepare_skipped;  // (the player said Later: not this start)
 #ifndef PREP_ID
 #define PREP_ID "dev"
 #endif
-#define PREP_REV 2  // (2, 0.5.2: saved translations labelled with PREP_ID - prepared once more so they match)
+#define PREP_REV 3  // (2, 0.5.2: saved translations labelled with PREP_ID - prepared once more so they match)
+                    // (3, Captain Toad 2026-12-07: every program of the archives into the pipeline cache)
 // (a mark written the old way for the same shader sources: {PREP_ID "." PREP_REV, its "app <version>"} - 0.4.7 was
 // released from these sources, so its players are not prepared once more; void as soon as either changes)
 static const char *const prep_same_as[][2] = {{"50739c27e9a1.1", "0.4.7"}};

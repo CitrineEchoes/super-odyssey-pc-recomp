@@ -147,6 +147,11 @@ static void shader_time_log(const char *what, uint64_t addr, uint64_t t0) {
 static uint64_t op_counts[CMD_COUNT];
 bool g_debug_frame;
 static char stats_text[2048];
+// CTOAD_DEBUG_EXP=1 (diagnostics, Captain Toad's white edges 2026-12-07): F8 (runtime/hle/input.c) steps through
+// switches of the feedback copies and the composite one at a time, logged: 1 no feedback copies, 2 no glow composite,
+// 3 no snapshot reuse, 4 a snapshot per draw, 5 depth feedback always copied, 6 feedback of the same level copied
+_Atomic int g_dbg_exp;
+extern _Atomic uint64_t vk_view_mismatches;  // (textures.c vk_view: a texture read as another type, black instead)
 static bool log_linear(void);
 void vk_collect_dead(void);
 
@@ -2108,8 +2113,8 @@ const char *renderer_stats(void) {
         LOG("\n");
     }
     snprintf(stats_text, sizeof stats_text,
-             "%llu draws, %llu skipped, %llu passes, %llu dispatches, %llu flushes, wait %.0fms, compile %d, link %d, fbcopy %llu, upload %.1fMB",
-             (unsigned long long)stat_draws, (unsigned long long)stat_skipped, (unsigned long long)stat_passes,
+             "%llu draws, %llu skipped, %llu type mismatches, %llu passes, %llu dispatches, %llu flushes, wait %.0fms, compile %d, link %d, fbcopy %llu, upload %.1fMB",
+             (unsigned long long)stat_draws, (unsigned long long)stat_skipped, (unsigned long long)atomic_exchange(&vk_view_mismatches, 0), (unsigned long long)stat_passes,
              (unsigned long long)stat_dispatches, (unsigned long long)stat_flushes, (double)stat_wait_ns / 1e6,
              atomic_exchange(&stat_compiles, 0), atomic_exchange(&stat_links, 0), (unsigned long long)stat_feedback_copies, (double)stat_upload_bytes / 1048576.0);
     stat_feedback_copies = stat_upload_bytes = 0;
@@ -2979,7 +2984,7 @@ static bool hud_redirect(void) {
     NvnTexture *t = st.rt.color[0];
     TexBackend *b = t ? t->backend : NULL;
     if (!t || !b || !b->scalable || t->format != 0x3D || t->target != 1 || t->samples > 1) return false;
-    if (t->width != (uint32_t)GAME_W || t->height != (uint32_t)GAME_H) return false;
+    if (t->width != 1600 || t->height != 900) return false;  // (Odyssey's picture: not turned on for Captain Toad's 1920 x 1080)
     if (st.rt.has_cview[0] && (((st.rt.cview[0].setmask & 1) && st.rt.cview[0].base_level) ||
                                ((st.rt.cview[0].setmask & 2) && st.rt.cview[0].min_layer))) return false;
     if (hud.target != t) {
@@ -5787,7 +5792,9 @@ static void pc_list_variants(const PcProg *pp, const ShaderKey *vkey, const Shad
 // of the cache - only the programs drawn before (the shipped list: known_programs.txt, and this player's own:
 // drawn_has), the compute programs, and the whole effects archive (EffectPtcl / EffectDataBase: a first box smashed
 // or enemy hit could freeze where no tour drew that effect). The rest compile if the game ever draws them.
-// CTOAD_PRECOMPILE_ALL=1: every program, as before.
+// Captain Toad (owner 2026-12-07): every program of the game's archives, drawn or not - the owner plays only some
+// levels, so no list from play covers the game (7,295 graphics programs, against Odyssey's 32,773).
+// CTOAD_PRECOMPILE_ALL=0: the lists only, as Odyssey's.
 static bool pc_file_all;     // (the file being scanned is the effects archive)
 static int pc_all = -1, pc_known_n;
 
@@ -5914,7 +5921,7 @@ static bool pc_add(PcStage first, PcStage second, const uint32_t local[3]) {
     if (second.size) memcpy(code + first.size, second.code, second.size);
     PcProg *prog = &pc_progs[pc_n++];
     *prog = (PcProg){.stages = {{code, first.size, first.smem}, {code + first.size, second.size, 0}}, .file = (uint16_t)(pc_nfiles ? pc_nfiles - 1 : 0)};
-    if (pc_all < 0) pc_all = getenv("CTOAD_PRECOMPILE_ALL") && atoi(getenv("CTOAD_PRECOMPILE_ALL"));
+    if (pc_all < 0) pc_all = !getenv("CTOAD_PRECOMPILE_ALL") || atoi(getenv("CTOAD_PRECOMPILE_ALL"));
     if (local || pc_all || pc_file_all) prog->known = true;
     else {  // (hashed as a draw hashes it: prog_code_hash, the first 2 KB of each stage up to its constants)
         bool warm;
@@ -6235,7 +6242,7 @@ static bool precompile_collect(const char *out, int nt) {
     LOG("[precompile] %d graphics and %d compute programs from %d BNSH and %d BAHS archives in %.1f s\n",
         pc_n - pc_compute, pc_compute, pc_bnsh, pc_bahs, (plat_now_ns() - t0) / 1e9);
     LOG("[precompile] %d of them compiled for the GPU (drawn before, compute, effects)%s\n", pc_known_n,
-        pc_all > 0 ? " - CTOAD_PRECOMPILE_ALL: all" : "");
+        pc_all > 0 ? " - all of them (CTOAD_PRECOMPILE_ALL=0: the lists only)" : "");
     if (!ok || !pc_n) {
         LOG("[precompile] %s\n", ok ? "no programs found" : "could not finish scanning game files");
         goto done;
@@ -7521,7 +7528,7 @@ static bool arrival_mip_views(void) {
 static bool feedback_disjoint(NvnTexture *t, const NvnTexEntry *en) {
     static int same = -1;
     if (same < 0) { const char *e = getenv("CTOAD_FEEDBACK_SAME_LEVEL"); same = e && atoi(e) != 0; }
-    if (same || !en || !en->has_view) return false;  // (no view: all levels and layers - level 0 included)
+    if (same || g_dbg_exp == 6 || !en || !en->has_view) return false;  // (no view: all levels and layers - level 0 included)
     TexBackend *b = vk_tex(t, true);
     if (!b || !b->image) return false;
     if (t == st.rt.depth && views_overlap(b, &st.rt.dview, st.rt.has_dview, en)) return false;
@@ -7541,7 +7548,7 @@ static void resolve_feedback(Prog *pr) {
     nfeedback = 0;
     static int off = -1;
     if (off < 0) off = getenv("CTOAD_NO_FEEDBACK") != NULL;
-    if (off) return;
+    if (off || g_dbg_exp == 1) return;
     ShaderInfo *infos[2] = {pr->vi, pr->fi};
     for (int sg = 0; sg < 2; sg++)
         for (int i = 0; i < infos[sg]->ntex; i++) {
@@ -7584,7 +7591,7 @@ static void resolve_feedback(Prog *pr) {
                                 (b && arrival_mip_views() &&
                                  ((b->base_type == VK_IMAGE_VIEW_TYPE_3D && ttype == TEXTYPE_3D) ||
                                   (b->base_type == VK_IMAGE_VIEW_TYPE_CUBE && ttype == TEXTYPE_CUBE)));
-                if (!same && b && b->image && t != st.rt.depth && rl < b->levels && shape_ok && en) {
+                if (!same && g_dbg_exp != 6 && b && b->image && t != st.rt.depth && rl < b->levels && shape_ok && en) {
                     NvnTextureView v;
                     if (en->has_view) v = en->view; else memset(&v, 0, sizeof v);
                     uint32_t lv0 = (v.setmask & 1) ? v.base_level : 0;
@@ -7637,7 +7644,7 @@ static void resolve_feedback(Prog *pr) {
             static int copy_depth = -1;
             if (copy_depth < 0) { const char *e = getenv("CTOAD_DEPTH_FEEDBACK_COPY"); copy_depth = e && atoi(e) != 0; }
             bool writes_ds = (st.ds[0] && st.ds[1]) || (st.ds[3] && ((st.stencil_mask[0] | st.stencil_mask[1]) & 0xFF));
-            if (!copy_depth && t == st.rt.depth && !writes_ds) {
+            if (!copy_depth && g_dbg_exp != 5 && t == st.rt.depth && !writes_ds) {
                 TexBackend *src = vk_tex(t, true);
                 if (in_pass && pass_depth_written) {
                     vk_end_pass();
@@ -7672,7 +7679,7 @@ static void resolve_feedback(Prog *pr) {
             uint32_t snap_levels = all_levels && src->levels > 1 && src->layers == 1 && src->samples <= 1 &&
                                    src->base_type == VK_IMAGE_VIEW_TYPE_2D && !(src->aspect & ~VK_IMAGE_ASPECT_COLOR_BIT) &&
                                    infos[sg]->tex[i].type == TEXTYPE_2D ? src->levels : 1;
-            if (!nosnap && si >= 0 && (snap_ok[si] || self_write) && existing && existing->copy.levels == snap_levels) {
+            if (!nosnap && g_dbg_exp != 3 && si >= 0 && (snap_ok[si] || self_write) && existing && existing->copy.levels == snap_levels) {
                 feedback_type[nfeedback] = TEXTYPE_2D;
                 feedback_tex[nfeedback] = t;
                 feedback_view[nfeedback++] = vk_image_view(&existing->copy, VK_IMAGE_VIEW_TYPE_2D, src->format, 0, snap_levels, 0, 1, id, sa);
@@ -8854,7 +8861,43 @@ static void texture_info(int stage, ShaderInfo *si, int i, VkDescriptorImageInfo
                 memo[ms].type == st_->type && memo[ms].has_view == e->has_view) {
                 view = memo[ms].view;
             } else {
+                extern __thread bool vk_view_mismatch;
+                vk_view_mismatch = false;
                 view = vk_view(naliases ? alias_read(e->tex) : e->tex, &e->view, e->has_view, false, st_->type);
+                // (a 1D lookup on an entry whose 1D texture the game registered something else over: that 1D texture -
+                // objects.c register_texture; not once the game finalized it)
+                if (vk_view_mismatch && st_->type == TEXTYPE_1D && e->prev_1d && e->prev_1d->guest_obj) {
+                    vk_view_mismatch = false;
+                    view = vk_view(naliases ? alias_read(e->prev_1d) : e->prev_1d, &e->prev_view, e->prev_has_view, false, st_->type);
+                    if (!vk_view_mismatch) sampled_texture = e->prev_1d, atomic_fetch_sub(&vk_view_mismatches, 1);  // (resolved)
+                }
+                if (vk_view_mismatch) {  // (each shader / slot / texture once: which shader reads a texture as another type)
+                    static struct { uint64_t code; uint32_t w, h, fmt; uint8_t stage, i, type; } seen[256];
+                    static int nseen;
+                    uint64_t code = st.program ? st.program->stages[stage].code_addr : 0;
+                    bool known = false;
+                    for (int k = 0; k < nseen && !known; k++)
+                        known = seen[k].code == code && seen[k].stage == stage && seen[k].i == i && seen[k].w == e->tex->width &&
+                                seen[k].h == e->tex->height && seen[k].fmt == e->tex->format && seen[k].type == st_->type;
+                    if (!known && nseen < 256) {
+                        seen[nseen++] = (__typeof__(seen[0])){code, e->tex->width, e->tex->height, e->tex->format, (uint8_t)stage, (uint8_t)i, st_->type};
+                        // (the pool's 1D textures, to see what the shader may have expected there)
+                        char ones[200] = ""; int no = 0, nn = 0;
+                        for (uint32_t k = 0; k < (uint32_t)st.tpool->count && nn < 6; k++) {
+                            NvnTexture *x = ((NvnTexEntry *)st.tpool->entries)[k].tex;
+                            if (x && x->target == 0) no += snprintf(ones + no, sizeof ones - no, " %u(%ux%u f%#x)", k, x->width, x->height, x->format), nn++;
+                        }
+                        LOG("[tex] t=%llu ms shader %llx stage %d texture %d (handle +%#x = %#llx, tic %u) read as type %d: %ux%u fmt %#x target %u"
+                            " levels %u - black instead; slots 0-15: %llx %llx %llx %llx %llx %llx %llx %llx %llx %llx %llx %llx; 1D in pool:%s\n",
+                            (unsigned long long)(plat_now_ns() / 1000000), (unsigned long long)code, stage, i, st_->handle_offset,
+                            (unsigned long long)h, tic, st_->type, e->tex->width, e->tex->height, e->tex->format, e->tex->target, e->tex->levels,
+                            (unsigned long long)st.tex[stage][0], (unsigned long long)st.tex[stage][1], (unsigned long long)st.tex[stage][2],
+                            (unsigned long long)st.tex[stage][3], (unsigned long long)st.tex[stage][4], (unsigned long long)st.tex[stage][5],
+                            (unsigned long long)st.tex[stage][6], (unsigned long long)st.tex[stage][7], (unsigned long long)st.tex[stage][8],
+                            (unsigned long long)st.tex[stage][9], (unsigned long long)st.tex[stage][10], (unsigned long long)st.tex[stage][11],
+                            nn ? ones : " none");
+                    }
+                }
                 memo[ms].tex = e->tex; memo[ms].vh = vh; memo[ms].frame = frame; memo[ms].gen = vk_view_gen;
                 memo[ms].type = (uint8_t)st_->type; memo[ms].has_view = e->has_view; memo[ms].view = view;
             }
@@ -9584,7 +9627,7 @@ static void draw_(CmdRec *r, bool indexed) {
         NvnTexture *c0 = st.rt.ncolor == 2 ? st.rt.color[0] : NULL, *c1 = c0 ? st.rt.color[1] : NULL;
         static int comp_on = -1;
         if (comp_on < 0) { const char *e = getenv("CTOAD_GLOW_COMPOSITE"); comp_on = !e || atoi(e) != 0; }
-        if (comp_on && c0 && c1 && c0->format == 0x3d && c1->format == 0x1 && c0->width == c1->width &&
+        if (comp_on && g_dbg_exp != 2 && c0 && c1 && c0->format == 0x3d && c1->format == 0x1 && c0->width == c1->width &&
             c0->height == c1->height && g_draw_fullscreen)
             vkey.glow_comp = fkey.glow_comp = 1;
     }
@@ -9788,7 +9831,7 @@ static void draw_(CmdRec *r, bool indexed) {
     for (int i = 0; i < st.rt.ncolor; i++)
         if (st.rt.color[i] && ((st.channel_mask >> (i * 4)) & 0xF)) {
             bool sampled = false;  // (this draw read it through a snapshot: snapshots_mark_stale)
-            for (int k = 0; k < nfeedback && !per_draw; k++) sampled |= feedback_tex[k] == st.rt.color[i];
+            for (int k = 0; k < nfeedback && !per_draw && g_dbg_exp != 4; k++) sampled |= feedback_tex[k] == st.rt.color[i];
             if (sampled) snapshots_mark_stale(st.rt.color[i]);
             else snapshots_invalidate(st.rt.color[i]);
         }

@@ -1098,7 +1098,7 @@ extern "C" void input_stick_now(int right, float *x, float *y);  // runtime/hle/
 extern "C" void input_motion_calibrate(void);
 extern "C" int input_motion_calibration(void);
 extern "C" double output_scale_dynamic_factor(void);
-extern "C" double output_game_w(void), output_game_h(void);  // runtime/nvn/output_scale.c (1600 x 900 docked, 1280 x 720 handheld)
+extern "C" double output_game_w(void), output_game_h(void);  // runtime/nvn/output_scale.c (1920 x 1080 docked)
 extern "C" bool vk_prepare_requested(void);       // runtime/nvn/vulkan/device.c (the menu's Compile shaders)
 extern "C" void vk_prepare_request(bool on);
 #ifndef __APPLE__
