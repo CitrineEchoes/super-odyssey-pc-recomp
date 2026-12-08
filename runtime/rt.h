@@ -64,6 +64,7 @@ Game loader_peek_game(const char *nso_path);  // from the file's header alone, b
 void loader_load(const char *exefs_dir);  // (again after a reboot: modules are reloaded into wiped memory)
 uint64_t loader_find_symbol(const char *name);
 const char *loader_symbol_at(uint64_t addr, uint64_t *offset);
+const char *loader_object_at(uint64_t addr, uint64_t *offset);
 // ---- dispatch.c
 typedef void (*HostFn)(Cpu *c);
 void dispatch_init(void);

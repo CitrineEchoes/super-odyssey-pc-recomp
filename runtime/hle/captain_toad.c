@@ -280,6 +280,8 @@ static void gyro_cameras(uint64_t scene) {
 // CTOAD_CT_CURSOR_ALWAYS=1 leaves the flag as the game has it.
 static uint8_t *cursor_always_on;
 static _Atomic bool tp_holding;  // (something without pointer states of its own held: ct_touch_trig, below)
+static _Atomic uint64_t tp_state_ns;  // (the pointer's last state of its own: tp_hook*)
+static void quiet_touch_check(void);
 static GuestFn original_stage_play;
 static void stage_play(Cpu *c) {
     extern void input_game_playing(void);
@@ -290,6 +292,7 @@ static void stage_play(Cpu *c) {
         if (input_buttons_now() >> BIND_ZR & 1) renhdrum_ct_pointer(RH_TP_STROKE);
         else atomic_store(&tp_holding, false);
     }
+    quiet_touch_check();
     if (cursor_always_on) {
         uint8_t want = input_ct_cursor_aimable();
         if (*cursor_always_on != want) {
@@ -533,12 +536,54 @@ void ct_touch_trig(Cpu *c, GuestFn original) {
     if (!host) return;
     atomic_store(&tp_holding, true);
     renhdrum_ct_pointer(RH_TP_TOUCH);
+    extern void ct_quiet_touch(uint64_t host);
+    ct_quiet_touch(host);
     static int lg = -1;
     if (lg < 0) lg = getenv("CTOAD_LOG_TRIGGER") != NULL;
     uint64_t vt = guest_ptr(host, 8) ? *(uint64_t *)(uintptr_t)host : 0;
     if (lg && ct_main_base)
         LOG("[trigger] ZR on actor %llx (vtable main+%llx)\n", (unsigned long long)host,
             (unsigned long long)(vt ? vt - ct_main_base : 0));
+}
+
+// Things touched (ZR, ct_touch_trig) whose pointer then ran none of its own states within 0.3 s - as KyoroHei, the
+// wall-like Shy Guy: R2 feels them as a stroked Shy Guy, a guess that may not fit (owner 2026-12-07: find the others
+// in normal play, not each enemy by hand). Logged once per class, always: "[trigger] no pointer state: <class>" - the
+// class from its vtable's symbol (loader_object_at).
+// Things the pointer touches without that message don't show here.
+static _Atomic uint64_t quiet_host, quiet_ns;
+void ct_quiet_touch(uint64_t host) { atomic_store(&quiet_ns, plat_now_ns()), atomic_store(&quiet_host, host); }
+static void actor_class(uint64_t host, char *out, size_t n) {
+    snprintf(out, n, "?");
+    uint64_t vt = guest_ptr(host, 8) ? *(uint64_t *)(uintptr_t)host : 0;
+    const char *nm = vt ? loader_object_at(vt, NULL) : NULL;  // ("_ZTV" + the class, mangled: 8KyoroHei, N2al13FixedMapPartsE)
+    if (!nm || strncmp(nm, "_ZTV", 4)) return;
+    const char *q = nm + 4;
+    bool nested = *q == 'N';
+    if (nested) q++;
+    size_t o = 0;
+    while (*q >= '0' && *q <= '9' && o + 1 < n) {
+        int l = atoi(q);
+        while (*q >= '0' && *q <= '9') q++;
+        o += snprintf(out + o, n - o, "%s%.*s", o ? "::" : "", l, q);
+        q += l;
+        if (!nested || o >= n) break;
+    }
+}
+static void quiet_touch_check(void) {
+    uint64_t host = atomic_load(&quiet_host), t = atomic_load(&quiet_ns), now = plat_now_ns();
+    if (!host || now - t < 300000000ull) return;
+    atomic_store(&quiet_host, 0);
+    if (atomic_load(&tp_state_ns) >= t) return;  // (a state of its own: the pointer's effect)
+    uint64_t vt = guest_ptr(host, 8) ? *(uint64_t *)(uintptr_t)host : 0;
+    static uint64_t seen[64];
+    static int nseen;
+    for (int i = 0; i < nseen; i++) if (seen[i] == vt) return;
+    if (nseen < 64) seen[nseen++] = vt;
+    char cls[64];
+    actor_class(host, cls, sizeof cls);
+    LOG("[trigger] no pointer state: %s (vtable main+%llx) - R2 feels it as a stroked Shy Guy\n", cls,
+        (unsigned long long)(vt && ct_main_base ? vt - ct_main_base : 0));
 }
 
 // The settings Captain Toad's menu doesn't show (runtime/ui/menu.mm: Odyssey's own code, or effects found by how
@@ -591,7 +636,10 @@ static const struct { uint32_t off; const char *exe; int state; } tp_nerves[] = 
 #define TP_N (int)(sizeof tp_nerves / sizeof tp_nerves[0])
 static GuestFn tp_original[TP_N];
 #define TP_HOOK(i) \
-    static void tp_hook##i(Cpu *c) { atomic_store(&tp_holding, false); renhdrum_ct_pointer(tp_nerves[i].state); tp_original[i](c); }
+    static void tp_hook##i(Cpu *c) { \
+        atomic_store(&tp_holding, false), atomic_store(&tp_state_ns, plat_now_ns()); \
+        renhdrum_ct_pointer(tp_nerves[i].state); tp_original[i](c); \
+    }
 TP_HOOK(0) TP_HOOK(1) TP_HOOK(2) TP_HOOK(3) TP_HOOK(4) TP_HOOK(5) TP_HOOK(6)
 static void (*const tp_hooks[TP_N])(Cpu *) = {tp_hook0, tp_hook1, tp_hook2, tp_hook3, tp_hook4, tp_hook5, tp_hook6};
 static void tp_install(Module *m) {

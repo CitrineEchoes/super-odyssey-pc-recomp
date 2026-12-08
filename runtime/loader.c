@@ -263,6 +263,23 @@ const char *loader_symbol_at(uint64_t addr, uint64_t *offset) {
     return best;
 }
 
+// The data symbol (an object: a vtable, _ZTV...) holding addr, and addr's offset into it; NULL when none
+const char *loader_object_at(uint64_t addr, uint64_t *offset) {
+    for (int mi = 0; mi < g_nmodules; mi++) {
+        Module *m = &g_modules[mi];
+        if (addr < m->base || addr >= m->base + m->size) continue;
+        for (uint64_t i = 1; i < m->nsyms; i++) {
+            Elf64Sym *s = sym(m, i);
+            uint64_t a = m->base + s->value;
+            if (s->shndx && (s->info & 0xF) == 1 && a <= addr && addr < a + (s->size ? s->size : 1)) {
+                if (offset) *offset = addr - a;
+                return symname(m, s);
+            }
+        }
+    }
+    return NULL;
+}
+
 static uint64_t resolve(Module *m, uint32_t symidx) {
     Elf64Sym *s = sym(m, symidx);
     const char *name = symname(m, s);
