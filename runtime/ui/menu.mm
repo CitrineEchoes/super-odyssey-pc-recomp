@@ -286,6 +286,14 @@ extern "C" void menu_test_open(void) {
     if (getenv("CTOAD_MENU_TAB")) { extern int g_tab_request_ext; g_tab_request_ext = atoi(getenv("CTOAD_MENU_TAB")); }
 }
 
+// The menu opened on a tab (its id: 14 Layout) - the pause menu's (?) button with other icons than the Switch's
+// (runtime/hle/captain_toad.c pause_guide)
+extern "C" void menu_open_tab(int id) {
+    extern int g_tab_request_ext;
+    set_open(true);
+    g_tab_request_ext = id;
+}
+
 void menu_tabs_focus(bool first_tab);
 // The zoom (owner 2026-12-04): opening the menu shrinks the game's picture from its place in the window into the
 // menu's live picture while the menu comes up out of black around it; closing grows it back, and the menu
@@ -3021,6 +3029,11 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     io.DeltaTime = last > 0 && now > last ? (float)(now - last) : 1.0f / 60;
     last = now;
     drain_events(io);
+    // ImGui 1.91.9: a tap of the pad's menu button (Triangle / Y) leaves NavWindowingToggleLayer set with no toggle
+    // key; a keyboard navigation key afterwards made NewFrame test that key (ImGuiKey_None) and assert (crash
+    // 2026-12-08, the Layout tab with a DualSense). Without a key there is no Alt toggle to finish: clear it.
+    if (g_ctx->NavWindowingToggleLayer && g_ctx->NavWindowingToggleKey == ImGuiKey_None && !g_ctx->NavWindowingTarget)
+        g_ctx->NavWindowingToggleLayer = false;
     // fonts are built at 34/56 px for a ~1080 px tall output; scale to the window. The menu and overlays at 68% of
     // that (a menu over about 40% of the game's picture); the installer page at full size.
     extern bool setup_config_shown(void);  // (the configuration page: the menu's tabs, a little larger than in play)

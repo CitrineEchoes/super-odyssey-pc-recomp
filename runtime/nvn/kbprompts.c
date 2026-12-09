@@ -610,16 +610,20 @@ static void face_mark(Canvas *c, const Inner *in, int host, int style) {
         capsule(c, cx - s, cy - s, cx + s, cy + s, w, in->lv);
         capsule(c, cx - s, cy + s, cx + s, cy - s, w, in->lv);
         break;
-    case 1:  // circle
-        disc(c, cx, cy, s + w, in->lv);
-        disc(c, cx, cy, s - w, in->bg);
+    case 1: {  // circle: 8% wider than the cross (as wide as the triangle: it looked the smallest, owner 2026-12-08)
+        float o = (s + w) * 1.08f;
+        disc(c, cx, cy, o, in->lv);
+        disc(c, cx, cy, o - 2 * w, in->bg);
         break;
-    case 2:  // square
-        rrect(c, cx - s - w * 0.2f, cy - s - w * 0.2f, cx + s + w * 0.2f, cy + s + w * 0.2f, w * 0.6f, in->lv);
-        rrect(c, cx - s + w * 1.8f, cy - s + w * 1.8f, cx + s - w * 1.8f, cy + s - w * 1.8f, 0, in->bg);
+    }
+    case 2: {  // square: 10% larger (it looked the smallest, owner 2026-12-08)
+        float o = (s + w * 0.2f) * 1.10f;
+        rrect(c, cx - o, cy - o, cx + o, cy + o, w * 0.6f, in->lv);
+        rrect(c, cx - o + w * 2, cy - o + w * 2, cx + o - w * 2, cy + o - w * 2, 0, in->bg);
         break;
-    default: {  // triangle
-        float top = cy - s * 1.05f, bot = cy + s * 0.75f, half = s * 1.1f;
+    }
+    default: {  // triangle: 4% larger (owner 2026-12-08)
+        float t = s * 1.04f, top = cy - t * 1.05f, bot = cy + t * 0.75f, half = t * 1.1f;
         capsule(c, cx, top, cx - half, bot, w, in->lv);
         capsule(c, cx, top, cx + half, bot, w, in->lv);
         capsule(c, cx - half, bot, cx + half, bot, w, in->lv);
@@ -627,8 +631,8 @@ static void face_mark(Canvas *c, const Inner *in, int host, int style) {
     }
 }
 
-// Start / select: Xbox Menu (three lines) and View (two windows), PlayStation Options (three lines) and Create (an
-// arrow up out of a tray)
+// Start / select: Xbox Menu (three lines) and View (two windows), PlayStation Options (three lines) and Create (the
+// DualSense's mark: three short rays fanning up from below)
 static void system_mark(Canvas *c, const Inner *in, bool start, int style) {
     float cx = (in->x0 + in->x1) / 2, cy = (in->y0 + in->y1) / 2, r = fminf(in->x1 - in->x0, in->y1 - in->y0) / 2;
     float line = fmaxf(1.6f, r * 0.2f), s = r * 0.62f, other = in->bg;
@@ -640,15 +644,37 @@ static void system_mark(Canvas *c, const Inner *in, bool start, int style) {
         rrect(c, cx - a + line, cy - a + line, cx + b - line, cy + b - line, 0, other);
         rrect(c, cx - b, cy - b, cx + a, cy + a, line * 0.3f, in->lv);
         rrect(c, cx - b + line, cy - b + line, cx + a - line, cy + a - line, 0, other);
-    } else {  // Create
-        arrow(c, cx, cy - s * 0.5f, s * 0.6f, 0, in->lv);
-        rrect(c, cx - line / 2, cy - s * 0.2f, cx + line / 2, cy + s * 0.45f, 0, in->lv);
-        rrect(c, cx - s, cy + s * 0.75f - line / 2, cx + s, cy + s * 0.75f + line / 2, line / 2, in->lv);
+    } else {  // Create: rays from a point below the middle, at -40, 0 and 40 degrees, their inner ends kept apart
+        float ox = cx, oy = cy + s * 0.95f, r0 = s * 0.75f, r1 = s * 1.75f;
+        for (int i = -1; i <= 1; i++) {
+            float a = i * 0.70f, dx = sinf(a), dy = -cosf(a);
+            capsule(c, ox + dx * r0, oy + dy * r0, ox + dx * r1, oy + dy * r1, line * 0.55f, in->lv);
+        }
     }
 }
 
 #define SLOT_LS_TILT 100  // (a stick tilted: not a button of the bindings)
 #define SLOT_RS_TILT 101
+// The DualSense's own (owner 2026-12-08: no Switch icon left with it): the positional diamonds (a lit place of the four
+// face buttons: the button there), SL / SR (a sideways Joy-Con's: in the assist mode player 2's L1 / R1, hle/input.c
+// joycon_sideways) and the pictures of the console and the Joy-Cons (the DualSense's)
+#define SLOT_SL 102
+#define SLOT_SR 103
+#define SLOT_PAD_PIC 104
+#define SLOT_CONSOLE_PIC 105  // (the console's picture: with the keyboard the left click - the touch screen's touch)
+static int ds_slot_of_code(uint32_t code) {
+    switch (code) {
+    case 0xE0AB: return BIND_A;  // (the diamond's right place lit)
+    case 0xE0AC: return BIND_B;  // (bottom)
+    case 0xE0AD: return BIND_X;  // (top)
+    case 0xE0AE: return BIND_Y;  // (left)
+    case 0xE0A8: return SLOT_SL;
+    case 0xE0A9: return SLOT_SR;
+    case 0xE121: case 0xE122: return SLOT_CONSOLE_PIC;
+    case 0xE123: case 0xE124: case 0xE125: case 0xE126: case 0xE127: return SLOT_PAD_PIC;
+    default: return -1;
+    }
+}
 // The Switch button each private-use character shows (the icons this font has: U+E0A0.. outlined, U+E0E0.. filled)
 static int slot_of_code(uint32_t code) {
     switch (code) {
@@ -661,6 +687,10 @@ static int slot_of_code(uint32_t code) {
     case 0xE0A6: case 0xE0E6: return BIND_ZL;
     case 0xE0A7: case 0xE0E7: return BIND_ZR;
     case 0xE0B3: case 0xE0EF: return BIND_PLUS;
+    case 0xE0AF: case 0xE0EB: return BIND_UP;  // (the d-pad: the Joy-Con's round buttons, an arrow in each)
+    case 0xE0B0: case 0xE0EC: return BIND_DOWN;
+    case 0xE0B1: case 0xE0ED: return BIND_LEFT;
+    case 0xE0B2: case 0xE0EE: return BIND_RIGHT;
     case 0xE0B4: case 0xE0F0: return BIND_MINUS;
     // the sticks: tilted (the plain stick is the left one, Toad's), pressed (the stick's button)
     case 0xE077: case 0xE0C0: case 0xE0C1: case 0xE100: case 0xE101: return SLOT_LS_TILT;
@@ -682,26 +712,260 @@ static void pad_mark(Canvas *c, Inner in, int host, int style) {
         arrow(c, cx, cy, r * 0.6f, dir[host - SDL_GAMEPAD_BUTTON_DPAD_UP], in.lv);
     } else {
         const char *name = bind_pad_label(host, style == STYLE_XBOX ? 1 : 2);
+        // short names: a long one was cut to its first 7 letters ("Touchpa")
+        static const char *const shorter[][2] = {{"LS (press)", "LS"}, {"RS (press)", "RS"}, {"Touchpad", "TP"},
+            {"Paddle P1", "P1"}, {"Paddle P2", "P2"}, {"Paddle P3", "P3"}, {"Paddle P4", "P4"}, {"Right back button", "RB"},
+            {"Left back button", "LB"}, {"Right Fn", "FnR"}, {"Left Fn", "FnL"}, {"Misc 2", "M2"}, {"Misc 3", "M3"},
+            {"Misc 4", "M4"}, {"Misc 5", "M5"}, {"Misc 6", "M6"}};
+        for (size_t i = 0; i < sizeof shorter / sizeof *shorter; i++)
+            if (!strcmp(name, shorter[i][0])) { name = shorter[i][1]; break; }
         char shortn[8];
-        if (!strcmp(name, "LS (press)")) name = "LS";
-        else if (!strcmp(name, "RS (press)")) name = "RS";
         snprintf(shortn, sizeof shortn, "%s", name);
         float cx = (in.x0 + in.x1) / 2, cy = (in.y0 + in.y1) / 2, w = in.x1 - in.x0, h = in.y1 - in.y0;
         text(c, shortn, cx, cy, w * 0.86f, fminf(h * 0.62f, w * 0.5f), in.lv);
     }
 }
 
-// The controller's icon for Switch button `slot` in glyph g's cell: false where the game's own stays
-static bool draw_pad_icon(Canvas *c, int g, int slot, int style) {
+// The game's icon in glyph g's cell: its whole box, light border included (false: an empty cell)
+static bool icon_box(int g, int *x0, int *y0, int *x1, int *y1) {
+    uint32_t sw = cur->cellw + 1, sh = cur->cellh + 1;
+    *x0 = (int)sw, *y0 = (int)sh, *x1 = -1, *y1 = -1;
+    for (uint32_t y = 0; y < sh; y++)
+        for (uint32_t x = 0; x < sw; x++)
+            if (orig_at(g, (int)x, (int)y) > 0.12f) {
+                if ((int)x < *x0) *x0 = (int)x;
+                if ((int)x > *x1) *x1 = (int)x;
+                if ((int)y < *y0) *y0 = (int)y;
+                if ((int)y > *y1) *y1 = (int)y;
+            }
+    return *x1 >= 0;
+}
+
+// A stick's press drawn outlined (U+E0C3..C5): a dark letter on the light middle of the rings, which frame_of can't
+// tell from the outside. The letter is the dark part apart from the rest nearest the middle: it goes (the middle's
+// light over it) and the box to write in is round it.
+static bool stick_letter(Canvas *c, int g, Inner *in) {
+    int w = c->w, h = c->h, n = w * h, bx0, by0, bx1, by1;
+    if (!icon_box(g, &bx0, &by0, &bx1, &by1)) return false;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) c->a[y * w + x] = orig_at(g, x, y);
+    int *lab = calloc((size_t)n, sizeof *lab), *stack = malloc((size_t)n * sizeof *stack), nl = 0, best = 0;
+    if (!lab || !stack) { free(lab); free(stack); return false; }
+    float mx = (bx0 + bx1) / 2.0f, my = (by0 + by1) / 2.0f + (by1 - by0) * 0.1f, bestd = 1e9f;  // (below the arrow)
+    int lx0 = 0, ly0 = 0, lx1 = 0, ly1 = 0;
+    for (int i = 0; i < n; i++) {
+        if (lab[i] || c->a[i] < 0.75f) continue;
+        int sp = 0, cnt = 0, x0 = w, y0 = h, x1 = -1, y1 = -1;
+        lab[i] = ++nl, stack[sp++] = i;
+        while (sp) {
+            int j = stack[--sp], x = j % w, y = j / w;
+            cnt++;
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+            int nb[4] = {x > 0 ? j - 1 : -1, x + 1 < w ? j + 1 : -1, y > 0 ? j - w : -1, y + 1 < h ? j + w : -1};
+            for (int d = 0; d < 4; d++)
+                if (nb[d] >= 0 && !lab[nb[d]] && c->a[nb[d]] >= 0.75f) lab[nb[d]] = nl, stack[sp++] = nb[d];
+        }
+        // a letter: under 40% of the icon across, a few pixels at least, its middle near the icon's
+        // (and not tiny: a filled icon's light letter has dark holes, as R's bowl)
+        if (cnt < 12 || (x1 - x0) > (bx1 - bx0) * 0.4f || (y1 - y0) > (by1 - by0) * 0.4f || (y1 - y0) < (by1 - by0) * 0.2f) continue;
+        float d = hypotf((x0 + x1) / 2.0f - mx, (y0 + y1) / 2.0f - my);
+        if (d < bestd && d < (bx1 - bx0) * 0.15f) bestd = d, best = nl, lx0 = x0, ly0 = y0, lx1 = x1, ly1 = y1;
+    }
+    free(lab);
+    free(stack);
+    if (!best) return false;
+    for (int y = ly0 - 2; y <= ly1 + 2; y++)  // (its soft edge too)
+        for (int x = lx0 - 2; x <= lx1 + 2; x++)
+            if (x >= 0 && y >= 0 && x < w && y < h) c->a[y * w + x] = MID;
+    float cx = (lx0 + lx1 + 1) / 2.0f, cy = (ly0 + ly1 + 1) / 2.0f, lh = (float)(ly1 - ly0 + 1);
+    *in = (Inner){cx - lh * 0.8f, cy - lh * 0.65f, cx + lh * 0.8f, cy + lh * 0.65f, INK, MID};
+    return true;
+}
+
+// ---- the DualSense's icons: Kenney's Input Prompts 1.5 (CC0, runtime/ui/prompts, the 128 px "Double" set; owner
+// 2026-12-08), drawn as the font's own: what is opaque dark (INK), what it encloses light (MID), the light border
+// round it (outline). The game's icon outlined (U+E0A0..) takes Kenney's _outline picture, filled (U+E0E0..) the
+// solid one; the d-pad always the outlined one (its pressed arm filled, the others hollow).
+typedef struct { char name[48]; float *a; int w, h; } KPic;  // (a: alpha 0..1, cut to its opaque part)
+static KPic g_kpic[64];  // (each name once: some 45 now)
+static int g_nkpic;
+static const KPic *kenney_pic(const char *name) {
+    for (int i = 0; i < g_nkpic; i++)
+        if (!strcmp(g_kpic[i].name, name)) return g_kpic[i].a ? &g_kpic[i] : NULL;
+    if (g_nkpic == (int)(sizeof g_kpic / sizeof *g_kpic)) return NULL;
+    KPic *k = &g_kpic[g_nkpic++];
+    snprintf(k->name, sizeof k->name, "%s", name);
+    char rel[96], dev[128], path[1024];
+    snprintf(rel, sizeof rel, "prompts/%s.png", name);
+    snprintf(dev, sizeof dev, "runtime/ui/prompts/%s.png", name);
+    SDL_Surface *s0 = rt_resource(rel, dev, path, sizeof path) ? SDL_LoadPNG(path) : NULL;
+    SDL_Surface *s = s0 ? SDL_ConvertSurface(s0, SDL_PIXELFORMAT_RGBA32) : NULL;
+    if (s0) SDL_DestroySurface(s0);
+    if (!s) { LOG("[prompts] %s.png not found: the drawn icon stays\n", name); return NULL; }
+    int x0 = s->w, y0 = s->h, x1 = -1, y1 = -1;
+    for (int y = 0; y < s->h; y++)
+        for (int x = 0; x < s->w; x++)
+            if (((const uint8_t *)s->pixels)[y * s->pitch + x * 4 + 3] > 20) {
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+            }
+    if (x1 >= 0 && (k->a = malloc(sizeof(float) * (size_t)(x1 - x0 + 1) * (y1 - y0 + 1)))) {
+        k->w = x1 - x0 + 1, k->h = y1 - y0 + 1;
+        for (int y = 0; y < k->h; y++)
+            for (int x = 0; x < k->w; x++)
+                k->a[y * k->w + x] = ((const uint8_t *)s->pixels)[(y0 + y) * s->pitch + (x0 + x) * 4 + 3] / 255.0f;
+    }
+    SDL_DestroySurface(s);
+    return k->a ? k : NULL;
+}
+
+// Kenney's picture for the DualSense's button `host` (NULL: none, the drawn icon stays)
+static const char *kenney_name(int host, bool filled, char *buf, size_t n) {
+    const char *base;
+    switch (host) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: base = "playstation_button_cross"; break;
+    case SDL_GAMEPAD_BUTTON_EAST: base = "playstation_button_circle"; break;
+    case SDL_GAMEPAD_BUTTON_WEST: base = "playstation_button_square"; break;
+    case SDL_GAMEPAD_BUTTON_NORTH: base = "playstation_button_triangle"; break;
+    case SDL_GAMEPAD_BUTTON_BACK: base = "playstation5_button_create"; break;
+    case SDL_GAMEPAD_BUTTON_START: base = "playstation5_button_options"; break;
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK: base = "playstation_button_l3"; break;
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK: base = "playstation_button_r3"; break;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: base = "playstation_trigger_l1"; break;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: base = "playstation_trigger_r1"; break;
+    case PADB_LTRIGGER: base = "playstation_trigger_l2"; break;
+    case PADB_RTRIGGER: base = "playstation_trigger_r2"; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: base = "playstation_dpad_up", filled = false; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: base = "playstation_dpad_down", filled = false; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: base = "playstation_dpad_left", filled = false; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: base = "playstation_dpad_right", filled = false; break;
+    case SDL_GAMEPAD_BUTTON_MISC1: base = "playstation5_button_mute"; break;
+    case SDL_GAMEPAD_BUTTON_TOUCHPAD: base = "playstation5_touchpad_press", filled = true; break;  // (one picture only)
+    case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: base = "playstation5_elite_rb"; break;  // (the DualSense Edge's back buttons)
+    case SDL_GAMEPAD_BUTTON_LEFT_PADDLE1: base = "playstation5_elite_lb"; break;
+    case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2: base = "playstation5_elite_fn_r"; break;  // (its Fn buttons)
+    case SDL_GAMEPAD_BUTTON_LEFT_PADDLE2: base = "playstation5_elite_fn_l"; break;
+    default: return NULL;  // (the PS button: no picture, its name in the ring)
+    }
+    snprintf(buf, n, "%s%s", base, filled ? "" : "_outline");
+    return buf;
+}
+
+// Kenney's picture fitted to the box (x0, y0)-(x1, y1) of a w x h cell, as two layers: A, the picture itself (its
+// coverage), and L, the light round it - what it encloses and what lies within rb of it outside. All of it is made at
+// the picture's own size (128 px) and brought down to the cell by the mean of the area under each pixel: made at the
+// cell's size, the border's steps left the round icons lumpy (owner 2026-12-08). L holds (1 - A) * light, so a pixel
+// is A of the picture and L of the light.
+static bool kenney_layers(const KPic *k, int w, int h, float x0, float y0, float x1, float y1, float rb, float *A, float *L) {
+    float sc = fminf((x1 - x0) / k->w, (y1 - y0) / k->h);  // (cell px per source px)
+    if (sc <= 0) return false;
+    float ox = (x0 + x1) / 2 - k->w * sc / 2, oy = (y0 + y1) / 2 - k->h * sc / 2;
+    // the cell in source pixels, the picture in it at (px, py)
+    int W = (int)ceilf(w / sc) + 2, H = (int)ceilf(h / sc) + 2, px = (int)lroundf(ox / sc), py = (int)lroundf(oy / sc), N = W * H;
+    float *al = calloc((size_t)N, sizeof *al), *dist = malloc((size_t)N * sizeof *dist), *lt = malloc((size_t)N * sizeof *lt);
+    uint8_t *out = calloc((size_t)N, 1);
+    int *stack = malloc((size_t)N * sizeof *stack), sp = 0;
+    if (!al || !dist || !lt || !out || !stack) { free(al); free(dist); free(lt); free(out); free(stack); return false; }
+    for (int y = 0; y < k->h; y++)
+        for (int x = 0; x < k->w; x++)
+            if (px + x >= 0 && py + y >= 0 && px + x < W && py + y < H) al[(py + y) * W + px + x] = k->a[y * k->w + x];
+    for (int x = 0; x < W; x++) for (int e = 0; e < 2; e++) { int i = (e ? H - 1 : 0) * W + x; if (al[i] < 0.5f && !out[i]) out[i] = 1, stack[sp++] = i; }
+    for (int y = 0; y < H; y++) for (int e = 0; e < 2; e++) { int i = y * W + (e ? W - 1 : 0); if (al[i] < 0.5f && !out[i]) out[i] = 1, stack[sp++] = i; }
+    while (sp) {  // (the outside: the clear part joined to the edge; the clear part the picture encloses is its inside)
+        int i = stack[--sp], x = i % W, y = i / W;
+        int nb[4] = {x > 0 ? i - 1 : -1, x + 1 < W ? i + 1 : -1, y > 0 ? i - W : -1, y + 1 < H ? i + W : -1};
+        for (int d = 0; d < 4; d++)
+            if (nb[d] >= 0 && !out[nb[d]] && al[nb[d]] < 0.5f) out[nb[d]] = 1, stack[sp++] = nb[d];
+    }
+    // distance to the shape (chamfer 5-7-11, in fifths of a pixel): the border is what lies within rb of it
+    for (int i = 0; i < N; i++) dist[i] = out[i] ? 1e9f : 0;
+    static const int off[8][3] = {{-1, 0, 5}, {0, -1, 5}, {-1, -1, 7}, {1, -1, 7}, {-2, -1, 11}, {-1, -2, 11}, {1, -2, 11}, {2, -1, 11}};
+    for (int pass = 0; pass < 2; pass++)
+        for (int n = 0; n < N; n++) {
+            int i = pass ? N - 1 - n : n, x = i % W, y = i / W;
+            for (int d = 0; d < 8; d++) {
+                int dx = pass ? -off[d][0] : off[d][0], dy = pass ? -off[d][1] : off[d][1], xx = x + dx, yy = y + dy;
+                if (xx >= 0 && yy >= 0 && xx < W && yy < H && dist[yy * W + xx] + off[d][2] < dist[i]) dist[i] = dist[yy * W + xx] + off[d][2];
+            }
+        }
+    float r5 = rb / sc * 5;
+    for (int i = 0; i < N; i++) lt[i] = (1 - al[i]) * (!out[i] || (rb > 0 && dist[i] <= r5) ? 1 : 0);
+    for (int y = 0; y < h; y++)  // (down to the cell: each pixel the mean of the area under it)
+        for (int x = 0; x < w; x++) {
+            float u0 = x / sc, u1 = (x + 1) / sc, v0 = y / sc, v1 = (y + 1) / sc, sa = 0, sl = 0;
+            for (int sy = (int)floorf(v0); sy < H && sy < v1; sy++) {
+                float wy = fminf(sy + 1, v1) - fmaxf(sy, v0);
+                for (int sx = (int)floorf(u0); sx < W && sx < u1; sx++) {
+                    float f = wy * (fminf(sx + 1, u1) - fmaxf(sx, u0));
+                    sa += al[sy * W + sx] * f, sl += lt[sy * W + sx] * f;
+                }
+            }
+            float area = (u1 - u0) * (v1 - v0);
+            A[y * w + x] = sa / area, L[y * w + x] = sl / area;
+        }
+    free(al);
+    free(dist);
+    free(lt);
+    free(out);
+    free(stack);
+    return true;
+}
+
+// The picture in the box the game's icon took (its light border inside it), drawn in the font's levels: the picture
+// dark (INK), the light round it MID
+static bool kenney_icon_named(Canvas *c, int g, const char *name, bool whole_width) {
+    const KPic *k = kenney_pic(name);
+    int x0, y0, x1, y1;
+    if (!k || !icon_box(g, &x0, &y0, &x1, &y1)) return false;
+    if (whole_width) {  // (the DualSense, the same size in the console's and the Joy-Cons' places: as wide as the cell -
+        int cy = (y0 + y1) / 2;  // the Joy-Cons' narrow places widened, font_widths)
+        x0 = 0, x1 = c->w - 2, y0 = cy - c->w / 2, y1 = cy + c->w / 2;
+    }
+    const float b = 3.0f;
+    int n = c->w * c->h;
+    float *A = malloc((size_t)n * sizeof *A), *L = malloc((size_t)n * sizeof *L);
+    bool ok = A && L && kenney_layers(k, c->w, c->h, x0 + b, y0 + b, x1 + 1 - b, y1 + 1 - b, b, A, L);
+    if (ok)
+        for (int i = 0; i < n; i++) c->a[i] = A[i] * INK + L[i] * MID;
+    free(A);
+    free(L);
+    return ok;
+}
+static bool kenney_icon(Canvas *c, int g, int host, bool filled) {
+    char name[64];
+    return kenney_name(host, filled, name, sizeof name) && kenney_icon_named(c, g, name, false);
+}
+
+// The controller's icon for Switch button `slot` in glyph g's cell: false where the game's own stays. filled: the
+// game's icon is a solid disc (U+E0E0..), not a ring
+static bool draw_pad_icon(Canvas *c, int g, int slot, int style, bool filled) {
     Inner in;
-    if (slot >= SLOT_LS_TILT) {  // a stick: Xbox LS / RS in the ring; PlayStation's sticks are L / R, the game's own
+    if (style == STYLE_PLAYSTATION && slot >= SLOT_LS_TILT) {  // (Kenney's sticks, the DualSense, its L1 / R1)
+        if (slot == SLOT_LS_TILT || slot == SLOT_RS_TILT)
+            return kenney_icon_named(c, g, slot == SLOT_LS_TILT ? "playstation_stick_l" : "playstation_stick_r", false);
+        if (slot == SLOT_PAD_PIC || slot == SLOT_CONSOLE_PIC) return kenney_icon_named(c, g, "controller_playstation5", true);
+        return kenney_icon(c, g, slot == SLOT_SL ? SDL_GAMEPAD_BUTTON_LEFT_SHOULDER : SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, filled);
+    }
+    if (slot > SLOT_RS_TILT) return false;
+    if (slot >= SLOT_LS_TILT) {  // a stick: Xbox LS / RS in the ring
         if (style != STYLE_XBOX || !frame_of(c, g, &in)) return false;
         float cx = (in.x0 + in.x1) / 2, cy = (in.y0 + in.y1) / 2, w = in.x1 - in.x0, h = in.y1 - in.y0;
         text(c, slot == SLOT_LS_TILT ? "LS" : "RS", cx, cy, w * 0.86f, fminf(h * 0.62f, w * 0.5f), in.lv);
         return true;
     }
     int host = bind_prompt_host(slot);
-    if (host < 0 || !frame_of(c, g, &in)) return false;
+    if (host < 0) return false;
+    if (style == STYLE_PLAYSTATION && kenney_icon(c, g, host, filled)) return true;
+    if ((slot == BIND_LSTICK || slot == BIND_RSTICK) && stick_letter(c, g, &in)) {
+        pad_mark(c, in, host, style);
+        return true;
+    }
+    if (!frame_of(c, g, &in)) return false;
     pad_mark(c, in, host, style);
     return true;
 }
@@ -786,27 +1050,101 @@ static void keycap(Canvas *c, float x0, float y0, float x1, float y1, int sc) {
     else text(c, name, cx, cy, fw * 0.8f, fh * (strlen(name) > 1 ? 0.42f : 0.56f), INK);
 }
 
-// The keyboard's icon for Switch button `slot` in a cell: a cap for its key (wider for a long name), in the box the
-// game's glyph covered, with the glyphs' light border round it
+// ---- the keyboard's and the mouse's icons: Kenney's too (owner 2026-12-08), as the DualSense's - the outlined pictures
+// (the cap's rim and its name dark, its face light; a mouse's pressed button dark). Kenney's name for a key (an SDL
+// scancode) or a mouse button (BIND_MOUSE_*, BIND_WHEEL_*); NULL: none (the drawn cap stays)
+static const char *kenney_key_name(int code, char *buf, size_t n) {
+    const char *base = NULL;
+    char tmp[32];
+    switch (code) {
+    case BIND_MOUSE_LEFT: base = "mouse_left"; break;
+    case BIND_MOUSE_MIDDLE: base = "mouse_scroll"; break;
+    case BIND_MOUSE_RIGHT: base = "mouse_right"; break;
+    case BIND_MOUSE_X1: base = "mouse_side_back"; break;
+    case BIND_MOUSE_X2: base = "mouse_side_forward"; break;
+    case BIND_WHEEL_UP: base = "mouse_scroll_up"; break;
+    case BIND_WHEEL_DOWN: base = "mouse_scroll_down"; break;
+    }
+    if (!base && code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z) snprintf(tmp, sizeof tmp, "keyboard_%c", 'a' + code - SDL_SCANCODE_A), base = tmp;
+    if (!base && code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_0) snprintf(tmp, sizeof tmp, "keyboard_%d", (code - SDL_SCANCODE_1 + 1) % 10), base = tmp;
+    if (!base && code >= SDL_SCANCODE_F1 && code <= SDL_SCANCODE_F12) snprintf(tmp, sizeof tmp, "keyboard_f%d", code - SDL_SCANCODE_F1 + 1), base = tmp;
+    if (!base) switch (code) {
+    case SDL_SCANCODE_RETURN: base = "keyboard_enter"; break;
+    case SDL_SCANCODE_ESCAPE: base = "keyboard_escape"; break;
+    case SDL_SCANCODE_BACKSPACE: base = "keyboard_backspace"; break;
+    case SDL_SCANCODE_TAB: base = "keyboard_tab"; break;
+    case SDL_SCANCODE_SPACE: base = "keyboard_space"; break;
+    case SDL_SCANCODE_MINUS: base = "keyboard_minus"; break;
+    case SDL_SCANCODE_EQUALS: base = "keyboard_equals"; break;
+    case SDL_SCANCODE_LEFTBRACKET: base = "keyboard_bracket_open"; break;
+    case SDL_SCANCODE_RIGHTBRACKET: base = "keyboard_bracket_close"; break;
+    case SDL_SCANCODE_BACKSLASH: base = "keyboard_slash_back"; break;
+    case SDL_SCANCODE_SEMICOLON: base = "keyboard_semicolon"; break;
+    case SDL_SCANCODE_APOSTROPHE: base = "keyboard_apostrophe"; break;
+    case SDL_SCANCODE_GRAVE: base = "keyboard_tilde"; break;
+    case SDL_SCANCODE_COMMA: base = "keyboard_comma"; break;
+    case SDL_SCANCODE_PERIOD: base = "keyboard_period"; break;
+    case SDL_SCANCODE_SLASH: base = "keyboard_slash_forward"; break;
+    case SDL_SCANCODE_CAPSLOCK: base = "keyboard_capslock"; break;
+    case SDL_SCANCODE_PRINTSCREEN: base = "keyboard_printscreen"; break;
+    case SDL_SCANCODE_SCROLLLOCK: base = "keyboard_scroll_lock"; break;
+    case SDL_SCANCODE_PAUSE: base = "keyboard_pause"; break;
+    case SDL_SCANCODE_INSERT: base = "keyboard_insert"; break;
+    case SDL_SCANCODE_HOME: base = "keyboard_home"; break;
+    case SDL_SCANCODE_PAGEUP: base = "keyboard_page_up"; break;
+    case SDL_SCANCODE_DELETE: base = "keyboard_delete"; break;
+    case SDL_SCANCODE_END: base = "keyboard_end"; break;
+    case SDL_SCANCODE_PAGEDOWN: base = "keyboard_page_down"; break;
+    case SDL_SCANCODE_RIGHT: base = "keyboard_arrow_right"; break;
+    case SDL_SCANCODE_LEFT: base = "keyboard_arrow_left"; break;
+    case SDL_SCANCODE_DOWN: base = "keyboard_arrow_down"; break;
+    case SDL_SCANCODE_UP: base = "keyboard_arrow_up"; break;
+    case SDL_SCANCODE_NUMLOCKCLEAR: base = "keyboard_numlock"; break;
+    case SDL_SCANCODE_KP_ENTER: base = "keyboard_numpad_enter"; break;
+    case SDL_SCANCODE_KP_PLUS: base = "keyboard_numpad_plus"; break;
+    case SDL_SCANCODE_KP_MULTIPLY: base = "keyboard_asterisk"; break;
+    case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: base = "keyboard_ctrl"; break;
+    case SDL_SCANCODE_LSHIFT: case SDL_SCANCODE_RSHIFT: base = "keyboard_shift"; break;
+    case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT: base = "keyboard_alt"; break;
+    case SDL_SCANCODE_LGUI: case SDL_SCANCODE_RGUI: base = "keyboard_win"; break;
+    }
+    if (!base) return NULL;
+    snprintf(buf, n, "%s_outline", base);
+    return buf;
+}
+// Kenney's picture `name` in the box (x0, y0)-(x1, y1), over what the canvas has (the darker of the two)
+static bool kenney_into(Canvas *c, const char *name, float x0, float y0, float x1, float y1, float b) {
+    const KPic *k = kenney_pic(name);
+    int n = c->w * c->h;
+    float *A = k ? malloc((size_t)n * sizeof *A) : NULL, *L = A ? malloc((size_t)n * sizeof *L) : NULL;
+    bool ok = L && kenney_layers(k, c->w, c->h, x0, y0, x1, y1, b, A, L);
+    if (ok)
+        for (int i = 0; i < n; i++) c->a[i] = fmaxf(c->a[i], A[i] * INK + L[i] * MID);
+    free(A);
+    free(L);
+    return ok;
+}
+
+// The keyboard's icon for Switch button `slot` in a cell: Kenney's picture of its key (a cap drawn where there is none),
+// in the box the game's glyph covered, with the glyphs' light border round it
 static bool draw_key_icon(Canvas *c, int g, int slot) {
+    if (slot == SLOT_SL || slot == SLOT_SR) slot = slot == SLOT_SL ? BIND_L : BIND_R;  // (a sideways Joy-Con's: L / R)
+    if (slot == SLOT_PAD_PIC || slot == SLOT_CONSOLE_PIC) {  // (the console: the left click - its touch screen's touch,
+        memset(c->a, 0, (size_t)c->w * c->h * sizeof *c->a);   // hle/ct_texts.c's "click"; the Joy-Cons: the keyboard)
+        return kenney_icon_named(c, g, slot == SLOT_CONSOLE_PIC ? "mouse_left_outline" : "keyboard_outline", true);
+    }
     int sc = slot >= SLOT_LS_TILT ? 1 : g_bind_key[slot];
     if (!sc) return false;
     int x0, y0, x1, y1;  // (the game's icon: its whole box, border included)
-    uint32_t sw = cur->cellw + 1, sh = cur->cellh + 1;
-    x0 = (int)sw, y0 = (int)sh, x1 = -1, y1 = -1;
-    for (uint32_t y = 0; y < sh; y++)
-        for (uint32_t x = 0; x < sw; x++)
-            if (orig_at(g, (int)x, (int)y) > 0.12f) {
-                if ((int)x < x0) x0 = (int)x;
-                if ((int)x > x1) x1 = (int)x;
-                if ((int)y < y0) y0 = (int)y;
-                if ((int)y > y1) y1 = (int)y;
-            }
-    if (x1 < 0) return false;
+    if (!icon_box(g, &x0, &y0, &x1, &y1)) return false;
     memset(c->a, 0, (size_t)c->w * c->h * sizeof *c->a);
     float b = 3.0f, bx0 = x0 + b, by0 = y0 + b, bx1 = x1 + 1 - b, by1 = y1 + 1 - b;  // (inside the border)
+    char name[64];
+    if (slot < SLOT_LS_TILT && kenney_key_name(sc, name, sizeof name) && kenney_icon_named(c, g, name, false)) return true;
     if (slot >= SLOT_LS_TILT) {  // a stick tilted: the mouse (the right one, with the mouse camera on) or its four keys
         float h = by1 - by0, w = bx1 - bx0, cx = (bx0 + bx1) / 2;
+        // (the mouse camera: the right button held and the mouse moved)
+        if (slot == SLOT_RS_TILT && g_settings.mouse_camera && kenney_icon_named(c, g, "mouse_right_outline", false)) return true;
         if (slot == SLOT_RS_TILT && g_settings.mouse_camera) mouse_button(c, cx - h / 2, by0, cx + h / 2, by1, 0);
         else {
             int base = slot == SLOT_LS_TILT ? BIND_LS_UP : BIND_RS_UP;  // (up, down, left, right)
@@ -814,6 +1152,17 @@ static bool draw_key_icon(Canvas *c, int g, int slot) {
             if (!up || !down || !left || !right) return false;
             float gap = 1.0f, s = fminf((h - gap) / 2, (w - 2 * gap) / 3), top = by0 + (h - (2 * s + gap)) / 2;
             float row = top + s + gap;  // (up above down, left and right beside it)
+            char n0[64], n1[64], n2[64], n3[64];
+            if (kenney_key_name(up, n0, sizeof n0) && kenney_key_name(down, n1, sizeof n1) &&
+                kenney_key_name(left, n2, sizeof n2) && kenney_key_name(right, n3, sizeof n3) &&
+                kenney_into(c, n0, cx - s / 2, top, cx + s / 2, top + s, 0) &&
+                kenney_into(c, n2, cx - s / 2 - gap - s, row, cx - s / 2 - gap, row + s, 0) &&
+                kenney_into(c, n1, cx - s / 2, row, cx + s / 2, row + s, 0) &&
+                kenney_into(c, n3, cx + s / 2 + gap, row, cx + s / 2 + gap + s, row + s, 0)) {
+                outline(c, b);
+                return true;
+            }
+            memset(c->a, 0, (size_t)c->w * c->h * sizeof *c->a);
             keycap(c, cx - s / 2, top, cx + s / 2, top + s, up);
             keycap(c, cx - s / 2 - gap - s, row, cx - s / 2 - gap, row + s, left);
             keycap(c, cx - s / 2, row, cx + s / 2, row + s, down);
@@ -822,7 +1171,6 @@ static bool draw_key_icon(Canvas *c, int g, int slot) {
         outline(c, b);
         return true;
     }
-    char name[16];
     int k = key_name(sc, name, sizeof name);
     float h = by1 - by0, w = bx1 - bx0, cw = fminf(w, k > 0 && strlen(name) > 2 ? w : h), cx = (bx0 + bx1) / 2;
     keycap(c, cx - cw / 2, by0, cx + cw / 2, by1, sc);
@@ -873,6 +1221,67 @@ static uint8_t *sheet_find(uint32_t gen) {  // (g_sheet_lock held)
     return NULL;
 }
 
+// The DualSense in a Joy-Con's place (owner 2026-12-08: as big as the text's other icons). The text shows of a glyph's
+// cell only its width in the font's CWDH (left, glyph width, advance; read from the font file in the game's memory
+// wherever the text is laid out), and the Joy-Cons alone (E123 / E124) are narrow: with PlayStation icons they get the
+// console's (E121) widths, the game's own back with other icons. The font files: from nn::font::ResFont::SetResource
+// (hle/captain_toad.c), the text font's alone (its sheet's size).
+static uint64_t g_ffnt[8];
+static int g_nffnt;
+static struct { uint8_t *at; uint8_t orig[3]; } g_wp[8];
+static int g_nwp;
+static uint8_t *cwdh_entry(const uint8_t *f, size_t n, const uint8_t *finf, int glyph) {
+    uint32_t off = r32(finf + 8 + 16);
+    for (int k = 0; off && k < 64 && (size_t)off + 8 <= n; k++) {
+        uint32_t lo = r16(f + off), hi = r16(f + off + 2);
+        if ((uint32_t)glyph >= lo && (uint32_t)glyph <= hi && (size_t)off + 8 + (glyph - lo + 1) * 3 <= n)
+            return (uint8_t *)f + off + 8 + (glyph - lo) * 3;
+        off = r32(f + off + 4);
+    }
+    return NULL;
+}
+static void font_widths(int style) {
+    static int done = -1, fonts;  // (again only when the style or the fonts changed)
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;  // (the game's thread: a font seen; the renderer's: a style)
+    if (!cur) return;
+    pthread_mutex_lock(&lock);
+    if (style == done && fonts == g_nffnt) { pthread_mutex_unlock(&lock); return; }
+    done = style, fonts = g_nffnt;
+    for (int i = 0; i < g_nffnt; i++) {
+        const uint8_t *f = (const uint8_t *)(uintptr_t)g_ffnt[i];
+        size_t n = r32(f + 12);
+        FontRef r;
+        if (!cur || !parse_font(f, n, &r)) continue;
+        bool same = r.w == cur->w && r.h == cur->h && r.cellw == cur->cellw && r.cellh == cur->cellh;
+        const uint8_t *finf = NULL;
+        for (size_t k = 0; k + 4 <= n && k < 0x200; k++)
+            if (!memcmp(f + k, "FINF", 4)) { finf = f + k; break; }
+        uint8_t *con = same && finf ? cwdh_entry(f, n, finf, glyph_of(&r, 0xE121)) : NULL;
+        for (uint32_t code = 0xE123; con && code <= 0xE124; code++) {
+            uint8_t *e = cwdh_entry(f, n, finf, glyph_of(&r, code));
+            if (!e) continue;
+            int w = 0;
+            while (w < g_nwp && g_wp[w].at != e) w++;
+            if (w == g_nwp) {
+                if (g_nwp == 8) continue;
+                g_wp[g_nwp].at = e, memcpy(g_wp[g_nwp].orig, e, 3), g_nwp++;
+            }
+            memcpy(e, style == STYLE_PLAYSTATION || style == STYLE_KEYBOARD ? con : g_wp[w].orig, 3);
+            static int nlog;
+            if (nlog++ < 2) LOG("[prompts] U+%X's width %d (the game's %d)\n", code, e[1], g_wp[w].orig[1]);
+        }
+        free(r.map);
+    }
+    pthread_mutex_unlock(&lock);
+}
+void kbprompts_font_loaded(uint64_t file) {
+    const uint8_t *f = (const uint8_t *)(uintptr_t)file;
+    if (!file || memcmp(f, "FFNT", 4) || g_nffnt == 8) return;
+    for (int i = 0; i < g_nffnt; i++) if (g_ffnt[i] == file) return;
+    g_ffnt[g_nffnt++] = file;
+    font_widths(wanted_style());
+}
+
 static void build(uint32_t gen, uint32_t wb, uint32_t hb, uint8_t *out) {
     int style = (int)(gen & 3);
     uint32_t W = wb * 4, H = hb * 4;
@@ -884,10 +1293,14 @@ static void build(uint32_t gen, uint32_t wb, uint32_t hb, uint8_t *out) {
     int drawn = 0;
     for (uint32_t m = 0; style != STYLE_GAME && m < cur->nmap; m++) {
         int slot = slot_of_code(cur->map[m].code), g = (int)cur->map[m].glyph;
+        if (slot < 0 && (style == STYLE_PLAYSTATION || style == STYLE_KEYBOARD)) slot = ds_slot_of_code(cur->map[m].code);
         if (slot < 0 || (uint32_t)g >= cur->cols * cur->rows) continue;
+        if (slot >= BIND_LEFT && slot <= BIND_DOWN && style == STYLE_XBOX) continue;  // (the d-pad: the game's with Xbox icons)
         uint32_t x0 = (uint32_t)g % cur->cols * sw, y0 = (uint32_t)g / cur->cols * sh;  // (y from the top)
         if (x0 + sw > W || y0 + sh > H) continue;
-        bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style);
+        uint32_t code = cur->map[m].code;
+        bool filled = (code >= 0xE0E0 && code <= 0xE0FF) || (code >= 0xE100 && code <= 0xE10F);  // (solid discs)
+        bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style, filled);
         if (!ok) continue;
         for (uint32_t y = 0; y < sh; y++)
             for (uint32_t x = 0; x < sw; x++) {
@@ -981,6 +1394,7 @@ void kbprompts_apply(int which, uint32_t lv, uint8_t *blocks, uint32_t wb, uint3
     }
     uint32_t gen = kbprompts_generation();
     g_wb = wb, g_hb = hb;
+    font_widths((int)(gen & 3));  // (the style shown - not in build: the other styles' sheets are built ahead too)
     if (!kbprompts_active()) { prebuild_kick(gen); return; }  // (the game's own icons for now; the others built ahead)
     pthread_mutex_lock(&g_sheet_lock);
     uint8_t *have = sheet_find(gen);
@@ -1051,10 +1465,10 @@ static void nx_apply(uint8_t *blocks, uint32_t wb, uint32_t hb) {
     for (uint32_t m = 0; c.a && m < nx.ref.nmap; m++) {
         int slot = nx_slot(nx.ref.map[m].code), g = (int)nx.ref.map[m].glyph;
         if (slot < 0 || (uint32_t)g >= nx.ref.cols * nx.ref.rows) continue;
-        if (style != STYLE_KEYBOARD && slot >= BIND_LEFT && slot <= BIND_DOWN) continue;  // (a controller's d-pad: the game's)
+        if (style == STYLE_XBOX && slot >= BIND_LEFT && slot <= BIND_DOWN) continue;  // (Xbox's d-pad: the game's; the DualSense's a cross)
         uint32_t x0 = (uint32_t)g % nx.ref.cols * sw, y0 = (uint32_t)g / nx.ref.cols * sh;  // (y from the top)
         if (x0 + sw > W || y0 + sh > H) continue;
-        bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style);
+        bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style, false);
         if (!ok) continue;
         for (uint32_t y = 0; y < sh; y++)
             for (uint32_t x = 0; x < sw; x++) {
@@ -1111,7 +1525,7 @@ static const struct { const char *arc, *name; int slot; bool kb_only; } k_pics[]
     {"ButtonPixelToadParts", "SKP_BtnIcnZR^t", BIND_ZR},
     {"GuideBalloon", "SKPBalloonIcon_ZR^t", BIND_ZR},  // (the guide balloons)
     {"GuideBalloon", "balloonIcon_A^t", BIND_A},
-    {"GuideBalloon", "SKPBalloonIcon_GenericABtn^t", BIND_A, true},  // (the levels' balloons: the diamond)
+    {"GuideBalloon", "SKPBalloonIcon_GenericABtn^t", BIND_A, true},  // (the levels' balloons: the diamond; keyboard, DualSense)
     // The tutorials' pictures of the Switch (GuideMessage): with other icons, hidden (slot -1: made clear) - the
     // Joy-Con, the console (held), and the dot that lights the button on them
     {"GuideMessage", "MDT_Icon_joycon_both^t", -1},
@@ -1327,6 +1741,34 @@ static void key_mark(Canvas *c, Inner in, int sc) {
     else text(c, name, cx, cy, w * 0.92f, h * (strlen(name) > 1 ? 0.42f : 0.62f), in.lv);
 }
 
+// The DualSense's button in a picture: Kenney's (the outlined one), white on black as the ring was, with the dark
+// rim the ring had outside it (as thick as across the middle row); the coverage made its silhouette and rim
+static bool pic_kenney(Canvas *c, float *a, const char *name) {
+    const KPic *k = name ? kenney_pic(name) : NULL;
+    if (!k) return false;
+    int w = c->w, h = c->h, n = w * h, x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (int i = 0; i < n; i++)
+        if (a[i] >= 0.5f) {
+            int x = i % w, y = i / w;
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+        }
+    if (x1 < 0) return false;
+    float m = fminf((float)(x1 + 1 - x0), (float)(y1 + 1 - y0));
+    int my = (y0 + y1) / 2, x = x0, rim = 0;  // (across the middle row, from the left: the dark before the ring)
+    while (x <= x1 && a[my * w + x] >= 0.5f && c->a[my * w + x] < 0.5f) rim++, x++;
+    if (rim > m * 0.15f) rim = 0;
+    float *A = malloc((size_t)n * sizeof *A), *L = malloc((size_t)n * sizeof *L);
+    bool ok = A && L && kenney_layers(k, w, h, x0 + rim, y0 + rim, x1 + 1 - rim, y1 + 1 - rim, (float)rim, A, L);
+    if (ok)
+        for (int i = 0; i < n; i++) c->a[i] = A[i], a[i] = fminf(1, A[i] + L[i]);
+    free(A);
+    free(L);
+    return ok;
+}
+
 static struct { int which; uint32_t gen; uint8_t *blocks; } g_pic_cache[16];
 static unsigned g_pic_next;
 
@@ -1334,7 +1776,7 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
     if (k < 0 || k >= NPICS || wb != pics.wb[k] || hb != pics.hb[k] || !kbprompts_active()) return;
     uint32_t gen = kbprompts_generation();
     int style = (int)(gen & 3);
-    if (style == STYLE_GAME || (k_pics[k].kb_only && style != STYLE_KEYBOARD)) return;  // (the game's bytes, as uploaded)
+    if (style == STYLE_GAME || (k_pics[k].kb_only && style != STYLE_KEYBOARD && style != STYLE_PLAYSTATION)) return;  // (the game's bytes, as uploaded)
     if (k_pics[k].slot < 0) {  // (hidden: all of it 0, the coverage too)
         memset(blocks, 0, (size_t)wb * hb * pics.bpb[k]);
         return;
@@ -1365,16 +1807,21 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
         }
     Canvas c = {shade, (int)W, (int)H};
     Inner in;
-    bool drawn = false;
+    bool drawn = false, kenney = false;  // (kenney: the coverage is the picture's too)
     int slot = k_pics[k].slot;
     pthread_mutex_lock(&g_build_lock);  // (the font rasterizer's state)
     g_roboto = true;
     if (pic_frame(&c, cover, &in)) {
+        char name[64];
         if (style == STYLE_KEYBOARD) {
-            if (g_bind_key[slot]) square_frame(&c, cover), key_mark(&c, in, g_bind_key[slot]), drawn = true;
+            if (g_bind_key[slot] && pic_kenney(&c, cover, kenney_key_name(g_bind_key[slot], name, sizeof name)))
+                drawn = kenney = true;
+            else if (g_bind_key[slot]) square_frame(&c, cover), key_mark(&c, in, g_bind_key[slot]), drawn = true;
         } else {
             int host = bind_prompt_host(slot);
-            if (host >= 0) pad_mark(&c, in, host, style), drawn = true;
+            if (host >= 0 && style == STYLE_PLAYSTATION && pic_kenney(&c, cover, kenney_name(host, false, name, sizeof name)))
+                drawn = kenney = true;
+            else if (host >= 0) pad_mark(&c, in, host, style), drawn = true;
         }
     }
     g_roboto = false;
@@ -1386,7 +1833,7 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
                 for (int i = 0; i < 16; i++)
                     v[i] = (uint8_t)lroundf(fminf(fmaxf(shade[(size_t)(by * 4 + i / 4) * W + bx * 4 + i % 4], 0), 1) * 255);
                 bc4_encode(v, out + ((size_t)by * wb + bx) * 16);
-                if (style == STYLE_KEYBOARD) {  // (the coverage: the square's)
+                if (style == STYLE_KEYBOARD || kenney) {  // (the coverage: the square's, or Kenney's picture's)
                     for (int i = 0; i < 16; i++)
                         v[i] = (uint8_t)lroundf(fminf(fmaxf(cover[(size_t)(by * 4 + i / 4) * W + bx * 4 + i % 4], 0), 1) * 255);
                     bc4_encode(v, out + ((size_t)by * wb + bx) * 16 + 8);
