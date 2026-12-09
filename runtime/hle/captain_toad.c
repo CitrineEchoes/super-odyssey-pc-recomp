@@ -786,6 +786,18 @@ static void font_glyph(Cpu *c) { font_seen(c->x[0]); original_font_fn[0](c); }
 static void font_widths_fn(Cpu *c) { font_seen(c->x[0]); original_font_fn[1](c); }
 static void font_width_fn(Cpu *c) { font_seen(c->x[0]); original_font_fn[2](c); }
 
+// The tutorials' panel of the Joy-Con, ZR and a hand turning the controller (the keys turned with the gyro: the
+// layout's DiagJoyconZR, GuideMessage's kind 9, "JoyconZR") is not shown with other icons than the Switch's (owner
+// 2026-12-08): the tutorial is shown as the plain kind (10, "Joycon1player": the Joy-Con's picture - the mouse or the
+// controller, nvn/kbprompts.c - and its text box). The kind is GuideMessage::startAppear's and startRestore's first
+// argument, kept at +0x134 and read from there by setupGuideMessage, setText and setAlpha. Wrapped by the generator
+// (tools/gen.py ORIGINAL_WRAPPERS_BY_BUILD): direct calls.
+void ct_guide_type(Cpu *c, GuestFn original) {
+    extern int kbprompts_resolved(void);
+    if ((int32_t)c->x[1] == 9 && kbprompts_resolved() != PROMPTS_SWITCH) c->x[1] = 10;
+    original(c);
+}
+
 // The layouts' text boxes' strings (eui::TextBoxEx::doSetString_, virtual: this, the string, its length, ...): the
 // tutorials' own texts for the keyboard and mouse (hle/ct_texts.c)
 static GuestFn original_text_set;
