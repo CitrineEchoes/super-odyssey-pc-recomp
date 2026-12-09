@@ -276,7 +276,7 @@ int main(int argc, char **argv) {
     const char *root = "extracted";  // (in the data root)
     bool build_romfs = false;
     const char *prepare = NULL;
-    const char *unpack_seed = NULL;  // --unpack-seed <out>: the shipped pipeline seed, unpacked there
+    const char *unpack_seed = NULL;  // --unpack-seed <out>: the release's pipeline seed, unpacked there
     bool launcher_prepare = false;   // --prepare [--game <folder>]: RecompLauncher's setup step (setup.mm setup_prepare_cli)
     const char *launcher_game = NULL;
     static char arg_root[1024];
@@ -319,7 +319,7 @@ int main(int argc, char **argv) {
     if (unpack_seed) {  // (after rt_paths_init: the seed is found next to the executable)
         extern bool vk_seed_unpack(const char *src, const char *dst);
         char seed[1100];
-        bool ok = rt_resource("pipeline-seed.bin.zst", "data/pipeline-seed.bin.zst", seed, sizeof seed) &&
+        bool ok = rt_resource("pipeline-seed.bin.zst", NULL, seed, sizeof seed) &&
                   vk_seed_unpack(seed, unpack_seed);
         LOG("pipeline seed %s\n", ok ? "unpacked" : "not unpacked");
         return ok ? 0 : 1;

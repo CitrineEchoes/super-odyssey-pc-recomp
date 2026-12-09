@@ -1018,9 +1018,8 @@ VkShaderModule vk_builtin_shader(const char *name) {
     return m;
 }
 
-// The release's pipeline seed ships zstd-compressed (pipeline-seed.bin.zst: 5.9 MB of recipes, 70 KB packed - the
-// repository refuses files over 5 MB). Unpacked into cache/graphics-pipelines.bin before a full preparation (device.c prep_seed),
-// and by `CaptainToadRecomp --unpack-seed <out>` for tools/release.sh's seed check.
+// A release's pipeline seed is zstd-compressed (pipeline-seed.bin.zst; none ships now). Unpacked into cache/graphics-pipelines.bin before a full preparation (device.c prep_seed),
+// and by `CaptainToadRecomp --unpack-seed <out>`.
 bool vk_seed_unpack(const char *src, const char *dst) {
     FILE *f = fopen(src, "rb");
     if (!f) return false;

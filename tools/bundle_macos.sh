@@ -38,7 +38,7 @@ cp -R "$ZIG" "$C/Resources/zig"
 mkdir "$C/Resources/gamelib-src"
 cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
    "$C/Resources/gamelib-src/"
-# the app icon from the 512 px PNG (sips + iconutil), the window / Dock icon at run time, the menu font, the shader list
+# the app icon from the 512 px PNG (sips + iconutil), the window / Dock icon at run time, the menu font
 IS=$(mktemp -d)/icon.iconset
 mkdir -p "$IS"
 for s in 16 32 128 256; do
@@ -48,7 +48,7 @@ done
 cp docs/icon/icon_512.png "$IS/icon_512x512.png"
 iconutil -c icns "$IS" -o "$C/Resources/icon.icns"
 cp docs/icon/icon_512.png "$C/Resources/icon.png"
-cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_programs.txt README.md LICENSE "$C/Resources/"
+cp third_party/imgui/misc/fonts/Roboto-Medium.ttf README.md LICENSE "$C/Resources/"
 mkdir -p "$C/Resources/lang" && cp runtime/ui/lang/*.txt "$C/Resources/lang/"
 mkdir -p "$C/Resources/prompts" && cp runtime/ui/prompts/* "$C/Resources/prompts/"
 L="$C/Resources/licenses"

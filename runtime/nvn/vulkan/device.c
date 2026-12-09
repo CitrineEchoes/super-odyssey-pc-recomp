@@ -2631,7 +2631,7 @@ static void prep_mark_write(const char *key) {
     FILE *f = fopen(PREPARED_MARK, "w");
     if (f) { fprintf(f, "%s\n%s\n", key, id); fclose(f); }
 }
-// The settings' shader variants (exec.c variants_load: the release's list and the ones this install's play recorded):
+// The settings' shader variants (exec.c variants_load: the ones this install's play recorded, and a release's list if it has one):
 // which list the last preparation made (VARIANTS_MARK). A prepared install whose list has changed since - an update
 // with a longer list, or a setting the player turned on that asked for a version not made yet - gets a short pass of
 // those only at its next start (CTOAD_PREP_VARIANTS_ONLY for the pass's process), not the full one.
@@ -2741,7 +2741,7 @@ bool vk_gpu_is_nvidia(void) { return g_vk.props.vendorID == 0x10de; }  // (the m
 bool vk_prepare_due(void) { char key[64]; return prepare_due(false, key); }
 void vk_prepare_skip_this_start(void) { g_prepare_skipped = true; LOG("[prep] shader preparation put off (Later)\n"); }
 
-// The release's pipeline seed (data/pipeline-seed.bin.zst, ~8,300 pipeline states recorded while playing) as the
+// A release's pipeline seed (pipeline-seed.bin.zst: pipeline states recorded while playing; none ships now) as the
 // "recorded" pass's list, unless this PC has recorded its own already - before every full preparation, not only the
 // setup's first install: a game folder whose files were already set up was prepared without it (the owner's new-user
 // test, 2026-11-19: "no compatible recorded pipeline states", ~1,900 libraries built while playing, some ~120 ms).
@@ -2750,7 +2750,7 @@ static void prep_seed(void) {
     struct stat st;
     mkdir("cache", 0755);
     if (stat("cache/graphics-pipelines.bin", &st) == 0) return;
-    if (rt_resource("pipeline-seed.bin.zst", "data/pipeline-seed.bin.zst", seed, sizeof seed))
+    if (rt_resource("pipeline-seed.bin.zst", NULL, seed, sizeof seed))
         LOG("[prep] pipeline seed: %s\n", vk_seed_unpack(seed, "cache/graphics-pipelines.bin") ? "unpacked" : "unpacking failed");
     else
         LOG("[prep] no pipeline seed in this build\n");

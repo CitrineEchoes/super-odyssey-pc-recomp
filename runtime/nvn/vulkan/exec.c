@@ -3884,9 +3884,8 @@ static void prog_tell_failure(Prog *p) {
 // for another version of its program (ShaderKey: Shadow edges Soft - soft_shadow; HUD quality High - hud_filter; Bloom
 // quality High - glow_chain; the HDR composite - glow_comp; the window copy dithered or in HDR - rt_kind 3 / 4), which a
 // new player then translated and compiled while playing - at the first draw, a hitch. Each such version the game
-// translates is recorded here (cache/shader-variants.bin: the two shaders by their code bytes, and both keys), and the
-// release ships the list collected with every such setting on (data/shader-variants.bin): the preparation makes each of
-// them for the driver's own disk cache and saves its translation, so the game finds it ready. Only what the player's
+// translates is recorded here (cache/shader-variants.bin: the two shaders by their code bytes, and both keys; a
+// release may have a list of its own next to the program, none ships now): the next preparation makes each of them for the driver's own disk cache and saves its translation, so the game finds it ready. Only what the player's
 // settings ask for is ever loaded into memory (no pipeline of them in the start-up warm-up; the game's pipeline cache
 // isn't grown).
 typedef struct { uint32_t magic, key_size, count, reserved; } VariantHeader;
@@ -3948,8 +3947,8 @@ static VariantRec *variants_load(int *n);
 // draw of a program compiled its depth-clamp version then. A few ms on most GPUs; on RTX 50-series cards some took
 // seconds - #160, 1.0.6, RTX 5070 Ti: the picture stood 30 s on arriving in Metro Kingdom, six such compiles
 // (census "compiled other 6 (30427 ms)") during its first shadow-map frame. Each one a draw asks for is recorded here
-// (cache/shader-fills.bin: the program as VariantRec, and the fill modes it was drawn with), the release ships the
-// list collected on tours (data/shader-fills.bin), and the preparation makes them (pc_fills). One not made yet is
+// (cache/shader-fills.bin: the program as VariantRec, and the fill modes it was drawn with; a release may have
+// a list of its own, none ships now), and the next preparation makes them (pc_fills). One not made yet is
 // compiled on a worker while its draws are skipped (draw_), never on the render thread.
 typedef struct { VariantRec prog; uint32_t fills, reserved; } FillRec;  // (fills: bit f = poly_fill f)
 #define FILLS_MAGIC 0x314C4946u  // "FIL1"
@@ -4000,7 +3999,7 @@ static FillRec *fills_load(int *n) {
     FillRec *out = NULL;
     int cap = 0;
     char shipped[1100];
-    const char *files[2] = {rt_resource("shader-fills.bin", "data/shader-fills.bin", shipped, sizeof shipped) ? shipped : NULL,
+    const char *files[2] = {rt_resource("shader-fills.bin", NULL, shipped, sizeof shipped) ? shipped : NULL,
                             "cache/shader-fills.bin"};
     for (int fi = 0; fi < 2; fi++) {
         FILE *f = files[fi] ? fopen(files[fi], "rb") : NULL;
@@ -4047,7 +4046,7 @@ static VariantRec *variants_load(int *n) {
     VariantRec *out = NULL;
     int cap = 0;
     char shipped[1100];
-    const char *files[2] = {rt_resource("shader-variants.bin", "data/shader-variants.bin", shipped, sizeof shipped) ? shipped : NULL,
+    const char *files[2] = {rt_resource("shader-variants.bin", NULL, shipped, sizeof shipped) ? shipped : NULL,
                             "cache/shader-variants.bin"};
     for (int fi = 0; fi < 2; fi++) {
         FILE *f = files[fi] ? fopen(files[fi], "rb") : NULL;
@@ -4270,9 +4269,9 @@ static void base_keys(ShaderKey *vkey, ShaderKey *fkey) {
 
 // Programs drawn before: a hash of the start of both shaders' code each (a collision only compiles one more program),
 // and whether it was drawn while builds block or held a frame during gameplay. What this player's runs drew:
-// cache/drawn_programs.bin (bit 0 of each hash = warm); what a run
-// through every kingdom drew, shipped with the program: known_programs.txt (tools/known_programs.py; hashes only, no
-// game data), so a first start gets it too. Bulk set-ups of these are compiled ahead, warm ones with their libraries
+// cache/drawn_programs.bin (bit 0 of each hash = warm). A release may
+// have such a list next to the program (known_programs.txt, tools/known_programs.py: hashes only, no game data); none
+// ships now - every program is prepared (pc_all). Bulk set-ups of these are compiled ahead, warm ones with their libraries
 // right away (renderer_program_hint).
 #define DRAWN_TAB 32768
 static uint64_t drawn_tab[DRAWN_TAB];  // (hash | 1)
@@ -4306,7 +4305,7 @@ static void drawn_load(void) {  // (drawn_lock held, once)
     if (loaded) return;
     loaded = true;
     char path[1100];
-    if (rt_resource("known_programs.txt", "runtime/nvn/vulkan/known_programs.txt", path, sizeof path)) {
+    if (rt_resource("known_programs.txt", NULL, path, sizeof path)) {
         FILE *f = fopen(path, "r");
         char line[128];
         unsigned long long h;
@@ -5761,7 +5760,7 @@ static void pc_variants(const PcProg *pp) {
         if (fi) maxwell_free(fi);
     }
 }
-// CTOAD_PREP_LIST_VARIANTS=1 (a developer's run, to complete data/shader-variants.bin): every program of the game whose
+// CTOAD_PREP_LIST_VARIANTS=1 (a developer's run, to make a list of variants for a release): every program of the game whose
 // fragment shader has a shadow-map texture gets its Shadow edges Soft record (cache/shader-variants.bin) - the game asks
 // for exactly those (exec.c draw_) - and the files of the programs the list has are logged, for the variants that depend
 // on how a program is drawn (HUD quality, bloom).
@@ -5791,7 +5790,7 @@ static void pc_list_variants(const PcProg *pp, const ShaderKey *vkey, const Shad
 
 // Which programs the GPU compile takes (as Odyssey Recomp 0.2.6 / 0.2.7 does, github.com/rwwo8/OdysseyRecomp, MIT): every
 // program is translated and its SPIR-V kept, but the driver compiles - a binary each, minutes on slower PCs, and most
-// of the cache - only the programs drawn before (the shipped list: known_programs.txt, and this player's own:
+// of the cache - only the programs drawn before (this player's own list, and a release's if it has one:
 // drawn_has), the compute programs, and the whole effects archive (EffectPtcl / EffectDataBase: a first box smashed
 // or enemy hit could freeze where no tour drew that effect). The rest compile if the game ever draws them.
 // Captain Toad (owner 2026-12-07): every program of the game's archives, drawn or not - the owner plays only some
@@ -5806,8 +5805,7 @@ static bool pc_span(size_t size, uint64_t off, uint64_t len) { return off <= siz
 
 // ---- the preparation's index: which of the game's files holds each graphics program - its vertex shader's code hash
 // (as the lists have it, variant_code_hash) and the file's name and size (prep_file_id; the same in every copy of a
-// game version). A full pass saves this install's (cache/prep-index.bin); the release ships one for 1.0.0 and 1.4.1
-// (data/prep-index.bin), so the first short pass after an update - one made before the index existed - is short too.
+// game version). A full pass saves this install's (cache/prep-index.bin).
 typedef struct { uint64_t vh, file; } PrepIndexRec;
 typedef struct { uint32_t magic, count, reserved[2]; } PrepIndexHeader;
 #define PREP_INDEX_MAGIC 0x31584950u  // "PIX1"
@@ -5855,7 +5853,7 @@ static PrepIndexRec *prep_index_load(int *n) {  // (the shipped index and this i
     *n = 0;
     PrepIndexRec *out = NULL;
     char shipped[1100];
-    const char *files[2] = {rt_resource("prep-index.bin", "data/prep-index.bin", shipped, sizeof shipped) ? shipped : NULL,
+    const char *files[2] = {rt_resource("prep-index.bin", NULL, shipped, sizeof shipped) ? shipped : NULL,
                             "cache/prep-index.bin"};
     for (int fi = 0; fi < 2; fi++) {
         FILE *f = files[fi] ? fopen(files[fi], "rb") : NULL;
@@ -6776,7 +6774,7 @@ static bool recipe_formats_ok(const PipeRecipe *r) {
 }
 
 // cache/graphics-pipelines.bin: the pipelines this PC's runs recorded, for this GPU (its pipeline cache UUID). A file
-// whose UUID is all zero is the release's seed (data/pipeline-seed.bin, copied in by the setup: the pipeline states
+// whose UUID is all zero is a release's seed (unpacked by device.c prep_seed: the pipeline states
 // recorded while playing on another PC): its recipes are kept where this GPU supports their formats.
 static PipeRecipe *load_pipeline_recipes(PipeRecipeHeader *h) {
     FILE *f = fopen("cache/graphics-pipelines.bin", "rb");

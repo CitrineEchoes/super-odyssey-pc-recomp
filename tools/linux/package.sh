@@ -40,8 +40,7 @@ U=$APPDIR/usr/bin
 cp "$B/CaptainToadRecomp" "$U/"
 llvm-strip --strip-debug "$U/CaptainToadRecomp"  # (symbols stay: crash backtraces name functions)
 cp docs/icon/icon_512.png "$U/icon.png"
-cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_programs.txt data/pipeline-seed.bin.zst data/shader-variants.bin data/shader-fills.bin data/prep-index.bin README.md \
-   LICENSE "$U/"
+cp third_party/imgui/misc/fonts/Roboto-Medium.ttf README.md LICENSE "$U/"
 mkdir -p "$U/lang" && cp runtime/ui/lang/*.txt "$U/lang/"  # (the menu's translations: runtime/ui/i18n.mm)
 mkdir -p "$U/prompts" && cp runtime/ui/prompts/* "$U/prompts/"  # (the menu's button prompts, Kenney CC0: menu.mm)
 mkdir -p "$U/fsr2" && cp third_party/fsr2/shaders/* third_party/fsr2/LICENSE.txt "$U/fsr2/"  # (FSR 2: runtime/nvn/vulkan/fsr2.c)
