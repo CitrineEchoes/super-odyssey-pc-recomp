@@ -2233,6 +2233,40 @@ extern "C" int menu_keyboard_run(const char *initial, int max_len, char *out, in
 static float hint_icon(ImDrawList *dl, ImVec2 at, float h, const char *tok, bool pad, int fam, float scale);
 static int hint_force(void);
 static float g_tabbar_ends;  // (the room the L / R icons take at each end of the tab bar)
+// The tab bar's ends: the buttons that switch its tabs, the player's own (as the hint bar) - L / R (Q / E), or for a
+// page's own tabs (trig: the Layout page's controllers, controls_ui.mm) ZL / ZR (Z / C). Returns the room each end takes.
+float menu_bar_ends(ImDrawList *bdl, ImVec2 bp, float bw, float item_h, float scale, bool trig) {
+    bool ov = g_ov;
+    float u = ov_unit(), fs0 = ImGui::GetFontSize();
+    ImGuiContext *gc = ImGui::GetCurrentContext();
+    bool padsrc = hint_force() >= 0 ? hint_force() < 3 : gc->NavInputSource == ImGuiInputSource_Gamepad;
+    int fam = hint_force() >= 0 && hint_force() < 3 ? hint_force() : input_pad_family();
+    const char *lk = trig ? (padsrc ? (fam == 2 ? "L2" : fam == 1 ? "LT" : "ZL") : "Z")
+                          : padsrc ? (fam == 2 ? "L1" : fam == 1 ? "LB" : "L") : "Q";
+    const char *rk = trig ? (padsrc ? (fam == 2 ? "R2" : fam == 1 ? "RT" : "ZR") : "C")
+                          : padsrc ? (fam == 2 ? "R1" : fam == 1 ? "RB" : "R") : "E";
+    float ih = fs0 * 1.05f, iy = bp.y + (item_h - ih) * 0.5f;
+    auto icon_w = [&](const char *tok) {  // (hint_icon's own widths, to place the right one)
+        if (float pw = menu_prompt_icon(NULL, ImVec2(0, 0), ih, tok, padsrc ? fam : -1)) return pw;
+        ImFont *f = ImGui::GetFont();
+        if (padsrc) return fmaxf(f->CalcTextSizeA(ih * 0.6f, FLT_MAX, 0, tok).x + ih * 0.6f, ih * 1.25f);
+        return fmaxf(f->CalcTextSizeA(ih * 0.62f, FLT_MAX, 0, tok).x + ih * 0.56f, ih);
+    };
+    if (ov && !padsrc) {  // (.keycap-slot: 4 px in from the end, 12 px to the tabs, centred above an 8 px padding)
+        float ky = bp.y + (item_h - 8 * u - 17 * u) * 0.5f;
+        float lw = ov_keycap(bdl, ImVec2(bp.x + 4 * u, ky), lk, u);
+        float rw = ov_keycap(NULL, ImVec2(0, ky), rk, u);  // (its width)
+        ov_keycap(bdl, ImVec2(bp.x + bw - 4 * u - rw, ky), rk, u);
+        return fmaxf(lw, rw) + 16 * u;
+    } else {
+        if (ov) ih = 17 * u * 1.15f, iy = bp.y + (item_h - 8 * u - ih) * 0.5f;
+        float lw = hint_icon(bdl, ImVec2(bp.x + (ov ? 4 * u : 6 * scale), iy), ih, lk, padsrc, fam, scale);
+        float rw = icon_w(rk);
+        hint_icon(bdl, ImVec2(bp.x + bw - (ov ? 4 * u : 6 * scale) - rw, iy), ih, rk, padsrc, fam, scale);
+        return fmaxf(lw, rw) + (ov ? 16 * u : 18 * scale);
+    }
+}
+
 static void tabs_body(float scale, void (*prelaunch)(float)) {
     // (id: the page; -1 = Prelaunch)
     struct Tab { const char *name; int id; bool on; };
@@ -2311,33 +2345,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     ImDrawList *bdl = ImGui::GetWindowDrawList();
     ImVec2 bp = ImGui::GetCursorScreenPos();
     float bw = ImGui::GetContentRegionAvail().x;
-    {   // L / R at the ends: the player's own buttons (as the hint bar)
-        ImGuiContext *gc = ImGui::GetCurrentContext();
-        bool padsrc = hint_force() >= 0 ? hint_force() < 3 : gc->NavInputSource == ImGuiInputSource_Gamepad;
-        int fam = hint_force() >= 0 && hint_force() < 3 ? hint_force() : input_pad_family();
-        const char *lk = padsrc ? (fam == 2 ? "L1" : fam == 1 ? "LB" : "L") : "Q";
-        const char *rk = padsrc ? (fam == 2 ? "R1" : fam == 1 ? "RB" : "R") : "E";
-        float ih = fs0 * 1.05f, iy = bp.y + (item_h - ih) * 0.5f;
-        auto icon_w = [&](const char *tok) {  // (hint_icon's own widths, to place the right one)
-            if (float pw = menu_prompt_icon(NULL, ImVec2(0, 0), ih, tok, padsrc ? fam : -1)) return pw;
-            ImFont *f = ImGui::GetFont();
-            if (padsrc) return fmaxf(f->CalcTextSizeA(ih * 0.6f, FLT_MAX, 0, tok).x + ih * 0.6f, ih * 1.25f);
-            return fmaxf(f->CalcTextSizeA(ih * 0.62f, FLT_MAX, 0, tok).x + ih * 0.56f, ih);
-        };
-        if (ov && !padsrc) {  // (.keycap-slot: 4 px in from the end, 12 px to the tabs, centred above an 8 px padding)
-            float ky = bp.y + (item_h - 8 * u - 17 * u) * 0.5f;
-            float lw = ov_keycap(bdl, ImVec2(bp.x + 4 * u, ky), lk, u);
-            float rw = ov_keycap(NULL, ImVec2(0, ky), rk, u);  // (its width)
-            ov_keycap(bdl, ImVec2(bp.x + bw - 4 * u - rw, ky), rk, u);
-            g_tabbar_ends = fmaxf(lw, rw) + 16 * u;
-        } else {
-            if (ov) ih = 17 * u * 1.15f, iy = bp.y + (item_h - 8 * u - ih) * 0.5f;
-            float lw = hint_icon(bdl, ImVec2(bp.x + (ov ? 4 * u : 6 * scale), iy), ih, lk, padsrc, fam, scale);
-            float rw = icon_w(rk);
-            hint_icon(bdl, ImVec2(bp.x + bw - (ov ? 4 * u : 6 * scale) - rw, iy), ih, rk, padsrc, fam, scale);
-            g_tabbar_ends = fmaxf(lw, rw) + (ov ? 16 * u : 18 * scale);
-        }
-    }
+    g_tabbar_ends = menu_bar_ends(bdl, bp, bw, item_h, scale, false);  // (L / R at the ends)
     // the tabs centred between them, fitted: less padding first, then a smaller font (down to 70%)
     float lo = bp.x + g_tabbar_ends, hi = bp.x + bw - g_tabbar_ends, room = hi - lo;
     float textsum = 0;
@@ -2541,14 +2549,19 @@ static const char *prompt_file(const char *tok, int fam) {
     bool lb = !strcmp(tok, "L") || !strcmp(tok, "LB") || !strcmp(tok, "L1");
     bool rb = !strcmp(tok, "R") || !strcmp(tok, "RB") || !strcmp(tok, "R1");
     bool menu = !strcmp(tok, "Menu") || !strcmp(tok, "Options") || !strcmp(tok, "Plus");
+    // (the triggers: the Layout page's own tabs - menu_bar_ends)
+    bool lt = !strcmp(tok, "ZL") || !strcmp(tok, "LT") || !strcmp(tok, "L2");
+    bool rt = !strcmp(tok, "ZR") || !strcmp(tok, "RT") || !strcmp(tok, "R2");
     if (fam == 2) return ok ? "playstation_button_color_cross" : no ? "playstation_button_color_circle" : lb ? "playstation_trigger_l1"
-                       : rb ? "playstation_trigger_r1" : menu ? "playstation5_button_options" : NULL;
+                       : rb ? "playstation_trigger_r1" : menu ? "playstation5_button_options" : lt ? "playstation_trigger_l2"
+                       : rt ? "playstation_trigger_r2" : NULL;
     if (input_pad_is_deck()) return ok ? "steamdeck_button_a" : no ? "steamdeck_button_b" : lb ? "steamdeck_button_l1"
-                                  : rb ? "steamdeck_button_r1" : menu ? "steamdeck_button_options" : NULL;
+                                  : rb ? "steamdeck_button_r1" : menu ? "steamdeck_button_options" : lt ? "steamdeck_button_l2"
+                                  : rt ? "steamdeck_button_r2" : NULL;
     if (fam == 1) return ok ? "xbox_button_color_a" : no ? "xbox_button_color_b" : lb ? "xbox_lb" : rb ? "xbox_rb"
-                       : menu ? "xbox_button_menu" : NULL;
+                       : menu ? "xbox_button_menu" : lt ? "xbox_lt" : rt ? "xbox_rt" : NULL;
     return ok ? "switch_button_a" : no ? "switch_button_b" : lb ? "switch_button_l" : rb ? "switch_button_r"
-         : menu ? "switch_button_plus" : NULL;
+         : menu ? "switch_button_plus" : lt ? "switch_button_zl" : rt ? "switch_button_zr" : NULL;
 }
 float menu_prompt_icon(ImDrawList *dl, ImVec2 at, float h, const char *tok, int fam) {
     return menu_prompt_png(dl, at, h, prompt_file(tok, fam));
@@ -2757,15 +2770,18 @@ static void hint_bar_ov(float scale) {
     ImVec2 at = ImGui::GetCursorScreenPos();
     float w = ImGui::GetContentRegionAvail().x, cy = at.y + 12 * u + 9 * u;
     const char *back = g_sidebar_focused || !g->NavCursorVisible ? "Close" : "Back";
-    const char *items[4][2];
+    const char *items[5][2];
     int n = 0;
+    bool layout = g_tab == 14;  // (the Layout page: its own tabs, the controllers' drawings - controls_ui.mm)
     if (pad) {
         const char *ok = fam == 2 ? "Cross" : "A", *no = fam == 2 ? "Circle" : "B";
         items[n][0] = fam == 2 ? "L1 / R1" : fam == 1 ? "LB / RB" : "L / R", items[n++][1] = "Category";
+        if (layout) items[n][0] = fam == 2 ? "L2 / R2" : fam == 1 ? "LT / RT" : "ZL / ZR", items[n++][1] = "Controller";
         items[n][0] = ok, items[n++][1] = "Select";
         items[n][0] = no, items[n++][1] = back;
     } else {
         items[n][0] = "Q / E", items[n++][1] = "Category";
+        if (layout) items[n][0] = "Z / C", items[n++][1] = "Controller";
         items[n][0] = "Enter", items[n++][1] = "Select";
         items[n][0] = "Left / Right", items[n++][1] = "Change";
         items[n][0] = "Esc", items[n++][1] = back;

@@ -964,24 +964,62 @@ static void text_set(Cpu *c) {
 // animation has played (owner 2026-12-08: going to the End nerve, that animation still showed the window): the End
 // nerve (isEnd's), +0x134 = -1, the actor killed (vtable + 0x10). The End nerve found among GuideMessage's nerves
 // (main + 0xfa3980..) by its execute, `ldr x0, [x1]; b exeEnd` at main + 0xccd80.
-static GuestFn original_guide_appear;
-static uint64_t ga_end_nerve, ga_set_nerve;
+static GuestFn original_guide_appear, original_guide_wait;
+static uint64_t ga_end_nerve, ga_set_nerve, ga_set_text, ga_set_alpha;
+
+// The window's text follows the controls in use while it is shown (owner 2026-12-09: started with the DualSense, then
+// the mouse taken, it still said "slide a finger" with the mouse's icon in it). Run on each frame of its Appear and
+// Wait nerves: the game's own text is kept (+0x158 when it isn't what was put there), and with other controls
+// (kbprompts_resolved, input_ct_aim) the text for them is put there and in its box (GuideMessage::setText), from its
+// first page, with the pages' timers as setupGuideMessage sets them.
+static void guide_text_sync(Cpu *c, uint64_t host) {
+    extern bool ct_text_for_keyboard(const uint16_t *s, size_t n, const uint16_t **out, size_t *out_n);
+    extern int kbprompts_resolved(void), input_ct_aim(void);
+    static struct { uint64_t host, game, shown; int mode; int8_t pages; } win[8];  // (the windows: one or two)
+    static unsigned next;
+    if (!guest_ptr(host, 0x168)) return;
+    uint64_t text = *(uint64_t *)(uintptr_t)(host + 0x158);
+    int mode = kbprompts_resolved() * 4 + input_ct_aim(), k = 0;
+    while (k < 8 && win[k].host != host) k++;
+    // (a text of ours is in this program, not in the game's memory: guest_ptr refuses it - it stopped here after the
+    // first change, and no other came)
+    if (!(k < 8 && text && win[k].shown == text) && !guest_ptr(text, 2)) return;
+    if (k == 8) k = (int)(next++ % 8), win[k].host = host, win[k].shown = 0;
+    bool started = win[k].shown != text;  // (a text the game has just put there: its box has the one for these controls)
+    if (started) win[k].game = win[k].shown = text, win[k].pages = *(int8_t *)(uintptr_t)(host + 0x150);
+    else if (win[k].mode == mode) return;
+    win[k].mode = mode;
+    const uint16_t *ours;
+    size_t n;
+    // (a text of ours: the window's own copy too - its pages (+0x150 count, +0x151 the one shown, +0x160 its start)
+    // were counted in the game's, ours is one page: the game's next pages would follow it)
+    bool mine = ct_text_for_keyboard((const uint16_t *)(uintptr_t)win[k].game, 0x4000, &ours, &n);
+    uint64_t want = mine ? (uint64_t)(uintptr_t)ours : win[k].game;
+    if (want == text) return;
+    *(uint64_t *)(uintptr_t)(host + 0x158) = *(uint64_t *)(uintptr_t)(host + 0x160) = win[k].shown = want;
+    *(int8_t *)(uintptr_t)(host + 0x150) = mine ? 1 : win[k].pages;
+    *(uint8_t *)(uintptr_t)(host + 0x151) = 0;
+    if (started || !ga_set_text || !ga_set_alpha) return;
+    *(int32_t *)(uintptr_t)(host + 0x144) = 0;
+    *(int32_t *)(uintptr_t)(host + 0x148) = *(int32_t *)(uintptr_t)(host + 0x14c) = 12;
+    uint64_t x0 = c->x[0], x1 = c->x[1], lr = c->x[30];
+    c->x[0] = host, c->x[1] = 0xff;
+    guest_call(c, ga_set_alpha);
+    c->x[0] = host, c->x[1] = want;
+    guest_call(c, ga_set_text);
+    c->x[0] = x0, c->x[1] = x1, c->x[30] = lr;
+    static int nlog;
+    if (nlog++ < 16) LOG("[texts] the tutorial shown: its text changed for the controls now in use\n");
+}
+static void guide_wait(Cpu *c) {
+    guide_text_sync(c, guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0);
+    original_guide_wait(c);
+}
 static void guide_appear(Cpu *c) {
     extern bool ct_text_hidden(const uint16_t *s);
     uint64_t host = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0;
     uint64_t text = guest_ptr(host, 0x168) ? *(uint64_t *)(uintptr_t)(host + 0x158) : 0;
-    if (guest_ptr(text, 2) && !ct_text_hidden((const uint16_t *)(uintptr_t)text)) {
-        // (a text of ours: the window's own copy too - its pages (+0x150 count, +0x151 the one shown, +0x160 its start)
-        // were counted in the game's, ours is one page: the game's next pages would follow it)
-        extern bool ct_text_for_keyboard(const uint16_t *s, size_t n, const uint16_t **out, size_t *out_n);
-        const uint16_t *ours;
-        size_t n;
-        if (ct_text_for_keyboard((const uint16_t *)(uintptr_t)text, 0x4000, &ours, &n)) {
-            *(uint64_t *)(uintptr_t)(host + 0x158) = *(uint64_t *)(uintptr_t)(host + 0x160) = (uint64_t)(uintptr_t)ours;
-            *(int8_t *)(uintptr_t)(host + 0x150) = 1;
-            *(uint8_t *)(uintptr_t)(host + 0x151) = 0;
-        }
-    }
+    if (!guest_ptr(text, 2) || !ct_text_hidden((const uint16_t *)(uintptr_t)text)) guide_text_sync(c, host);
     if (!guest_ptr(text, 2) || !ct_text_hidden((const uint16_t *)(uintptr_t)text)) { original_guide_appear(c); return; }
     uint64_t lr = c->x[30];
     c->x[0] = host, c->x[1] = ga_end_nerve;
@@ -1012,6 +1050,15 @@ static void guide_appear_install(Module *m) {
     bool ap_ok = aw[3] == 0xf9400033u && ap < appear + 0x1000 && ap > appear;
     if (ga_end_nerve && ap_ok && (original_guide_appear = dispatch_lookup(ap)))
         hle_override(ap, guide_appear, "Captain Toad: tutorials not shown with the keyboard and mouse");
+    // (the Wait nerve's execute, main + 0xccd90: `ldr x0, [x1]; b exeWait`)
+    uint64_t wt = m->base + 0xccd90, wait = loader_find_symbol("_ZN12GuideMessage7exeWaitEv");
+    const uint32_t *ww = (const uint32_t *)(uintptr_t)wt;
+    ga_set_text = loader_find_symbol("_ZN12GuideMessage7setTextEPKDs");
+    ga_set_alpha = loader_find_symbol("_ZN12GuideMessage8setAlphaEh");
+    if (wait && ww[0] == 0xf9400020u && (ww[1] >> 26) == 0x05 && wt + 4 + (int64_t)((int32_t)(ww[1] << 6) >> 6) * 4 == wait &&
+        (original_guide_wait = dispatch_lookup(wt)))
+        hle_override(wt, guide_wait, "Captain Toad: the tutorial shown follows the controls in use");
+    LOG("[ct] hooks: the tutorial shown %s\n", original_guide_wait ? "follows the controls" : "keeps its text (Wait nerve differs)");
     LOG("[ct] hooks: hidden tutorials %s\n", original_guide_appear ? "on" : "off (GuideMessage's nerves not found)");
 }
 

@@ -52,6 +52,7 @@ static float g_u = 2;
 static std::string g_row_def, g_def_hover, g_def_focus, g_def_shown, g_def_first;
 static int g_seg_n, g_seg_i;
 static bool g_first_section;
+static bool g_first_row;  // (the page's first row not drawn yet: opt_begin)
 static float g_rows_sy, g_rows_smax, g_rows_h;
 static float g_ctl_x0, g_ctl_x1;
 void opt_indent(int step) { g_indent = g_indent + step < 0 ? 0 : g_indent + step; }
@@ -106,6 +107,7 @@ void opt_begin(const char *id, float scale) {
         ImGui::PopStyleVar();
     }
     g_first_section = true;
+    g_first_row = true;
     g_desc_first.clear(), g_title_first.clear(), g_def_first.clear();
 }
 
@@ -196,6 +198,16 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
     bool off = g_next_disabled;  // (greyed out: still selectable, so its description shows, but it can't change)
     g_next_disabled = false;
     bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
+    // The page's first row selected with the controller or the keys: the page at its top (owner 2026-12-09: going up
+    // from the bottom, the nav scrolled only as far as the row, its heading and the bindings' legend above it stayed
+    // out of view - also once Up went on to the tabs)
+    if (g_first_row) {
+        static int frames;  // (as it comes to the row, a few frames - the nav's own scroll comes a frame later -: the
+                            // mouse wheel still scrolls the page after)
+        frames = !foc ? 4 : frames > 0 ? frames - 1 : 0;
+        if (foc && frames > 0 && ImGui::GetScrollY() > 0) ImGui::SetScrollY(0);
+        g_first_row = false;
+    }
     g_last_row_focused = ImGui::IsItemFocused();
     if (g_last_row_focused) g_row_focus_id = ImGui::GetItemID();  // (opt_end's recorder: a row logs itself)
     bool blocked = ImGui::GetFrameCount() <= g_lr_block_until;

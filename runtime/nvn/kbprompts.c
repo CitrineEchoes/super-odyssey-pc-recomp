@@ -336,12 +336,19 @@ int kbprompts_resolved(void) {
            st == STYLE_PLAYSTATION ? PROMPTS_PLAYSTATION : PROMPTS_SWITCH;
 }
 
+// The DualSense aiming the cursor with its touchpad (Accessibility > "Move the cursor with", hle/input.c input_ct_aim):
+// the console's picture - the touch screen, the game's touch - is the touchpad then (owner 2026-12-09)
+static bool ds_touchpad(void) {
+    extern int input_ct_aim(void);
+    return input_ct_aim() == 2;
+}
 static uint8_t *g_orig;  // (below: the text font's sheet as the game uploaded it)
 uint32_t kbprompts_generation(void) {
     uint32_t h = 2166136261u;  // the bindings' signature: a rebind redraws the icons
     for (int i = 0; i < BIND_KEY_COUNT; i++) h = (h ^ (uint16_t)g_bind_key[i]) * 16777619u;
     for (int i = 0; i < BIND_PAD_COUNT; i++) h = (h ^ (uint16_t)bind_prompt_host(i)) * 16777619u;
-    h = (h ^ (uint32_t)(cur && g_orig) ^ (uint32_t)(g_title_px != NULL) << 1) * 16777619u;  // (the text font's sheet known: the title menu's words redrawn in it)
+    h = (h ^ (uint32_t)(cur && g_orig) ^ (uint32_t)(g_title_px != NULL) << 1 ^
+         (uint32_t)(wanted_style() == STYLE_PLAYSTATION && ds_touchpad()) << 2) * 16777619u;  // (the text font's sheet known: the title menu's words redrawn in it)
     return (h << 2 | (uint32_t)wanted_style()) | 0x80000000u;
 }
 
@@ -831,10 +838,11 @@ static bool stick_letter(Canvas *c, int g, Inner *in) {
 
 // ---- the DualSense's icons: Kenney's Input Prompts 1.5 (CC0, runtime/ui/prompts, the 128 px "Double" set; owner
 // 2026-12-08), drawn as the font's own: what is opaque dark (INK), what it encloses light (MID), the light border
-// round it (outline). The game's icon outlined (U+E0A0..) takes Kenney's _outline picture, filled (U+E0E0..) the
-// solid one; the d-pad always the outlined one (its pressed arm filled, the others hollow).
+// round it (outline). Always Kenney's _outline picture, whatever the game's icon was - a ring (U+E0A0..), a solid disc
+// (U+E0E0..) or a guide balloon's (owner 2026-12-09). The exceptions are named where they are: a button with one
+// picture only (kenney_name), the balloons' touchpad (pic_apply).
 typedef struct { char name[48]; float *a; int w, h; } KPic;  // (a: alpha 0..1, cut to its opaque part)
-static KPic g_kpic[64];  // (each name once: some 45 now)
+static KPic g_kpic[160];  // (each name once)
 static int g_nkpic;
 static const KPic *kenney_pic(const char *name) {
     for (int i = 0; i < g_nkpic; i++)
@@ -869,7 +877,8 @@ static const KPic *kenney_pic(const char *name) {
 }
 
 // Kenney's picture for the DualSense's button `host` (NULL: none, the drawn icon stays)
-static const char *kenney_name(int host, bool filled, char *buf, size_t n) {
+static const char *kenney_name(int host, char *buf, size_t n) {
+    bool outline = true;
     const char *base;
     switch (host) {
     case SDL_GAMEPAD_BUTTON_SOUTH: base = "playstation_button_cross"; break;
@@ -884,19 +893,19 @@ static const char *kenney_name(int host, bool filled, char *buf, size_t n) {
     case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: base = "playstation_trigger_r1"; break;
     case PADB_LTRIGGER: base = "playstation_trigger_l2"; break;
     case PADB_RTRIGGER: base = "playstation_trigger_r2"; break;
-    case SDL_GAMEPAD_BUTTON_DPAD_UP: base = "playstation_dpad_up", filled = false; break;
-    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: base = "playstation_dpad_down", filled = false; break;
-    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: base = "playstation_dpad_left", filled = false; break;
-    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: base = "playstation_dpad_right", filled = false; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: base = "playstation_dpad_up"; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: base = "playstation_dpad_down"; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: base = "playstation_dpad_left"; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: base = "playstation_dpad_right"; break;
     case SDL_GAMEPAD_BUTTON_MISC1: base = "playstation5_button_mute"; break;
-    case SDL_GAMEPAD_BUTTON_TOUCHPAD: base = "playstation5_touchpad_press", filled = true; break;  // (one picture only)
+    case SDL_GAMEPAD_BUTTON_TOUCHPAD: base = "playstation5_touchpad_press", outline = false; break;  // (one picture only)
     case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: base = "playstation5_elite_rb"; break;  // (the DualSense Edge's back buttons)
     case SDL_GAMEPAD_BUTTON_LEFT_PADDLE1: base = "playstation5_elite_lb"; break;
     case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2: base = "playstation5_elite_fn_r"; break;  // (its Fn buttons)
     case SDL_GAMEPAD_BUTTON_LEFT_PADDLE2: base = "playstation5_elite_fn_l"; break;
     default: return NULL;  // (the PS button: no picture, its name in the ring)
     }
-    snprintf(buf, n, "%s%s", base, filled ? "" : "_outline");
+    snprintf(buf, n, "%s%s", base, outline ? "_outline" : "");
     return buf;
 }
 
@@ -980,20 +989,21 @@ static bool kenney_icon_named(Canvas *c, int g, const char *name, bool whole_wid
     free(L);
     return ok;
 }
-static bool kenney_icon(Canvas *c, int g, int host, bool filled) {
+static bool kenney_icon(Canvas *c, int g, int host) {
     char name[64];
-    return kenney_name(host, filled, name, sizeof name) && kenney_icon_named(c, g, name, false);
+    return kenney_name(host, name, sizeof name) && kenney_icon_named(c, g, name, false);
 }
 
-// The controller's icon for Switch button `slot` in glyph g's cell: false where the game's own stays. filled: the
-// game's icon is a solid disc (U+E0E0..), not a ring
-static bool draw_pad_icon(Canvas *c, int g, int slot, int style, bool filled) {
+// The controller's icon for Switch button `slot` in glyph g's cell: false where the game's own stays
+static bool draw_pad_icon(Canvas *c, int g, int slot, int style) {
     Inner in;
     if (style == STYLE_PLAYSTATION && slot >= SLOT_LS_TILT) {  // (Kenney's sticks, the DualSense, its L1 / R1)
         if (slot == SLOT_LS_TILT || slot == SLOT_RS_TILT)
             return kenney_icon_named(c, g, slot == SLOT_LS_TILT ? "playstation_stick_l" : "playstation_stick_r", false);
+        if (slot == SLOT_CONSOLE_PIC && ds_touchpad())  // (outlined, as the tutorials' icons below; no finger: "slide on it")
+            return kenney_icon_named(c, g, "playstation5_touchpad_outline", true);
         if (slot == SLOT_PAD_PIC || slot == SLOT_CONSOLE_PIC) return kenney_icon_named(c, g, "controller_playstation5", true);
-        return kenney_icon(c, g, slot == SLOT_SL ? SDL_GAMEPAD_BUTTON_LEFT_SHOULDER : SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, filled);
+        return kenney_icon(c, g, slot == SLOT_SL ? SDL_GAMEPAD_BUTTON_LEFT_SHOULDER : SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     }
     if (slot > SLOT_RS_TILT) return false;
     if (slot >= SLOT_LS_TILT) {  // a stick: Xbox LS / RS in the ring
@@ -1004,7 +1014,7 @@ static bool draw_pad_icon(Canvas *c, int g, int slot, int style, bool filled) {
     }
     int host = bind_prompt_host(slot);
     if (host < 0) return false;
-    if (style == STYLE_PLAYSTATION && kenney_icon(c, g, host, filled)) return true;
+    if (style == STYLE_PLAYSTATION && kenney_icon(c, g, host)) return true;
     if ((slot == BIND_LSTICK || slot == BIND_RSTICK) && stick_letter(c, g, &in)) {
         pad_mark(c, in, host, style);
         return true;
@@ -1342,9 +1352,7 @@ static void build(uint32_t gen, uint32_t wb, uint32_t hb, uint8_t *out) {
         if (slot >= BIND_LEFT && slot <= BIND_DOWN && style == STYLE_XBOX) continue;  // (the d-pad: the game's with Xbox icons)
         uint32_t x0 = (uint32_t)g % cur->cols * sw, y0 = (uint32_t)g / cur->cols * sh;  // (y from the top)
         if (x0 + sw > W || y0 + sh > H) continue;
-        uint32_t code = cur->map[m].code;
-        bool filled = (code >= 0xE0E0 && code <= 0xE0FF) || (code >= 0xE100 && code <= 0xE10F);  // (solid discs)
-        bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style, filled);
+        bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style);
         if (!ok) continue;
         for (uint32_t y = 0; y < sh; y++)
             for (uint32_t x = 0; x < sw; x++) {
@@ -1512,7 +1520,7 @@ static void nx_apply(uint8_t *blocks, uint32_t wb, uint32_t hb) {
         if (style == STYLE_XBOX && slot >= BIND_LEFT && slot <= BIND_DOWN) continue;  // (Xbox's d-pad: the game's; the DualSense's a cross)
         uint32_t x0 = (uint32_t)g % nx.ref.cols * sw, y0 = (uint32_t)g / nx.ref.cols * sh;  // (y from the top)
         if (x0 + sw > W || y0 + sh > H) continue;
-        bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style, false);
+        bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style);
         if (!ok) continue;
         for (uint32_t y = 0; y < sh; y++)
             for (uint32_t x = 0; x < sw; x++) {
@@ -2035,13 +2043,18 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
         // the guide balloons' ZR (point and touch) with the mouse camera: the left click, as the tutorials say
         bool click = style == STYLE_KEYBOARD && !strcmp(k_pics[k].name, "SKPBalloonIcon_ZR^t");
         if (click && pic_kenney(&c, cover, "mouse_left_outline")) drawn = kenney = true;
+        // (an exception to the outlined ones) ... and with the DualSense's touchpad moving the cursor: the touchpad coloured, a white hand on it (its press
+        // touches; owner 2026-12-09). Made from Kenney's playstation5_touchpad and _touch: the hand cut out, a rim round it
+        else if (style == STYLE_PLAYSTATION && ds_touchpad() && !strcmp(k_pics[k].name, "SKPBalloonIcon_ZR^t") &&
+                 pic_kenney(&c, cover, "playstation5_touchpad_hand"))
+            drawn = kenney = true;
         else if (style == STYLE_KEYBOARD) {
             if (g_bind_key[slot] && pic_kenney(&c, cover, kenney_key_name(g_bind_key[slot], name, sizeof name)))
                 drawn = kenney = true;
             else if (g_bind_key[slot]) square_frame(&c, cover), key_mark(&c, in, g_bind_key[slot]), drawn = true;
         } else {
             int host = bind_prompt_host(slot);
-            if (host >= 0 && style == STYLE_PLAYSTATION && pic_kenney(&c, cover, kenney_name(host, false, name, sizeof name)))
+            if (host >= 0 && style == STYLE_PLAYSTATION && pic_kenney(&c, cover, kenney_name(host, name, sizeof name)))
                 drawn = kenney = true;
             else if (host >= 0) pad_mark(&c, in, host, style), drawn = true;
         }

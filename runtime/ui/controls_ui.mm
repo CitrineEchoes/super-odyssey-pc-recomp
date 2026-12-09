@@ -372,7 +372,9 @@ extern "C" void controls_bind_rows(void) {
         {"Left stick", {BIND_LSTICK, BIND_LS_UP, BIND_LS_DOWN, BIND_LS_LEFT, BIND_LS_RIGHT}},
         {"Right stick", {BIND_RSTICK, BIND_RS_UP, BIND_RS_DOWN, BIND_RS_LEFT, BIND_RS_RIGHT}},
     };
-    static int side[BIND_KEY_COUNT];
+    // one column for every row (owner 2026-12-09: Up / Down stay in the controller's or the keyboard's column); the
+    // sticks' rows (a key only) don't change it
+    static int side;
     for (const Group &g : groups) {
         opt_section(g.name);
         for (int slot : g.slots) {
@@ -389,8 +391,11 @@ extern "C" void controls_bind_rows(void) {
                               : "Left / right choose the controller or the keyboard; A (or a click) changes it: then press "
                                 "the new button, key or mouse button. Esc, or 5 seconds without a press, cancels. A button "
                                 "already in use is taken from the other input, which is left unassigned."));
-            if (opt_bind(bind_input_name(slot), desc, def.c_str(), &side[slot], stick, bind_slot_draw, (void *)(intptr_t)slot)) {
-                int dev = side[slot] ? BIND_DEV_KEY : BIND_DEV_PAD;
+            int row_side = stick ? 1 : side;
+            bool pick = opt_bind(bind_input_name(slot), desc, def.c_str(), &row_side, stick, bind_slot_draw, (void *)(intptr_t)slot);
+            if (!stick) side = row_side;
+            if (pick) {
+                int dev = row_side ? BIND_DEV_KEY : BIND_DEV_PAD;
                 if (g_cap_dev == dev && g_cap_slot == slot) bind_capture_cancel();
                 else bind_capture_begin(dev, slot);
             }
@@ -845,6 +850,7 @@ static const char *lv_stick_keys(bool left) {
 }
 
 extern "C" int kbprompts_resolved(void);  // runtime/nvn/kbprompts.c (the PROMPTS_* shown now)
+float menu_bar_ends(ImDrawList *dl, ImVec2 at, float w, float h, float scale, bool trig);  // menu.mm (the tab bar's ends)
 extern "C" void controls_layout_page(void) {
     ImGuiIO &io = ImGui::GetIO();
     ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -856,6 +862,12 @@ extern "C" void controls_layout_page(void) {
     static int picked = -1;
     int style = picked >= 0 ? picked : kbprompts_resolved() == PROMPTS_KEYBOARD ? LS_KEYBOARD
                                      : deck || fam_pad == 1 ? LS_XBOX : fam_pad == 2 ? LS_DUALSENSE : LS_JOYCON;
+    {   // ZL / ZR (L2 / R2, LT / RT) or Z / C: the next / previous drawing (the picker's bar, below)
+        bool busy = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+        int step = busy ? 0 : ImGui::IsKeyPressed(ImGuiKey_GamepadR2, false) || ImGui::IsKeyPressed(ImGuiKey_C, false) ? 1
+                            : ImGui::IsKeyPressed(ImGuiKey_GamepadL2, false) || ImGui::IsKeyPressed(ImGuiKey_Z, false) ? -1 : 0;
+        if (step) picked = style = (style + step + LS_COUNT) % LS_COUNT;
+    }
     g_lv_kb = style == LS_KEYBOARD;
     int fam = style == LS_XBOX ? 1 : style == LS_DUALSENSE ? 2 : 0;  // (its button pictures and names)
     bool deck_pics = deck && style == LS_XBOX;
@@ -903,7 +915,7 @@ extern "C" void controls_layout_page(void) {
     // ---- the cards' buttons and the controller's cursor: submitted first, so going into the page lands on a card
     static int active = 2;  // (the mockup starts on Walk)
     if (hidden[active]) active = 2;
-    float sw = fminf(avail.x, 1020 * u), top_h = 26 * u, strip_h = 30 * u, gap = 8 * u;
+    float sw = fminf(avail.x, 1020 * u), top_h = 44 * u, strip_h = 30 * u, gap = 8 * u;  // (top_h: the picker's bar)
     sw = fminf(sw, (avail.y - top_h - strip_h - gap) * 1000 / 410);
     float sh = sw * 0.41f, s = sw / 1000;
     float body_y = p0.y + top_h, body_h = avail.y - top_h;
@@ -988,30 +1000,43 @@ extern "C" void controls_layout_page(void) {
         return false;
     };
 
-    // ---- the picker (.scheme-switcher): which drawing
+    // ---- the picker: which drawing, as a bar of tabs the page's whole width like the menu's own (owner 2026-12-09: a
+    // submenu, switched with ZL / ZR - L2 / R2, LT / RT - or Z / C, or a click); not in the controller's cursor's way
     {
         static const char *const names[LS_COUNT] = {"Asymmetric (Xbox-style)", "Symmetric (DualSense-style)", "Split (Joy-Con-style)",
                                                     "Keyboard and Mouse"};
-        float fs = 11.5f * u, x = p0.x + avail.x, y = p0.y;
-        for (int k = LS_COUNT - 1; k >= 0; k--) {
-            const char *t = tr(names[k]);
-            float w = ov_text_w(f, fs, t, 0.04f) + 20 * u, h = fs + 10 * u;
-            x -= w;
-            ImVec2 a(x, y), b(x + w, y + h);
+        float bar_h = 30 * u, ends = menu_bar_ends(dl, p0, avail.x, bar_h, u, true);
+        float lo = p0.x + ends, colw = (avail.x - 2 * ends) / LS_COUNT, fs = 13 * u;
+        char up[LS_COUNT][64];
+        for (int k = 0; k < LS_COUNT; k++) {  // (the names in capitals, fitted down to 70%, as the menu's tabs)
+            snprintf(up[k], sizeof up[k], "%s", tr(names[k]));
+            for (char *c = up[k]; *c; c++) *c = (char)toupper((unsigned char)*c);
+            float tw = ov_text_w(f, 13 * u, up[k], 0.06f);
+            if (tw > colw - 16 * u && tw > 0) fs = fminf(fs, fmaxf(0.7f * 13 * u, 13 * u * (colw - 16 * u) / tw));
+        }
+        for (int k = 0; k < LS_COUNT; k++) {
+            ImVec2 a(lo + k * colw, p0.y), b(a.x + colw, p0.y + bar_h);
             ImGui::SetCursorScreenPos(a);
             ImGui::PushID(100 + k);
-            if (ImGui::InvisibleButton("##style", ImVec2(w, h), ImGuiButtonFlags_EnableNav)) picked = k;
-            bool hov = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible);
+            if (ImGui::InvisibleButton("##style", ImVec2(colw, bar_h))) picked = style = k;  // (no nav: L2 / R2)
+            bool hov = ImGui::IsItemHovered();
             ImGui::PopID();
             bool on = k == style;
-            dl->AddRectFilled(a, b, on ? ov_col(OV_ACCENT, 0.18f) : ov_col(255, 255, 255, hov ? 0.08f : 0.03f));
-            dl->AddRect(a, b, on ? ov_col(OV_ACCENT) : ov_col(255, 255, 255, hov ? 0.4f : 0.16f), 0, 0, ln);
-            ov_text(dl, f, fs, ImVec2(a.x + 10 * u, a.y + 5 * u), on ? ov_col(255, 255, 255) : ov_col(180, 183, 190), t, 0.04f, on);
-            x -= 6 * u;
+            ImU32 sep = ov_col(255, 255, 255, 0.22f);  // (.tab-btn: a hairline on its left, the last one's right)
+            dl->AddRectFilled(ImVec2(a.x, a.y + 3 * u), ImVec2(a.x + ln, b.y - 10 * u), sep);
+            if (k == LS_COUNT - 1) dl->AddRectFilled(ImVec2(b.x - ln, a.y + 3 * u), ImVec2(b.x, b.y - 10 * u), sep);
+            if (on) {  // (white over an orange glow, an orange line under it)
+                float ym = b.y - bar_h * 0.58f;
+                ImU32 a28 = ov_col(OV_ACCENT, 0.28f), a06 = ov_col(OV_ACCENT, 0.06f), a0 = ov_col(OV_ACCENT, 0);
+                dl->AddRectFilledMultiColor(ImVec2(a.x, ym), b, a06, a06, a28, a28);
+                dl->AddRectFilledMultiColor(a, ImVec2(b.x, ym), a0, a0, a06, a06);
+                dl->AddRectFilled(ImVec2(a.x, b.y - 2 * u), b, ov_col(OV_ACCENT));
+            }
+            float tw = ov_text_w(f, fs, up[k], 0.06f);
+            ov_text(dl, f, fs, ImVec2(a.x + (colw - tw) * 0.5f, a.y + (bar_h - 8 * u - fs) * 0.5f),
+                    on || hov ? ov_col(255, 255, 255) : ov_col(167, 169, 173), up[k], 0.06f);
         }
-        const char *t = tr("Layout:");
-        float fs2 = 12 * u, w = f->CalcTextSizeA(fs2, FLT_MAX, 0, t).x;
-        ov_text(dl, f, fs2, ImVec2(x - w, y + (fs + 10 * u - fs2) * 0.5f), ov_col(154, 156, 161), t);
+        dl->AddRectFilled(ImVec2(p0.x, p0.y + bar_h), ImVec2(p0.x + avail.x, p0.y + bar_h + ln), ov_col(255, 255, 255, 0.22f));
     }
 
     // ---- the controller

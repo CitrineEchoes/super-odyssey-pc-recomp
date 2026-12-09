@@ -75,6 +75,53 @@ static const Ours k_ours[] = {
 };
 #define NOURS (int)(sizeof k_ours / sizeof *k_ours)
 
+// The DualSense moving the cursor with its touchpad (owner 2026-12-09: the tutorials told of the gyro and the touch
+// screen): a finger slid on it moves the cursor, pressing it touches there (as R2 / ZR), the turnip cannon and the
+// minecart aim with it (hle/input.c input_ct_aim 2, captain_toad.c). TP, the console's picture, is drawn as the
+// touchpad then (nvn/kbprompts.c ds_touchpad). Our own words, by k_ours' labels; one not listed: the game's text.
+#define TP u"\ue121"
+#define R2 u"\ue0a7"
+#define R3 u"\ue0c5"
+typedef struct { const char *label; const char16_t *es, *en; } Touchpad;
+static const Touchpad k_touchpad[] = {
+    {"TruckRide", u"Desliza el dedo por " TP u" para apuntar.", u"Slide a finger on " TP u" to aim."},
+    {"LauncherNormalGuide", u"Desliza el dedo por " TP u" para apuntar.", u"Slide a finger on " TP u" to aim."},
+    {"TouchRotatePanelGuide", u"Con el cursor sobre la llave, mantén " R2 u"\ny desliza el dedo por " TP u" para girarla.",
+     u"With the cursor on the key, hold " R2 u"\nand slide a finger on " TP u" to turn it."},
+    {"TouchRotatePanelGuide_Tabletop", u"Con el cursor sobre la llave, mantén " R2 u"\ny desliza el dedo por " TP u" para girarla.",
+     u"With the cursor on the key, hold " R2 u"\nand slide a finger on " TP u" to turn it."},
+    {"GuideMessage_TouchReminder", u"Lleva el cursor con " TP u" y presiónalo sobre los enemigos\npara molestarlos o sobre algunos objetos para moverlos.",
+     u"Move the cursor with " TP u" and press it on enemies\nto bother them or on some objects to move them."},
+    {"GuideMessage_TouchReminder_DualJoy", u"Lleva el cursor con " TP u" y presiónalo sobre los enemigos\npara molestarlos o sobre algunos objetos para moverlos.",
+     u"Move the cursor with " TP u" and press it on enemies\nto bother them or on some objects to move them."},
+    {"TouchPointer", u"Desliza el dedo por " TP u" para llevar el cursor\na un objeto y presiona " TP u" o " R2 u"." PAGE
+     u"Si lo pierdes de vista, " R3 u" lo vuelve a poner\nen el centro de la pantalla.",
+     u"Slide a finger on " TP u" to bring the cursor\nto an object, then press " TP u" or " R2 u"." PAGE
+     u"Lost it? " R3 u" puts it back\nin the middle of the screen."},
+    {"TouchHandheld", u"Lleva el cursor a un objeto con " TP u"\ny presiónalo para moverlo.",
+     u"Bring the cursor to an object with " TP u"\nand press it to move the object."},
+    {"AmiiboHideAndSeekTutorial",
+     u"Toad pixelado está escondido en este nivel.\nBúscalo, pon el cursor sobre él y presiona " TP u"." PAGE
+     u"En esta búsqueda no se guardan los objetos\nni las monedas que consigas.",
+     u"Pixel Toad is hiding somewhere in this level.\nFind him, put the cursor on him and press " TP u"." PAGE
+     u"Items and coins you collect here aren't saved."},
+    {"ShowTouchPage", u"Pon el cursor sobre una página y presiona " TP u"\npara pasarla, o sobre su borde para ir a ella.",
+     u"Put the cursor on a page and press " TP u"\nto turn it, or on its edge to jump to it."},
+    {"ShowTutorial2", u"Consejo: lleva el cursor con " TP u" y presiónalo\nsobre los enemigos para molestarlos\no sobre algunos objetos para moverlos.",
+     u"Tip: move the cursor with " TP u" and press it\non enemies to bother them\nor on some objects to move them."},
+    {"ShowTouchControls", u"Consejo: lleva el cursor con " TP u" y presiónalo\nsobre los enemigos para molestarlos\no sobre algunos objetos para moverlos.",
+     u"Tip: move the cursor with " TP u" and press it\non enemies to bother them\nor on some objects to move them."},
+    {"OpenPixelToad", u"¡Ya puedes jugar a las escondidas\ncon Toad pixelado! Pon el cursor sobre\nsu icono y presiona " TP u" para empezar.",
+     u"You can now play hide-and-seek\nwith Pixel Toad! Put the cursor on\nhis icon and press " TP u" to start."},
+    {"WindowConfirmGyro_GyroControl1", u"En la vagoneta, desliza el dedo\npor " TP u" para apuntar.",
+     u"On a minecart, slide a finger\non " TP u" to aim."},
+};
+static const Touchpad *touchpad_text(const char *label) {
+    for (size_t i = 0; i < sizeof k_touchpad / sizeof *k_touchpad; i++)
+        if (!strcmp(k_touchpad[i].label, label)) return &k_touchpad[i];
+    return NULL;
+}
+
 // Texts changed with any icons, in every language: the title menu's VR button opens the options menu (owner
 // 2026-12-09, hle/captain_toad.c vr_to_menu) - its label says so. Our own words, in each language's capitals or not
 // as its other buttons are; a language not listed: English.
@@ -248,18 +295,26 @@ bool ct_text_for_keyboard(const uint16_t *s, size_t n, const uint16_t **out, siz
         *out = (const uint16_t *)t, *out_n = len;
         return true;
     }
-    if (kbprompts_resolved() != PROMPTS_KEYBOARD) return false;
+    extern int input_ct_aim(void);
+    bool kb = kbprompts_resolved() == PROMPTS_KEYBOARD;
+    bool tp = !kb && kbprompts_resolved() == PROMPTS_PLAYSTATION && input_ct_aim() == 2;  // (the touchpad's: k_touchpad)
+    if (!kb && !tp) return false;
     for (int i = 0; i < g_nknown; i++) {
         if (g_known[i].hash != h || g_known[i].ours >= NOURS) continue;
         const Ours *o = &k_ours[g_known[i].ours];
         int lang = k_langs[g_known[i].lang].ours;
         const char16_t *t = lang == 0 ? o->es : lang == 1 ? o->en : NULL;
+        if (tp) {
+            const Touchpad *k = touchpad_text(o->label);
+            t = !k ? NULL : lang == 0 ? k->es : lang == 1 ? k->en : NULL;
+        }
         static uint64_t logged[64];
         bool seen = false;
         for (int k = 0; k < 64 && logged[k] && !seen; k++) seen = logged[k] == h;
         if (!seen) {
             for (int k = 0; k < 64; k++) if (!logged[k]) { logged[k] = h; break; }
-            LOG("[texts] %s (%s): %s\n", o->label, k_langs[g_known[i].lang].dir, t ? "our keyboard / mouse text" : "the game's");
+            LOG("[texts] %s (%s): %s\n", o->label, k_langs[g_known[i].lang].dir,
+                !t ? "the game's" : tp ? "our touchpad text" : "our keyboard / mouse text");
         }
         if (!t) return false;
         size_t len = 0;
