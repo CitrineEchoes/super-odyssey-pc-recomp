@@ -1,7 +1,7 @@
 // The render thread: the game's command lists are translated to the GPU API here, while the game's thread goes on
 // with its next frame - as the Switch's GPU works through a queue while the CPU runs ahead, and as emulators run their
 // GPU on a thread of its own. Translated on the submitting thread, the lists cost the game ~4.6 of its ~5.4 ms a frame
-// in the Sand Kingdom (Ryzen 9700X, ~1700 draws): on 4-core handhelds (Steam Deck) the game fell to 30-35 fps.
+// in the Sand Kingdom (Ryzen 9700X, ~1700 draws): on 4-core handheld PCs the game fell to 30-35 fps.
 //
 // In order on the thread: lists (nvnQueueSubmitCommands), the queue's fences (their GPU submission is known once the
 // lists before them are translated), the frame's end and its present. The game waits for the thread where it needs its
@@ -206,7 +206,7 @@ static void *render_thread(void *arg) {
         RqItem it = q[q_head % RQ_N];
         pthread_mutex_unlock(&q_mx);
         // CTOAD_LOG_RENDER_TIME=1: its work per frame (the lists' translation and submission; the frame hand-over; the
-        // present, which waits for the window) - with CTOAD_LOG_GAME_TIME, what a frame costs the CPU (Steam Deck)
+        // present, which waits for the window) - with CTOAD_LOG_GAME_TIME, what a frame costs the CPU (handheld PC)
         static int rt_log = -1;
         static uint64_t rt_ns[3];
         static int rt_n;
@@ -285,8 +285,8 @@ uint64_t rq_push(int type, void *p, uint64_t a) {
 }
 
 // The game's poison checks (PaintObj) ask for the paint map as the GPU has it. Queued behind everything, the ask made
-// the game thread wait until the render thread had worked through the whole of the last frame's lists - on a Steam
-// Deck ~7 ms a frame, the two threads then running one after the other (the owner's Wooded Kingdom recording there:
+// the game thread wait until the render thread had worked through the whole of the last frame's lists - on a handheld
+// PC ~7 ms a frame, the two threads then running one after the other (the owner's Wooded Kingdom recording there:
 // 36-61 FPS with every other wait gone, a locked 60 with the readback off). The ask only needs what may write a
 // paint map to be done: the render thread looks through the queued lists for that (renderer_paint_last_writer),
 // runs the ask right after the last such item - and not while CPU edits handed back still wait to be uploaded -

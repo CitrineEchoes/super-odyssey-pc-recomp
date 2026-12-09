@@ -236,7 +236,7 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
     int seg_n = g_seg_n, seg_i = g_seg_i;  // (a choice: its segments)
     g_seg_n = 0;
     if (foc || (g_ov && ImGui::IsItemFocused())) g_desc_focus = desc ? desc : "", g_title_focus = label, g_def_focus = def_txt;
-    if (foc) {  // (diagnosis 2026-11-21: the menu opened on its last option on a Steam Deck - which row the cursor lands on)
+    if (foc) {  // (diagnosis 2026-11-21: the menu opened on its last option on a handheld PC - which row the cursor lands on)
         static std::string last;
         static int nlog;
         if (last != label && nlog++ < 300) LOG("[menufocus] %s (ImGui frame %d)\n", label, ImGui::GetFrameCount());

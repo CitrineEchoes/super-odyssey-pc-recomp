@@ -34,9 +34,9 @@
 // cost nothing (MAP_NORESERVE: the 12 GB window doesn't count against overcommit).
 // The guest heap in huge pages (2 MB, transparent huge pages): the renderer imports the heap as one GPU buffer
 // (nvn/vulkan/exec.c gmem_import), and the amdgpu kernel driver walks such an imported range page by page on every
-// submission - 3.1 GB in 4 KB pages took 4.3 ms per submission on a Steam Deck, 45% of the render thread. madvise lets
+// submission - 3.1 GB in 4 KB pages took 4.3 ms per submission on a handheld PC, 45% of the render thread. madvise lets
 // the kernel assemble huge pages there (by default it only does where asked). CTOAD_THP=0: as before.
-// madvise alone isn't enough when memory is fragmented: a Steam Deck session had 96 MB of huge pages in all and
+// madvise alone isn't enough when memory is fragmented: a handheld PC session had 96 MB of huge pages in all and
 // ~3 ms per submission. A thread of its own asks the kernel to assemble the heap's used part into huge pages
 // (MADV_COLLAPSE, Linux 6.1+: it compacts memory to do it), now and then - 20 s after start, then every 60 s.
 #ifndef MADV_COLLAPSE
@@ -242,7 +242,7 @@ static void require_cpu(void) {}
 
 // Freed memory handed back to the system every 30 s (a low-priority thread): glibc keeps what was freed in its arenas
 // for reuse, and the game's area loads free and allocate in bursts across many threads - the process's memory in RAM
-// crept up ~25 MB a minute on a Steam Deck with nothing in use (2026-11-16). CTOAD_HEAP_TRIM=0 turns it off; each
+// crept up ~25 MB a minute on a handheld PC with nothing in use (2026-11-16). CTOAD_HEAP_TRIM=0 turns it off; each
 // trim's time is logged the first few times.
 uint64_t plat_heap_held_bytes(void);
 static void *heap_trim_thread(void *arg) {
@@ -262,7 +262,7 @@ static void *heap_trim_thread(void *arg) {
 
 void plat_init(void) {
     // (4 malloc arenas, not up to 8 per core: the game's many threads spread freed memory over up to 32 arenas, which
-    // kept growing in RAM over a session on a Steam Deck; with 4 their memory stayed flat, FPS unchanged - 2026-11-16.
+    // kept growing in RAM over a session on a handheld PC; with 4 their memory stayed flat, FPS unchanged - 2026-11-16.
     // MALLOC_ARENA_MAX set in the environment wins.)
     if (!getenv("MALLOC_ARENA_MAX")) mallopt(M_ARENA_MAX, 4);
     log_to_file_without_terminal();
@@ -275,16 +275,6 @@ void plat_init(void) {
 }
 
 // (inside an AppImage: the binary in its mount, which stays mounted while this process lives - re-exec included)
-// Steam's game mode sets SteamDeck=1; the board says Valve (Jupiter: LCD, Galileo: OLED)
-bool plat_is_steam_deck(void) {
-    const char *e = getenv("SteamDeck");
-    if (e && atoi(e) == 1) return true;
-    char v[64] = "";
-    FILE *f = fopen("/sys/class/dmi/id/board_vendor", "r");
-    if (f) { if (!fgets(v, sizeof v, f)) v[0] = 0; fclose(f); }
-    return !strncmp(v, "Valve", 5);
-}
-
 bool plat_exe_path(char *buf, size_t size) {
     ssize_t n = readlink("/proc/self/exe", buf, size - 1);
     if (n <= 0) return false;
@@ -379,7 +369,7 @@ void plat_heap_check(const char *where) { (void)where; }
 // without Xwayland it needs zenity. Closed by Enter / Escape / a click / a controller button / the window's X.
 static bool error_window(const char *text) {
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) return false;
-    SDL_InitSubSystem(SDL_INIT_GAMEPAD);  // (a Steam Deck: the A button closes it)
+    SDL_InitSubSystem(SDL_INIT_GAMEPAD);  // (a controller's A button closes it)
     enum { W = 760, SCALE = 2, CH = 8 * SCALE, LINE = 12 * SCALE, MARGIN = 20 };
     const int cols = (W - 2 * MARGIN) / CH;
     // word-wrapped lines (a word longer than a line - a path - is cut where the line ends)
@@ -434,7 +424,7 @@ static bool error_window(const char *text) {
 
 // An error box that never hangs. Before the game's window: error_window. After it (a crash in play): SDL's message box,
 // which tries zenity first and waits for it to end - and zenity can hang without ever showing a window (seen on
-// SteamOS's desktop). With zenity out of PATH, SDL draws its own X11 box; only if that fails in a Wayland session (no
+// a KDE desktop). With zenity out of PATH, SDL draws its own X11 box; only if that fails in a Wayland session (no
 // Xwayland) is zenity tried. Only called just before the process ends, so the changed PATH doesn't matter.
 void plat_error_box(const char *text) {
     int windows = 0;
@@ -551,7 +541,7 @@ static void step_handler(int sig, siginfo_t *si, void *ctx) {
 
 // The thread's alternate signal stack (1 MB, for the crash handler) freed when the thread ends: the game starts and
 // ends threads at every area load, and each one's stack stayed allocated - ~30 MB more memory for each kingdom visited
-// on a Steam Deck, gigabytes over an evening (owner's report, 2026-11-16).
+// on a handheld PC, gigabytes over an evening (owner's report, 2026-11-16).
 static pthread_key_t altstack_key;
 static pthread_once_t altstack_once = PTHREAD_ONCE_INIT;
 static void altstack_free(void *p) {

@@ -33,7 +33,7 @@ Windows: the error dialog leads with the reason and has **Copy report text**
 and **Show report file** (the dialog comes back after each, until Close). A
 report is saved before the dialog opens, even if the player chooses Close.
 
-Linux / Steam Deck: the error box (no buttons: zenity can hang) shows the
+Linux: the error box (no buttons: zenity can hang) shows the
 reason and the report's path.
 
 Both: at the next start the start page shows once, even when "Show this screen

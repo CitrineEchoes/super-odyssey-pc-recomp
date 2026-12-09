@@ -162,7 +162,7 @@ def login_accounts(text):
 
 
 def account(root, selected=None):
-    # ("0": a folder Steam makes for no account at all, next to the real one - on a Steam Deck with one account that
+    # ("0": a folder Steam makes for no account at all, next to the real one - on a handheld PC with one account that
     # made two "accounts", and the helper refused: #81)
     users = sorted(p.name for p in (root / 'userdata').iterdir() if p.is_dir() and p.name.isdecimal() and int(p.name))
     if selected:

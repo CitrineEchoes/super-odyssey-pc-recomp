@@ -39,90 +39,7 @@ static uint8_t keys_down[BIND_KEY_CODE_COUNT];  // (keys, then the mouse buttons
 static _Atomic bool shake_pad_down;  // (the shake button: event thread -> hid_sixaxis_states)
 static _Atomic bool shot_pad_pressed, shot_key_pressed;  // (the screenshot's button / key pressed: -> fill_state)
 static SDL_Gamepad *pad;
-// ---- The Steam Deck's gyro with Steam Input on (#68, #89, #100). Steam gives the game its virtual controller
-// (0x28de/0x11ff: buttons and sticks as the player set them up in Steam) and hides the Deck's own controller
-// (0x28de/0x1205) through SDL_GAMECONTROLLER_IGNORE_DEVICES - and the virtual one has no motion sensors, so the game
-// never saw the gyro ("motion: none on this controller", the owner's Deck 2026-11-19). input_steam_motion_prepare
-// (main.c, before SDL looks at controllers) takes the Deck's controller off that list; it is then opened for its
-// gyro and accelerometer only: its buttons and sticks are dropped (input_motion_only_event), the virtual one keeps
-// playing. With Steam Input off for the game there is no virtual controller and the Deck's is used as usual.
-// CTOAD_DECK_GYRO=0: off (Steam's list as it was).
-static bool steam_motion_unhidden;
-static SDL_JoystickID motion_src_id;  // the controller whose sensors feed the game's motion (pad's, or the Deck's own)
-void input_steam_motion_prepare(void) {
-#ifdef __linux__
-    const char *ig = getenv("SDL_GAMECONTROLLER_IGNORE_DEVICES"), *off = getenv("CTOAD_DECK_GYRO");
-    if (!ig || !strstr(ig, "0x28de/0x1205") || !getenv("SteamVirtualGamepadInfo") || (off && !strcmp(off, "0"))) return;
-    char out[4096] = "", tok[64];
-    const char *p = ig;
-    while (*p) {
-        size_t n = strcspn(p, ",");
-        snprintf(tok, sizeof tok, "%.*s", (int)(n < sizeof tok ? n : sizeof tok - 1), p);
-        if (strcmp(tok, "0x28de/0x1205") && tok[0] && strlen(out) + strlen(tok) + 2 < sizeof out) {
-            if (out[0]) strcat(out, ",");
-            strcat(out, tok);
-        }
-        p += n + (p[n] == ',');
-    }
-    setenv("SDL_GAMECONTROLLER_IGNORE_DEVICES", out, 1);
-    steam_motion_unhidden = true;
-    LOG("[input] Steam Input: the Steam Deck's own controller opened for its gyro (Steam's virtual controller has none)\n");
-#endif
-}
-// Under Steam Input the Deck's motion sensor sends zeros (not even gravity) when the Steam layout doesn't use the gyro:
-// Steam has set the controller's IMU mode off. Ask it for raw gyro and accelerometer again - the feature report SDL's
-// Steam Controller driver sends (SETTING_IMU_MODE, 48 = SEND_RAW_ACCEL | SEND_RAW_GYRO) - on the controller's own
-// interface (2). At most every 2 s, and only while the readings stay all zero.
-static void steam_deck_imu_on(void) {
-#ifdef __linux__
-    static uint64_t last;
-    uint64_t now = plat_now_ns();
-    if (last && now - last < 2000000000ull) return;
-    last = now;
-    SDL_hid_device_info *list = SDL_hid_enumerate(0x28de, 0x1205), *d;
-    SDL_hid_device *h = NULL;
-    for (d = list; d && !h; d = d->next) if (d->interface_number == 2) h = SDL_hid_open_path(d->path);
-    SDL_hid_free_enumeration(list);
-    if (!h) { LOG("[input] motion: the Steam Deck's controller could not be opened to turn its motion sensor on\n"); return; }
-    unsigned char buf[65] = {0, 0x87, 3, 48, 0x18, 0x00};
-    int rc = SDL_hid_send_feature_report(h, buf, sizeof buf);
-    SDL_hid_get_feature_report(h, buf, sizeof buf);  // (a report may linger after a settings change, as SDL does)
-    SDL_hid_close(h);
-    static int logged;
-    if (logged++ < 4) LOG("[input] motion: asked the Steam Deck's controller for raw gyro and accelerometer (%d)\n", rc);
-#endif
-}
-// The Deck's own controller while Steam's virtual one is there: motion only
-// (Steam's virtual controller reports the Deck's own ids, 28de:1205, from virtualgamepadinfo.txt: it is told apart by
-// its Steam handle, which only Steam's virtual controllers have)
-static bool steam_virtual_id(SDL_JoystickID id) {
-    SDL_Gamepad *g = SDL_GetGamepadFromID(id);
-    if (!g) g = SDL_OpenGamepad(id);
-    return g && SDL_GetGamepadSteamHandle(g) != 0;
-}
-static bool motion_only_id(SDL_JoystickID id) {
-    if (!steam_motion_unhidden || SDL_GetGamepadVendorForID(id) != 0x28de || SDL_GetGamepadProductForID(id) != 0x1205 ||
-        steam_virtual_id(id))
-        return false;
-    int n = 0;
-    bool virt = false;
-    SDL_JoystickID *ids = SDL_GetGamepads(&n);
-    for (int i = 0; i < n; i++) virt |= ids[i] != id && steam_virtual_id(ids[i]);
-    SDL_free(ids);
-    return virt;
-}
-bool input_motion_only(uint32_t id) { return motion_only_id(id); }  // (input_players.c)
-// (device.c / setup.mm event loops, before the menus) its buttons, sticks and touchpads: not a second controller
-bool input_motion_only_event(const SDL_Event *e) {
-    if (!steam_motion_unhidden) return false;
-    switch (e->type) {
-    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP: return motion_only_id(e->gbutton.which);
-    case SDL_EVENT_GAMEPAD_AXIS_MOTION: return motion_only_id(e->gaxis.which);
-    case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN: case SDL_EVENT_GAMEPAD_TOUCHPAD_UP: case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
-        return motion_only_id(e->gtouchpad.which);
-    default: return false;
-    }
-}
+static SDL_JoystickID motion_src_id;  // the controller whose sensors feed the game's motion (pad's, or the DSU server's)
 static atomic_uint primary_id;
 static uint32_t style_events[8]; // readable guest handles, checked again when signaling
 uint32_t input_primary_id(void) { return atomic_load(&primary_id); }
@@ -777,7 +694,6 @@ bool input_user_blocked(const SDL_Event *e) {
 // Controller family for the button prompts (runtime/nvn/texpatch.c): 0 Nintendo / other / none, 1 Xbox, 2 PlayStation.
 // CTOAD_PAD_TYPE=xbox|playstation|nintendo pretends one is attached (tests).
 static _Atomic int pad_family;
-static _Atomic bool pad_deck;  // (note_family: the Steam Deck's own controls - the menu's Steam Deck button prompts)
 // The style the game is told player 1 holds: a Pro Controller (FullKey, 1) - unless the active controller is a pair
 // of Joy-Cons (SDL combines them into one gamepad): then JoyDual (4), so the game's own text and motion are a Joy-Con
 // pair's. A single Joy-Con stays FullKey (SDL turns it sideways into a small full controller). The game hears of a
@@ -798,27 +714,13 @@ static void note_family(void) {
     int f = input_controller_family(pad);
     if (f != pad_family) LOG("[input] button prompts: %s controller\n", f == 1 ? "Xbox" : f == 2 ? "PlayStation" : "Nintendo / other");
     pad_family = f;
-    // the Steam Deck: its own controller (0x28de/0x1205, "Steam Deck"), or Steam's virtual controller on a Deck
-    // (Steam sets SteamDeck=1 there)
-    bool deck = false;
-    if (pad) {
-        uint16_t v = SDL_GetGamepadVendor(pad), pr = SDL_GetGamepadProduct(pad);
-        const char *n = SDL_GetGamepadName(pad), *e = getenv("SteamDeck");
-        deck = (v == 0x28de && pr == 0x1205) || (n && strstr(n, "Steam Deck")) || (v == 0x28de && e && !strcmp(e, "1"));
-    }
-    pad_deck = deck;
     note_style();
-}
-// the active controller is the Steam Deck's own (CTOAD_PAD_TYPE=deck: as if it were, for tests)
-bool input_pad_is_deck(void) {
-    const char *e = getenv("CTOAD_PAD_TYPE");
-    return e ? !strcmp(e, "deck") : pad_deck;
 }
 int input_pad_family(void) {
     static int env = -2;
     if (env == -2) {
         const char *e = getenv("CTOAD_PAD_TYPE");
-        env = !e ? -1 : !strcmp(e, "xbox") || !strcmp(e, "deck") ? 1 : !strcmp(e, "playstation") || !strcmp(e, "ps") ? 2 : 0;
+        env = !e ? -1 : !strcmp(e, "xbox") ? 1 : !strcmp(e, "playstation") || !strcmp(e, "ps") ? 2 : 0;
     }
     return env >= 0 ? env : pad_family;
 }
@@ -898,15 +800,15 @@ static void motion_push(uint64_t now) {
         if (f[9] == 1 && f[13] == 1 && f[17] == 1 && !f[10] && !f[11] && !f[12] && !f[14] && !f[15] && !f[16])
             f[10] = 1e-6f, f[12] = -1e-6f;
         // Left and right the other way round, as one consistent mirror (#53): looking around through binoculars turned
-        // the view left when the controller turned right - up and down were right (the owner's Steam Deck 2026-11-19,
+        // the view left when the controller turned right - up and down were right (the owner's handheld 2026-11-19,
         // and the reporter's DualSense and Direwolf 3). Invert gyro Y fixed the direction but felt jerky: flipping one
         // turn rate alone isn't a rotation, and the gravity correction fought it. Here the whole frame the game gets is
         // mirrored across its y axis: the accelerometer's y, the turn rates and angles about x and z, and the
         // orientation conjugated (M R M, M = diag(1, -1, 1)) - still a rotation, so nothing fights. (Across x instead -
-        // the first try on the Deck - fixed left / right but turned up / down the other way and tilted the view while
+        // the first try - fixed left / right but turned up / down the other way and tilted the view while
         // turning: the binoculars look along the game's x axis.)
         // CTOAD_MOTION_MIRROR=0: as before.
-        // (Mirrors were tried first on the Deck: across x - up / down reversed, turning tilted the view; across y -
+        // (Mirrors were tried first: across x - up / down reversed, turning tilted the view; across y -
         // turning wobbled up and down, and the flipped accelerometer made every movement a shake.) Now only the
         // orientation is converted, the way Switch emulators hand it to games (yuzu MotionInput::GetOrientation: its
         // orientation starts turned half a turn about z; the quaternion's parts reordered x' = -y, y' = -x, z' = -w,
@@ -914,7 +816,7 @@ static void motion_push(uint64_t now) {
         // mirrored across y: D = My R^T My, My = diag(1, -1, 1) - turning about the controller's long axis (left /
         // right with it held up, as through binoculars) the other way, the rest unchanged, at rest the identity as
         // before. The accelerometer and the turn rates stay as they were.
-        // NOT SOLVED - off by default, the motion the game gets is as before. On the owner's Deck (2026-11-19), with
+        // NOT SOLVED - off by default, the motion the game gets is as before. On the owner's handheld (2026-11-19), with
         // the binoculars, the tries gave: x mirror (accel x, rates y z, dir M R M) - up/down reversed, turning tilted;
         // y mirror (accel y, rates x z, dir) - left/right right but wobbling, and every move was a shake; dir only
         // My R^T My - as before (left/right reversed, smooth); Mz R^T Mz - left/right right, up/down reversed;
@@ -923,7 +825,7 @@ static void motion_push(uint64_t now) {
         static int conv = -1;
         if (conv < 0) { const char *e = getenv("CTOAD_MOTION_MIRROR"); conv = e && atoi(e) != 0; }
         if (conv) {
-            static int mode = -1;  // (CTOAD_MOTION_TRY=<n>: which flip, while it is tested on the Deck)
+            static int mode = -1;  // (CTOAD_MOTION_TRY=<n>: which flip, while it is tested)
             if (mode < 0) mode = getenv("CTOAD_MOTION_TRY") ? atoi(getenv("CTOAD_MOTION_TRY")) : 6;
             if (mode == 6) f[4] = -f[4];  // the turn rate about the long axis only
             else if (mode == 7) f[5] = -f[5];  // the turn rate about the face's axis only
@@ -1007,26 +909,11 @@ int input_motion_calibration(void) {
 static void motion_open(void) {
     bool a = false, g = false;
     SDL_Gamepad *src = pad;
-    // (Steam's virtual controller: it lists a gyro and an accelerometer but sends zeros - the owner's Deck 2026-11-19)
-    bool virt = pad && SDL_GetGamepadSteamHandle(pad) != 0;
-    if (pad && (virt || !SDL_GamepadHasSensor(pad, SDL_SENSOR_GYRO)) && steam_motion_unhidden) {
-        int n = 0;
-        SDL_JoystickID *ids = SDL_GetGamepads(&n);
-        for (int i = 0; i < n; i++)
-            if (motion_only_id(ids[i])) {
-                SDL_Gamepad *d = SDL_GetGamepadFromID(ids[i]);
-                if (!d) d = SDL_OpenGamepad(ids[i]);
-                if (d && SDL_GamepadHasSensor(d, SDL_SENSOR_GYRO)) { src = d; break; }
-            }
-        SDL_free(ids);
-    }
     if (src) {
         a = SDL_GamepadHasSensor(src, SDL_SENSOR_ACCEL) && SDL_SetGamepadSensorEnabled(src, SDL_SENSOR_ACCEL, true);
         g = SDL_GamepadHasSensor(src, SDL_SENSOR_GYRO) && SDL_SetGamepadSensorEnabled(src, SDL_SENSOR_GYRO, true);
     }
     motion_src_id = src ? SDL_GetGamepadID(src) : 0;
-    if (src && src != pad) LOG("[input] motion: from %s (the Steam Deck's own controller; Steam Input's has no gyro)\n",
-                               SDL_GetGamepadName(src));
     pthread_mutex_lock(&motion_lock);
     mot.on = a || g;
     memset(mot.accel, 0, sizeof mot.accel);
@@ -1191,8 +1078,6 @@ static void gyro_log(uint64_t t, const float raw[3]) {
 static void motion_event(const SDL_GamepadSensorEvent *e) {
     bool dsu = e->which == DSU_JOYSTICK_ID;
     if ((!pad && !dsu) || !motion_src_id || motion_src_id != e->which) return;
-    if (!dsu && e->sensor == SDL_SENSOR_ACCEL && motion_src_id != SDL_GetGamepadID(pad) && !e->data[0] && !e->data[1] && !e->data[2])
-        steam_deck_imu_on();  // (the Deck's own controller under Steam Input, its sensor switched off by Steam)
     const float G = SDL_STANDARD_GRAVITY, TURN = 6.28318531f;
     pthread_mutex_lock(&motion_lock);
     // SDL: x right, y up, z toward the player (m/s^2, rad/s). The Switch: x = -x, y = z, z = -y (a mirror: the
@@ -1505,19 +1390,11 @@ HLE_FUNC("_ZN2nn3hid25SetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleERKNS
 // The active controller: the first one found, then whichever one a button was last pressed on (a second controller
 // takes over at its first press; its icons and motion follow)
 static void use_pad(SDL_Gamepad *p) {
-    if (!p || p == pad || SDL_GetGamepadID(p) == input_p2_id() || motion_only_id(SDL_GetGamepadID(p))) return;
+    if (!p || p == pad || SDL_GetGamepadID(p) == input_p2_id()) return;
     pad = p;
     atomic_store(&primary_id, SDL_GetGamepadID(p));
     LOG("[input] gamepad: %s (%04x:%04x%s)\n", SDL_GetGamepadName(pad), SDL_GetGamepadVendor(pad), SDL_GetGamepadProduct(pad),
         SDL_GetGamepadSteamHandle(pad) ? ", Steam Input" : "");
-    if (steam_motion_unhidden) {  // (what SDL lists: Steam's virtual controller and the Deck's own)
-        int n = 0;
-        SDL_JoystickID *ids = SDL_GetGamepads(&n);
-        for (int i = 0; i < n; i++)
-            LOG("[input]   listed: %s (%04x:%04x)%s%s\n", SDL_GetGamepadNameForID(ids[i]), SDL_GetGamepadVendorForID(ids[i]),
-                SDL_GetGamepadProductForID(ids[i]), steam_virtual_id(ids[i]) ? " Steam Input" : "", motion_only_id(ids[i]) ? " - gyro only" : "");
-        SDL_free(ids);
-    }
     note_family();
     motion_open();
 }
@@ -1567,11 +1444,6 @@ void input_handle_event(const SDL_Event *e) {
             SDL_Gamepad *p = SDL_GetGamepadFromID(e->gdevice.which);
             if (!p) p = SDL_OpenGamepad(e->gdevice.which);
             if (!pad) use_pad(p);
-            else if (steam_motion_unhidden) {
-                // (the order SDL lists them in varies: the Deck's own controller taken first gives way to Steam's)
-                if (motion_only_id(SDL_GetGamepadID(pad))) { pad = NULL; use_pad(p); }
-                else motion_open();
-            }
         }
         break;
     case SDL_EVENT_GAMEPAD_REMOVED:

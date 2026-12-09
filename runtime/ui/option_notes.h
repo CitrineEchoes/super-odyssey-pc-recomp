@@ -16,10 +16,10 @@ static const OptionNote k_option_notes[] = {
     {"Refresh rate", "How many times a second the screen updates (exclusive full screen only).", "The one shown first (the default): the highest a multiple of the frame rate."},
     {"VSync", "Lines the frames up with the screen's refreshes, so the picture never tears (splits in two).",
      "Off for the lowest input delay (the default). Fast if you see tearing. On with a G-Sync / FreeSync screen."},
-    {"Aspect ratio", "The picture's shape. 16:9 is the Switch's.", "16:9 for the Switch's picture; Fill on wide screens and on the Steam Deck."},
+    {"Aspect ratio", "The picture's shape. 16:9 is the Switch's.", "16:9 for the Switch's picture; Fill on wide screens."},
     {"Narrow picture view", "What a picture narrower than 16:9 (16:10, 4:3) shows: cut sides, or the full width and more above and below.",
      "Full width shows the whole picture; Cropped sides (the default) keeps the 16:9 view's height."},
-    {"HUD position (wide)", "Where the coin counters and other HUD go on a picture wider than 16:9.", "Edges when Aspect ratio is Fill on a wide screen (the Steam Deck's default); otherwise it changes nothing."},
+    {"HUD position (wide)", "Where the coin counters and other HUD go on a picture wider than 16:9.", "Edges when Aspect ratio is Fill on a wide screen; otherwise it changes nothing."},
     {"Dynamic resolution", "Lets the game lower its resolution when a scene is busy, as the Switch does.", "Off (the default): always sharp."},
     // ---- Graphics
     {"Internal resolution", "How many pixels the game draws: more is sharper but more work for the graphics card.",

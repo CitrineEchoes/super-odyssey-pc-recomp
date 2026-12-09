@@ -186,7 +186,7 @@ static void start_hardware_sampler(void) {
     if (thread) SDL_DetachThread(thread);
 }
 
-#else  // ---- Linux: /proc, and the kernel's hwmon / drm files (AMD and Intel GPUs, the Steam Deck)
+#else  // ---- Linux: /proc, and the kernel's hwmon / drm files (AMD and Intel GPUs)
 
 static long long file_number(const char *path) {
     FILE *f = fopen(path, "r");

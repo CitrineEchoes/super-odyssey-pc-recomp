@@ -376,8 +376,8 @@ static ImGuiKey key_from_scancode(SDL_Scancode sc) {
     }
 }
 
-// By the button's label: A (Xbox, Steam Deck, Switch) or Cross (PlayStation) confirms, B or Circle goes back - the
-// bottom button on Xbox / PlayStation / Steam Deck controllers, the right one on Nintendo's (owner 2026-11-16: it was
+// By the button's label: A (Xbox, Switch) or Cross (PlayStation) confirms, B or Circle goes back - the
+// bottom button on Xbox / PlayStation controllers, the right one on Nintendo's (owner 2026-11-16: it was
 // the Nintendo layout on every controller, so B / Circle confirmed there).
 static ImGuiKey key_from_pad(SDL_JoystickID pad, Uint8 b) {
     if (b == SDL_GAMEPAD_BUTTON_SOUTH || b == SDL_GAMEPAD_BUTTON_EAST) {
@@ -529,7 +529,7 @@ bool menu_handle_event(const SDL_Event *e) {
         bool down = e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
         bool chord = back_pad && back_pad == start_pad;
         SDL_JoystickID pad = e->gbutton.which;
-        {   // (diagnosis 2026-11-21, the Steam Deck: L / R stepped twice now and then, the menu opened on its last option)
+        {   // (diagnosis 2026-11-21, the handheld PC: L / R stepped twice now and then, the menu opened on its last option)
             // the first few hundred button events while a menu is open or opening, with the controller they came from
             static int nlog;
             if (nlog < 400 && (capturing() || e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK || e->gbutton.button == SDL_GAMEPAD_BUTTON_START ||
@@ -669,9 +669,8 @@ void menu_apply_window_requests(void *win) {
     static bool text_input;
     // Text input only while a text field is being typed into (ui_text_busy) - not whenever the menu is open: in Steam's
     // Gaming Mode turning it on pops up Steam's keyboard over the game (at the start, with the configuration page open).
-    // Never on a Steam Deck: the game's own on-screen keyboard (osk.mm) types there.
     extern bool ui_text_busy(void);
-    bool want_text = ui_text_busy() && !plat_is_steam_deck();
+    bool want_text = ui_text_busy();
     sync_mouse_cursor(capturing());
     if (want_text != text_input) {
         if (want_text) SDL_StartTextInput(w);
@@ -884,7 +883,7 @@ static void load_fonts(void) {
     cfg.OversampleH = 2;
     // The menu in another language (runtime/ui/i18n.h): its script merged into each font right after that font (ImGui
     // merges into the last one added) - only the characters its translation uses (a few hundred Hangul syllables, not
-    // all 11,172: the atlas stays small). Malgun Gothic on Windows; Steam's Go Noto Kurrent on a Steam Deck / Linux.
+    // all 11,172: the atlas stays small). Malgun Gothic on Windows; Steam's Go Noto Kurrent on Linux.
     static ImVector<ImWchar> xranges;
     static char xfont[600];
     xranges.clear(), xfont[0] = 0;  // (again: the language changed)
@@ -1510,7 +1509,7 @@ static void tab_graphics(void) {
         snprintf(at, sizeof at, tr("Rendering at %.0f x %.0f."), output_game_w() * sx, output_game_h() * sy);  // (handheld: 1280 x 720 base)
         int n = snprintf(d, sizeof d, "%s\n\n%s", tr("How sharp the 3D image is - each choice shows the size it renders at in this window "
                                       "and picture shape. Shown as your screen's resolution: that resolution (at least the "
-                                      "Switch's 1600 x 900). 100% (the default): exactly your screen's pixels (Steam Deck: 1280 x 800). "
+                                      "Switch's 1600 x 900). 100% (the default): exactly your screen's pixels. "
                                       "75% / 50% / 25%: a share of "
                                       "the display, for slower machines; the fixed sizes render at exactly that, above the "
                                       "screen's for a sharper picture (supersampling)."), at);
@@ -1970,8 +1969,7 @@ static void tab_about(void) {
     opt_section("Controller");
     opt_toggle("Motion controls", &g_settings.motion, true,
                "The controller's gyro and accelerometer for the game's motion moves: tilt or shake it where the game "
-               "asks. Needs a controller with motion sensors (PlayStation, Switch Pro, "
-               "Steam Deck).");
+               "asks. Needs a controller with motion sensors (PlayStation, Switch Pro).");
     opt_toggle("Invert gyro X", &g_settings.motion_invert_x, false,
                "If a motion move goes the wrong way on your controller: X turns tilting forward / back the other way "
                "round.");
@@ -2006,7 +2004,7 @@ static void tab_about(void) {
                    st == 2 ? "Receiving motion from the DSU server." :
                    g_settings.dsu ? "Waiting for a DSU server on this PC (127.0.0.1, port 26760; settings.ini dsu_host, dsu_port, "
                                     "dsu_slot change it)." :
-                   "Gyro and accelerometer from a DSU (cemuhook) server - DS4Windows, BetterJoy, SteamDeckGyroDSU, Handheld "
+                   "Gyro and accelerometer from a DSU (cemuhook) server - DS4Windows, BetterJoy, Handheld "
                    "Companion - instead of the controller: for controllers whose motion the game can't read itself, such "
                    "as with Steam Input on. When the server stops sending, the controller's own sensors are used again.");
     }
@@ -2532,7 +2530,6 @@ static int hint_force(void) {
 // the menu uses, the 128 px "Double" set), in place of the drawn icons below where there is one. Each is read once
 // (SDL_LoadPNG), cut to its opaque part, and made at each height it is drawn at by averaging the source's pixels into
 // the target's (alpha-weighted: no dark fringe), so it stays sharp at any menu size without mipmaps.
-extern "C" bool input_pad_is_deck(void);  // (runtime/hle/input.c)
 #ifndef __APPLE__
 extern "C" uint64_t vk_imgui_texture_rgba(const void *rgba, int w, int h);  // (nvn/vulkan/imgui_glue.cpp)
 #endif
@@ -2555,9 +2552,6 @@ static const char *prompt_file(const char *tok, int fam) {
     if (fam == 2) return ok ? "playstation_button_color_cross" : no ? "playstation_button_color_circle" : lb ? "playstation_trigger_l1"
                        : rb ? "playstation_trigger_r1" : menu ? "playstation5_button_options" : lt ? "playstation_trigger_l2"
                        : rt ? "playstation_trigger_r2" : NULL;
-    if (input_pad_is_deck()) return ok ? "steamdeck_button_a" : no ? "steamdeck_button_b" : lb ? "steamdeck_button_l1"
-                                  : rb ? "steamdeck_button_r1" : menu ? "steamdeck_button_options" : lt ? "steamdeck_button_l2"
-                                  : rt ? "steamdeck_button_r2" : NULL;
     if (fam == 1) return ok ? "xbox_button_color_a" : no ? "xbox_button_color_b" : lb ? "xbox_lb" : rb ? "xbox_rb"
                        : menu ? "xbox_button_menu" : lt ? "xbox_lt" : rt ? "xbox_rt" : NULL;
     return ok ? "switch_button_a" : no ? "switch_button_b" : lb ? "switch_button_l" : rb ? "switch_button_r"
@@ -3165,8 +3159,8 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
             dl->AddRectFilled(ImVec2(H[2], H[1]), ImVec2(z.x, H[3]), col);
         };
         around(ImGui::GetBackgroundDrawList(), ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 130), 0);
-        // a window in the middle with the game around it: about 68% x 80% of the picture; on small screens (the Steam
-        // Deck's 1280 x 800) nearly all of it, so the sidebar leaves the rows room (0.4.1)
+        // a window in the middle with the game around it: about 68% x 80% of the picture; on small screens (a handheld
+        // PC's 1280 x 800) nearly all of it, so the sidebar leaves the rows room (0.4.1)
         // (owner 2026-11-20: the whole screen, the game seen only in the live picture)
         float w = io.DisplaySize.x, h = io.DisplaySize.y;
         ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);

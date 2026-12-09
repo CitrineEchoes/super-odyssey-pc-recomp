@@ -23,7 +23,6 @@ static void settings_test_unload(void) {
 int16_t g_bind_pad[BIND_PAD_COUNT], g_bind_key[BIND_KEY_COUNT];
 bool bind_settings_load(const char *key, const char *val) { (void)key, (void)val; return false; }
 void bind_settings_save(FILE *f) { (void)f; }
-bool plat_is_steam_deck(void) { return false; }
 uint64_t plat_total_ram(void) { return 16ull << 30; }
 
 // ---- the checks

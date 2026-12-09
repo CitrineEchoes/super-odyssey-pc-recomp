@@ -572,7 +572,6 @@ static void row(const char *label, const std::string &value, const char *empty, 
 // Every start shows the settings first (the menu's tabs on the card), then Play or Exit - the settings that only take
 // effect at the next start (memory use, warm-up...) can be set before the game is there. "Show at start" turns it off;
 // the menu in play (F1, the controller's Select + Start) keeps every setting. Test runs and --play go straight in.
-extern "C" bool input_motion_only_event(const SDL_Event *e);  // runtime/hle/input.c
 static std::atomic<bool> g_config{false};
 static std::atomic<int> g_config_result{0};  // 1: Play, 2: Exit
 bool setup_config_shown(void) { return g_config.load(); }
@@ -629,7 +628,7 @@ static void prep_card(float scale, ImFont *big, ImVec2 c0, float cardw, float ca
         ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
         ImGui::TextWrapped("%s", tr("The game's shaders are turned into ones your GPU runs, once, before playing. Without it they "
                            "are made the first time each one is needed, which shows as short stutters for a while. "
-                           "It takes a few minutes (about 6 on a Steam Deck) and is only needed again after an update "
+                           "It takes a few minutes and is only needed again after an update "
                            "that changes them, or when you ask for it in the menu."));
         ImGui::PopStyleColor();
         ImGui::Dummy(ImVec2(0, 18 * scale));
@@ -687,7 +686,7 @@ void menu_focus_sidebar(void);
 void menu_hint_bar(float scale, int mode);
 float menu_hint_bar_height(float scale);
 // The last session's crash (2026-11-19), at the next start: its reason, and the report's text copied or its file shown
-// for a bug report (on Linux / the Steam Deck the crash's own box can't have buttons, so this is where they are)
+// for a bug report (on Linux the crash's own box can't have buttons, so this is where they are)
 static char g_crash_path[1200], g_crash_reason[256];
 static bool g_crash_notice;
 static bool g_videos_missing;  // this install has no game videos (#124): they show black; the Home view says so
@@ -826,14 +825,6 @@ static void home_view(float scale, ImFont *big, ImVec2 c0, float cardw, float ca
             ImGui::Dummy(ImVec2(rw - 48 * scale, lh));
         }
         ImGui::SetCursorScreenPos(ImVec2(b0.x, b0.y + boxh + 14 * scale));
-        if (plat_is_steam_deck()) {  // (the owner's finding, 2026-11-15: at a low power limit the GPU clock decides the frame rate)
-            ImGui::PushTextWrapPos(b0.x + rw);
-            ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
-            ImGui::TextWrapped("%s", tr("Steam Deck tip: press the ... button, open Performance, turn on Manual GPU Clock Control and set "
-                               "it to 1000 MHz. With a low TDP limit (7-10 W) this keeps the GPU fast enough for a steady 60 FPS."));
-            ImGui::PopStyleColor();
-            ImGui::PopTextWrapPos();
-        }
         ImGui::EndGroup();
     }
     ImGui::SetCursorScreenPos(ImVec2(c0.x + pad, c0.y + cardh - hint_h - pad * 0.6f));
@@ -1041,7 +1032,7 @@ bool config_run(void) {
         }
     // (the settings file read first: its "Show this screen at every start" was checked before ui_window_init read the
     // file, so the default - shown - always won and unticking it did nothing, on every platform: issue #74, owner's
-    // Steam Deck 2026-11-16)
+    // handheld PC 2026-11-16)
     settings_load();
     const char *force = getenv("CTOAD_CONFIG");  // (1: shown even when turned off; 0: never)
 #ifndef __APPLE__
@@ -1108,7 +1099,7 @@ bool config_run(void) {
             if (e.type == SDL_EVENT_QUIT) result = 2;
             else {
                 if (e.type == SDL_EVENT_GAMEPAD_ADDED && !SDL_GetGamepadFromID(e.gdevice.which)) SDL_OpenGamepad(e.gdevice.which);
-                if (!input_motion_only_event(&e)) menu_handle_event(&e);  // (the Deck's own controller under Steam Input: gyro only)
+                menu_handle_event(&e);
             }
         }
         menu_apply_window_requests(w);
@@ -1430,7 +1421,7 @@ bool setup_run(const char *root) {
         }
 #endif
         // 60 pictures a second, also while it works (owner 2026-11-18: at the ~15 a second it had while installing, the
-        // page and its progress bar looked stuck). The cost is small now that it is paced: on a Steam Deck the page at
+        // page and its progress bar looked stuck). The cost is small now that it is paced: on a handheld PC the page at
         // 60 took 9.5% of one core, a fifth of that in the precise delay's spinning - a plain sleep here. (Unpaced, on
         // a mailbox swapchain, it was drawn thousands of times a second and took most of a core from the compile.)
         (void)busy;
@@ -1482,7 +1473,7 @@ extern "C" void configure_run(void) {
             if (e.type == SDL_EVENT_QUIT) result = 2;
             else {
                 if (e.type == SDL_EVENT_GAMEPAD_ADDED && !SDL_GetGamepadFromID(e.gdevice.which)) SDL_OpenGamepad(e.gdevice.which);
-                if (!input_motion_only_event(&e)) menu_handle_event(&e);
+                menu_handle_event(&e);
             }
         }
         {   // the display's refresh for Frame rate: Match display

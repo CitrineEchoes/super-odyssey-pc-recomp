@@ -212,8 +212,8 @@ NVN(nvnSyncWait) {  // NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED
     if (whole < 0) whole = getenv("CTOAD_SYNC_ALL") ? 1 : 0;
     // The render thread first: the fence's lists may still be queued. Only up to the fence itself (its ticket): the
     // game waits on the frame before's fence while it has queued the next frame's lists already, and waiting for all of
-    // those too (rq_drain) made the game thread and the render thread take turns instead of overlapping - on a Steam
-    // Deck ~7 ms of every frame in busy views. CTOAD_SYNC_DRAIN=1: everything queued, as before.
+    // those too (rq_drain) made the game thread and the render thread take turns instead of overlapping - on a handheld
+    // PC ~7 ms of every frame in busy views. CTOAD_SYNC_DRAIN=1: everything queued, as before.
     static int drain = -1;
     if (drain < 0) drain = getenv("CTOAD_SYNC_DRAIN") ? atoi(getenv("CTOAD_SYNC_DRAIN")) != 0 : 0;
     NvnSync *fs = sync_of(A(0));
@@ -224,12 +224,12 @@ NVN(nvnSyncWait) {  // NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED
     // work, the game's memory it read is copied already (uniforms, vertices - on Linux -, textures), so the game may
     // go on before the GPU has run it - except for what the GPU writes into game memory (shader stores, compute
     // results, linear targets): the GPU is waited for up to the last such submission before the fence. The game
-    // waits on the frame it just submitted: the GPU's whole frame time was in the game's loop. On a Steam Deck that
+    // waits on the frame it just submitted: the GPU's whole frame time was in the game's loop. On a handheld PC that
     // chain (the game ~8 ms, the translation ~7, the GPU ~7 at the clocks its 15 W leave it) was 22 ms - 45 FPS in
     // busy views; with early fences 58-60.
     // Windows (2026-11-16, 240 FPS, a busy New Donk City walk, 4-6 runs each): 132 -> 148 FPS in busy views - the game and the
-    // render thread overlap instead of taking turns. Vertices are read in place there as on the Deck (copying them made
-    // it 96.6), so it is the Deck's trade-off; Performance > "Early frame hand-off" (settings early_fences), Auto: off
+    // render thread overlap instead of taking turns. Vertices are read in place there as on the handheld (copying them made
+    // it 96.6), so it is the handheld's trade-off; Performance > "Early frame hand-off" (settings early_fences), Auto: off
     // on Windows until it has been played more.
     static int env = -2;
     if (env == -2) {
@@ -586,8 +586,8 @@ static uint64_t tex_desc_hash(const NvnTexture *t) {
 // (host textures that are new or came back into use so far: textures.c vk_tex_prefetch skips its scan when none, and
 // tex_trace_find keeps its answers. Not every initialization: Odyssey initializes textures it already has at every
 // frame - the same description, the same host texture - and counting those meant neither ever held, a walk of the
-// whole table at every present and at every fog / paint map read: 0.75% + 1.0% of the game's CPU time on a Steam
-// Deck in Cap Kingdom.)
+// whole table at every present and at every fog / paint map read: 0.75% + 1.0% of the game's CPU time on a handheld
+// PC in Cap Kingdom.)
 static _Atomic uint64_t g_tex_inits;
 uint64_t nvn_texture_inits(void) { return atomic_load(&g_tex_inits); }
 static NvnTexture *tex_by_desc(NvnTexture *n) {
@@ -653,7 +653,7 @@ static void tex_process_releases(void) {
 // goes on where the last one stopped. (Textures are never freed, so the pointers stay valid.)
 // max_bytes (0: any size): only textures whose storage is no larger - in play the prefetch leaves the large ones for
 // the next load, and returning them here kept its scan from ever finding "nothing to do": it walked part of the table
-// at every present (0.75% of the game's CPU time on a Steam Deck in Cap Kingdom).
+// at every present (0.75% of the game's CPU time on a handheld PC in Cap Kingdom).
 int nvn_untouched_textures(NvnTexture **out, int max, uint64_t max_bytes) {
     static size_t cursor;
     int n = 0;
@@ -672,7 +672,7 @@ int nvn_untouched_textures(NvnTexture **out, int max, uint64_t max_bytes) {
 // (debug, CTOAD_TEX_TRACE) the most recently initialized host texture with that storage address
 NvnTexture *tex_trace_find(uint64_t addr) {
     // (the fog and paint maps' CPU reads ask this several times a frame for the same few addresses, and each ask
-    // walked the whole texture table: 1.0% of the game's CPU time on a Steam Deck in Cap Kingdom. An answer holds
+    // walked the whole texture table: 1.0% of the game's CPU time on a handheld PC in Cap Kingdom. An answer holds
     // while no texture has been initialized since - a newer one at that address would be the answer.)
     static struct { uint64_t addr, inits; NvnTexture *t; } memo[8];
     static unsigned memo_next;

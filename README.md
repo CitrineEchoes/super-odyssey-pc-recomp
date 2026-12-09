@@ -1,7 +1,7 @@
 # Captain Toad PC Recomp
 
 **Captain Toad PC Recomp** is a native PC port of *Captain Toad: Treasure Tracker* (Nintendo Switch, version 1.4)
-for Linux, the Steam Deck and Windows. It is made by static recompilation and built on your PC from your own copy of
+for Linux and Windows. It is made by static recompilation and built on your PC from your own copy of
 the game.
 
 > [!IMPORTANT]
@@ -11,8 +11,8 @@ the game.
 > provided.
 
 > [!NOTE]
-> Work in progress. Version 1.4 boots, and the title screen and the levels run at 60 FPS on Linux. Windows and the
-> Steam Deck still have to be checked. What is done and what comes next: [docs/CAPTAIN-TOAD.md](docs/CAPTAIN-TOAD.md).
+> Work in progress. Version 1.4 boots, and the title screen and the levels run at 60 FPS on Linux. Windows
+> still has to be checked. What is done and what comes next: [docs/CAPTAIN-TOAD.md](docs/CAPTAIN-TOAD.md).
 
 ## Install
 
@@ -31,7 +31,7 @@ Only folder installs are supported: no NSP / XCI packages and no mods.
 
 ## What you need
 
-- Linux (x86-64), a Steam Deck, or Windows 10 / 11 (x64)
+- Linux (x86-64) or Windows 10 / 11 (x64)
 - A 64-bit CPU (AVX2 recommended; CPUs without it work, slower), a GPU with Vulkan 1.3 and an up-to-date driver
 - 8 GB RAM (16 GB recommended)
 - The extracted `exefs` and `romfs` folders of your own Captain Toad: Treasure Tracker 1.4
@@ -61,7 +61,7 @@ left page, and the right page shows the game itself and what the selected option
 | D-pad | arrow keys | d-pad |
 
 Fullscreen: F11 or Alt+Enter. Everything can be rebound in the menu (Controls). Controllers with a gyro (PlayStation,
-Switch Pro, Joy-Con, the Steam Deck) give the game its motion controls.
+Switch Pro, Joy-Con) give the game its motion controls.
 
 ## Files
 

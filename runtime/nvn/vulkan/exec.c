@@ -241,7 +241,7 @@ static void queue_lock_init(void) {
     pthread_mutex_init(&g_queue_lock, &a);
 }
 // Asynchronous submission: the render thread hands each finished submission to a submitter thread, which makes the
-// vkQueueSubmit2 call. On a Steam Deck the amdgpu kernel driver takes ~4.3 ms in every submission that references the
+// vkQueueSubmit2 call. On a handheld PC the amdgpu kernel driver takes ~4.3 ms in every submission that references the
 // imported guest heap (it re-checks the 3.1 GB of user memory page by page), 45% of the render thread's time; on its
 // own thread that wait overlaps the recording of the next submission. Order is kept (one queue, one thread), the
 // timeline values are assigned when handed over (waiting for a value whose signal isn't submitted yet is allowed for
@@ -406,7 +406,7 @@ static uint64_t pace_end_counter(const uint64_t *start_entry, const uint64_t *en
 // The last GPU time of the game's counter pair (start, end 16 bytes after it), in Switch GPU ticks: the end counter's
 // provisional value is its start plus this. With early fences (Linux) the game reads its counters before the GPU has
 // run the frame - it used to get the host clock at translation, so the render thread's translation time (most of a
-// frame on a Steam Deck) looked like GPU time, and the game's dynamic resolution sat at its minimum (960x540 of its
+// frame on a handheld PC) looked like GPU time, and the game's dynamic resolution sat at its minimum (960x540 of its
 // 1600x900) with the GPU a third busy. Now it reads the previous frame's real GPU time until this one's is known.
 // That time is the GPU's busy time: early fences split a frame into several submissions, and the GPU sits idle between
 // them while the render thread translates the next part - counting those gaps made a fast camera turn (new things to
@@ -842,7 +842,7 @@ static void vk_note_guest_write_k(int k) {
     if (split_on_write()) g_split_pending = true;
 }
 void vk_submit_extra(VkSemaphore wait, VkSemaphore signal, VkCommandBuffer extra);
-// At most eight extra submissions a frame, and none while a submission costs over a millisecond: on a Steam Deck
+// At most eight extra submissions a frame, and none while a submission costs over a millisecond: on a handheld PC
 // whose game heap isn't in huge pages each submission takes the kernel ~3 ms (it re-checks the imported heap page by
 // page), and a screen with ~23 compute writes a frame (the map) fell to 10 FPS split after each one.
 _Atomic uint64_t g_submit_ns;
@@ -896,7 +896,7 @@ static bool paint_list_writes(uint64_t handle, int depth, bool *target) {
     return w;
 }
 // A paint map was drawn into (textures.c renderer_mark_gpu_owned): the submission is ended after that pass, so the
-// map and its copy (paint_copy_at_submit) are done on the GPU early instead of with the whole frame. On a Steam Deck
+// map and its copy (paint_copy_at_submit) are done on the GPU early instead of with the whole frame. On a handheld PC
 // the game's next read waited ~5 ms for that frame-long submission, ~40 times a second, in the Wooded Kingdom's
 // poison (the owner's recording: 28-61 FPS; a locked 60 with the readback off). CTOAD_PAINT_SPLIT=0: off.
 void vk_paint_map_written(void) {
@@ -911,7 +911,7 @@ void vk_paint_map_written(void) {
 // pages (PROT_NONE) instead of waiting, and a thread touching one waits for the GPU there (renderer_guard_fault, from
 // the crash handler) - so the game sees the GPU's results whenever it reads them, and its own writes land after the
 // copy-back, as with the wait, while a frame that never touches them (the first Cap Kingdom visit: ~21 small dispatches
-// a frame, 46-49 FPS on a Steam Deck with the wait) goes on at once. The fence ends the submission holding such writes
+// a frame, 46-49 FPS on a handheld PC with the wait) goes on at once. The fence ends the submission holding such writes
 // (renderer_fence_point), so a thread's wait never depends on work not yet handed to the GPU.
 typedef struct { uint64_t lo, hi, seq, cseq; } GwRange;  // (seq: graphics submission; cseq: compute queue's)
 #define GW_RING 4096
@@ -962,7 +962,7 @@ static int gw_n;
 // The exact ranges the GPU writes on those pages: a fault outside all of them (the game writing next to the results -
 // its next frame's inputs, on the same 4 KB page) needs no wait. Its page is opened for that one instruction (single
 // step, platform/linux.c) and closed again; a fault inside one waits for the GPU, as before. (Measured at 7 W on a
-// Steam Deck before: ~1 such fault a frame, 400-500 ms of waits per 2 s, single waits up to 18 ms.)
+// handheld PC before: ~1 such fault a frame, 400-500 ms of waits per 2 s, single waits up to 18 ms.)
 #define GW_EX 2048
 static struct { uint64_t lo, hi, seq, cseq; } gw_ex[GW_EX];
 static int gw_nex;
@@ -1335,7 +1335,7 @@ static void *dq_main(void *arg) {
                 // (sleeping: dq_sleeping, then dq_w checked again - both sequentially consistent, as dq_push's store of
                 // dq_w and its read of dq_sleeping: one side always sees the other. With release / acquire only, both
                 // could read the old value - the worker slept on queued work, the render thread waited for it in
-                // dq_sync: the picture froze at the title screen, and quitting hung too (owner's Steam Deck,
+                // dq_sync: the picture froze at the title screen, and quitting hung too (owner's handheld,
                 // 2026-11-16). A 2 ms timeout on top, so a missed wake-up can never hang the game.)
                 pthread_mutex_lock(&dq_lock);
                 atomic_store(&dq_sleeping, 1);
@@ -1366,7 +1366,7 @@ static bool dq_enabled(void) {
     if (on < 0) {
         const char *e = getenv("CTOAD_VK_RECORD_THREAD");  // (overrides the setting: Performance > Multithreaded rendering)
         // (on by default on every GPU since 2026-11-16, owner; Performance > Multithreaded rendering turns it off)
-        // (Auto: on with an NVIDIA GPU only - the Steam Deck's GPU reset once with it on, and the same kind of thread
+        // (Auto: on with an NVIDIA GPU only - the handheld PC's GPU reset once with it on, and the same kind of thread
         // hung AMD GPUs in the TOTK port: the most stable default, owner 2026-11-17)
         // (Auto - what settings files from before 2026-11-20 hold - is Off now, as the default: #181, Linux + RTX 4080
         // SUPER, crashed in NVIDIA's driver twice in New Donk City's sewer while the paint map was read back, after
@@ -1408,7 +1408,7 @@ static void dq_sync(void) {
     // (until the worker is at or PAST w, not exactly at it: a thread other than the render thread syncs too - a texture
     // upload ahead of its draw - while the render thread goes on queueing, and the worker publishes its position only
     // after each batch: it stepped over w, that thread waited forever (from the first frames, holding its lock) and the
-    // game froze once the render thread needed that lock - the owner's Steam Deck with Multithreaded rendering On,
+    // game froze once the render thread needed that lock - the owner's handheld with Multithreaded rendering On,
     // at the title or the first load, and at quitting, 2026-11-16)
     while ((int64_t)(atomic_load_explicit(&dq_r, memory_order_acquire) - w) < 0) {
         if (++spin < 20000) SDL_CPUPauseInstruction();
@@ -1936,7 +1936,7 @@ static void *translator(void *a) {
             atomic_fetch_sub(&g_shader_jobs, 1);
             continue;
         }
-        // Programs set up ahead translate at low priority, as the workers build them (a Steam Deck's 4 cores: two
+        // Programs set up ahead translate at low priority, as the workers build them (a handheld PC's 4 cores: two
         // translators at normal priority for minutes after a stage load, every program it set up, took the game
         // thread from 24 to 38 ms a frame). Urgent ones - a draw waits - stay at normal priority.
         // While builds block (a scene warming up: its draws wait for them) not even those: on a 4-thread CPU the game's
@@ -1959,7 +1959,7 @@ static void translator_start(void) {
     int n = SDL_GetNumLogicalCPUCores() / 4;
     if (n < 2) n = 2;
     if (n > 4) n = 4;
-    if (SDL_GetNumLogicalCPUCores() <= 8) n = 1;  // (a Steam Deck: see workers_start)
+    if (SDL_GetNumLogicalCPUCores() <= 8) n = 1;  // (a handheld PC: see workers_start)
     if (getenv("CTOAD_TRANSLATE_THREADS")) n = atoi(getenv("CTOAD_TRANSLATE_THREADS")) > 0 ? atoi(getenv("CTOAD_TRANSLATE_THREADS")) : 1;
     for (int i = 0; i < n; i++) { pthread_t t; pthread_create(&t, NULL, translator, NULL); }
 }
@@ -1968,9 +1968,9 @@ static void workers_start(void) {
     int n = SDL_GetNumLogicalCPUCores() - 4;
     if (n < 4) n = 4;
     if (n > 16) n = 16;
-    // A CPU of 8 threads or fewer (a Steam Deck): 2 workers and 1 translator. With 4 + 2 at normal priority beside the
+    // A CPU of 8 threads or fewer (a handheld PC): 2 workers and 1 translator. With 4 + 2 at normal priority beside the
     // game's own threads, the game's main thread lost the CPU to them whenever builds were queued - a 45-160 ms frame
-    // in about half of the Deck's Cap Kingdom walks (when Mario starts running into the town) and 50-63 ms arrivals;
+    // in about half of the handheld's Cap Kingdom walks (when Mario starts running into the town) and 50-63 ms arrivals;
     // with 2 + 1: none over 50 ms in 4 walks, the same frame rate (2026-11-20). CTOAD_SHADER_THREADS /
     // CTOAD_TRANSLATE_THREADS override.
     if (SDL_GetNumLogicalCPUCores() <= 8) n = 2;
@@ -3027,9 +3027,9 @@ static void hud_blend(uint8_t blend[8], uint8_t *on, uint32_t *mask) {
 // whose panes stayed on one side of the middle in its last frame is moved by (k - 1) x 640 to that side: its corner
 // of the 16:9 screen becomes the picture's corner. Its extent is gathered from its panes' ui2d vertex uniforms (the
 // pane's rect through its model-view, layout units). A pane that covers the screen (stretched already) stays.
-// The same in a picture narrower than 16:9 (16:10, 4:3, Fill on a Steam Deck; k < 1): there the HUD keeps its shape
+// The same in a picture narrower than 16:9 (16:10, 4:3, Fill on a handheld PC; k < 1): there the HUD keeps its shape
 // across the picture's width and is shorter than it, centred - the counters sat (1 / k - 1) x 360 units below the top
-// (135 lines of 1080 at 4:3, 40 of a Steam Deck's 800). A layout whose panes stayed above or below the middle moves up
+// (135 lines of 1080 at 4:3, 40 of a handheld PC's 800). A layout whose panes stayed above or below the middle moves up
 // or down by that much: to the picture's top or bottom edge, whatever the setting (it is for wide pictures).
 // CTOAD_HUD_EDGES_Y=0: not in narrow pictures (as before).
 #define HUD_NL 64
@@ -3391,7 +3391,7 @@ static bool prog_modules(Prog *p) {
         // it was written; the index trusts the record's header): made again from the game's shader code, still where
         // the program found it, and stored again (the newer record wins at the next start). Taken only when it comes
         // out the same (the same keys: the same GLSL) - shader memory used for something else since gives other keys.
-        // Before, the program went on with no modules, and the Steam Deck's driver crashed on the pipeline (#180).
+        // Before, the program went on with no modules, and the handheld PC's driver crashed on the pipeline (#180).
         bool remade = false;
         if ((!sv || !sf) && p->code[0] && p->code[1] && p->cmax[0] && p->cmax[1]) {
             free(sv), free(sf);
@@ -4210,7 +4210,7 @@ static Prog *program_for(NvnProgram *np, const ShaderKey *vkey, const ShaderKey 
     bool ahead = how == PF_AHEAD || how == PF_AHEAD_WARM;
     if (!(np->stage_mask & 1) || !(np->stage_mask & 2)) return NULL;
     // (the table's key, in memory only: 8 bytes a step - byte by byte over the code addresses and the whole vertex key
-    // it was ~0.45% of the game's CPU time on a Steam Deck, at every draw)
+    // it was ~0.45% of the game's CPU time on a handheld PC, at every draw)
     extern uint64_t prog_key_hash(const NvnProgram *np, const ShaderKey *vkey, const ShaderKey *fkey);
     uint64_t h = prog_key_hash(np, vkey, fkey);
     pthread_mutex_lock(&prog_lock);
@@ -4442,8 +4442,8 @@ void renderer_program_hint(NvnProgram *np, bool bulk) {
     if (bulk_on < 0) { const char *e = getenv("CTOAD_PREWARM_BULK"); bulk_on = e ? atoi(e) != 0 : 1; }
     if (bulk && !bulk_on) return;
     // CTOAD_PREWARM=3: only programs drawn before (in any run: drawn_tab). A stage load hands over thousands of
-    // programs (every material of every model), most never drawn; a Steam Deck sets them up at ~70 a second on its 4
-    // cores - about a core busy for minutes after each kingdom change. Deck, 3 tours each (2026-11-16): Metro 52.3 ->
+    // programs (every material of every model), most never drawn; a handheld PC sets them up at ~70 a second on its 4
+    // cores - about a core busy for minutes after each kingdom change. Handheld, 3 tours each (2026-11-16): Metro 52.3 ->
     // 57.2 FPS and fewer frames over 33 ms, but more 20-33 ms frames in Sand (first draws). Not the default: the
     // Shaders option "Only set up shaders seen before" (settings shader_known_only) turns it on when CTOAD_PREWARM
     // isn't set.
@@ -4798,8 +4798,8 @@ static VkPrimitiveTopology topo_class_base(uint8_t c) {
 static void build_pipeline(void *arg) {
     Pipe *pp = arg;
     PipeKey *k = &pp->k;
-    // (made here when its set-up didn't. None: this pipeline fails - not created with a null module, which the Steam
-    // Deck's driver crashes on, #180)
+    // (made here when its set-up didn't. None: this pipeline fails - not created with a null module, which the handheld
+    // PC's driver crashes on, #180)
     if (!prog_modules(k->prog)) {
         atomic_store(&pp->state, 2);
         return;
@@ -4899,7 +4899,7 @@ static __thread bool t_lib_hit;  // (the last library this thread made came from
 // Link-time-optimized links (#103, #174, #26, #66). AMD's Windows driver gets a depth-only pipeline whose fragment shader
 // discards (alpha-tested shadow casters: the sun shadow map's foliage, fences, Mario's dust) wrong when it is fast-linked
 // from libraries: the discard is lost and every quad is written whole - the dust under Mario on sand cast dark squares,
-// other alpha-tested casters blocky shadows (reproduced on a Radeon 780M, Adrenalin; NVIDIA and the Deck's driver fine).
+// other alpha-tested casters blocky shadows (reproduced on a Radeon 780M, Adrenalin; NVIDIA and the handheld's driver fine).
 // Found by linking halves of the 395 programs a Sand Kingdom run draws with link-time optimization: the dust's
 // instanced shadow-map draw. So on AMD's Windows driver such pipelines are linked with link-time optimization (a real
 // compile, of a small depth-only shader: the warm-up or the first draw); every library keeps what such a link needs.
@@ -6154,8 +6154,8 @@ static void *pc_worker(void *arg) {
             continue;
         }
         // Only the programs compiled for the GPU are translated here too; the rest are translated if the game sets them
-        // up (in the background, then saved: translations.bin). A first start, RTX 4090: 59 -> 44 s; Steam Deck: ~370 ->
-        // 193 s, cache 455 -> 254 MB; the Deck's Cap Kingdom bench and the PC's kingdom route the same (FPS, hitches).
+        // up (in the background, then saved: translations.bin). A first start, RTX 4090: 59 -> 44 s; handheld PC: ~370 ->
+        // 193 s, cache 455 -> 254 MB; the handheld's Cap Kingdom bench and the PC's kingdom route the same (FPS, hitches).
         // CTOAD_PRECOMPILE_TRANSLATE=all: every program, as before.
         // Every program since 0.5.1 (stutter work, 2026-11-19): the game's archives hold 32,773, the lists ~4,200, and a
         // 100% save's first 3 minutes set up ~12,600 programs the lists lacked (translated while playing, 4.6 ms each,
@@ -6219,7 +6219,7 @@ static bool precompile_collect(const char *out, int nt) {
     if (!(skip_f && atoi(skip_f))) pc_fills_list = fills_load(&pc_nfills);  // (programs' shadow-map / line-mode libraries: made here too)
     // The short pass reads only the game's files that hold the listed programs (prep_index); a full pass reads all of
     // them and saves the index. (Reading every archive was most of a short pass: 8 of 10.8 s on the PC, ~50 s on the
-    // Steam Deck.)
+    // handheld PC.)
     const char *vo = getenv("CTOAD_PREP_VARIANTS_ONLY");
     bool filtered = vo && atoi(vo) && prep_want_files();
     if (filtered) romfs_visit_want = prep_file_wanted;
@@ -7114,7 +7114,7 @@ void vk_pipeline_prewarm(bool build) {
             job->own_recipes = recipes, job->own_order = order;
             {   // what a pipeline costs in memory: measured over the first scene's second half (the first half also made
                 // the programs most of the later ones share - 200 KB a pipeline over all of it on the test PC, where
-                // 11,000 fit in 1 GB), then the rest of the budget in pipelines. (On a Steam Deck this stops at ~12,500
+                // 11,000 fit in 1 GB), then the rest of the budget in pipelines. (On a handheld PC this stops at ~12,500
                 // of 15,800 - the waiting warm-up built all of them. Re-measured as it went, the background warm-up built
                 // all of them too, but the game then held ~100 MB more in RAM (2026-11-24): pipelines built while the
                 // game runs cost more there. The rest is built at first use, from Mesa's disk cache.)
@@ -7638,7 +7638,7 @@ static void resolve_feedback(Prog *pr) {
             }
             // Direct depth reads: the bound depth buffer sampled by a draw that writes neither depth nor stencil (soft
             // particles, fog, decals) is read in place - Vulkan allows sampling an attachment that nothing in its
-            // rendering instance writes - instead of a copy (on a Steam Deck at 7 W ~15 copies a frame, 1.3 ms of GPU
+            // rendering instance writes - instead of a copy (on a handheld PC at 7 W ~15 copies a frame, 1.3 ms of GPU
             // time, each also splitting the pass). The pass ends first if it wrote depth already (with a barrier), and
             // a later draw writing depth ends it again (draw). CTOAD_DEPTH_FEEDBACK_COPY=1: always copy, as before.
             static int copy_depth = -1;
@@ -8279,7 +8279,7 @@ static int gfast_nback;
 
 // ---- compute queue (Linux, with the guarded writes; CTOAD_VK_COMPUTE_QUEUE=0: none)
 // The game's small compute dispatches that store to game memory (~20 a frame in Cap Kingdom's first visit: its fog and
-// effects) ran in the graphics queue, behind the frame's draws - at 7 W on a Steam Deck the GPU is about a frame behind,
+// effects) ran in the graphics queue, behind the frame's draws - at 7 W on a handheld PC the GPU is about a frame behind,
 // so a game thread touching their results waited up to ~17 ms (renderer_guard_fault). One that only uses storage
 // buffers through the fast-copy table (no textures, no images) now runs on a compute-only queue, submitted at once:
 // it waits only for the last graphics submission that wrote game memory, its results are ready within about a
@@ -8380,7 +8380,7 @@ static bool gm_init(void) {
     if (gm_state) return gm_state == 1;
     gm_state = -1;
     // (an experiment, CTOAD_GFAST_MERGE=1: the game then waits on reading those buffers instead of on writing them -
-    // it reads around its writes - no fewer waits, plus the merge's GPU work; Steam Deck at 7 W, 2026-11-15)
+    // it reads around its writes - no fewer waits, plus the merge's GPU work; handheld PC at 7 W, 2026-11-15)
     const char *e = getenv("CTOAD_GFAST_MERGE");
     if (!gw_guard_on() || !e || !atoi(e)) return false;
     static const char src[] =
@@ -8752,8 +8752,8 @@ void vc_flush(void) {
 // forces copies.
 // Linux: copies with a host import, in place with the coherent placed heap.
 // CTOAD_VK_COPY_VERTICES=1/0 overrides. A submission that binds the imported heap costs
-// the amdgpu kernel driver ~4.3 ms (it re-checks the heap's 3.1 GB of user pages; Steam Deck) - with vertices read in
-// place nearly every submission did, CPU time that the Deck's shared 15 W took from its GPU. Without write tracking
+// the amdgpu kernel driver ~4.3 ms (it re-checks the heap's 3.1 GB of user pages; handheld PC) - with vertices read in
+// place nearly every submission did, CPU time that the handheld's shared 15 W took from its GPU. Without write tracking
 // there (no vertex cache) a copy per draw is the cheaper of the two.
 static bool guest_direct(uint64_t addr, uint64_t size, VkBuffer *buf, VkDeviceSize *off) {
     static int forced = -2;
@@ -9605,7 +9605,7 @@ static void draw_(CmdRec *r, bool indexed) {
         g_draw_blend = (st.color_state[0] & 1) | (uint32_t)st.blend[0][1] << 8 | (uint32_t)st.blend[0][2] << 16 | (uint32_t)st.blend[0][5] << 24;
         // A clipped or blended one doesn't hold the picture at any frame rate (was 120 only): a sprite close to the
         // camera covers the target too - a broken box's dust, a capture's effect - and its first build held the whole
-        // picture 100-300 ms (owner's Deck, 2026-11-15: 17 frames at a capture, 10 at boxes) where any other new effect
+        // picture 100-300 ms (owner's handheld, 2026-11-15: 17 frames at a capture, 10 at boxes) where any other new effect
         // just shows up a few frames late. CTOAD_HOLD_OVERLAYS=1: they hold it, as before.
         static int hold_overlays = -1;
         if (hold_overlays < 0) hold_overlays = getenv("CTOAD_HOLD_OVERLAYS") && atoi(getenv("CTOAD_HOLD_OVERLAYS"));
@@ -9754,7 +9754,7 @@ static void draw_(CmdRec *r, bool indexed) {
             // ~2% of the render thread in Metro, where nearly every draw changes it)
             // (by the code address and three words of the code - memory reused for another shader - not by the program
             // object: Odyssey makes its program objects anew, and with it in the key most lookups missed and hashed
-            // the 512 bytes again, ~0.4% of the game's CPU time on a Steam Deck)
+            // the 512 bytes again, ~0.4% of the game's CPU time on a handheld PC)
             static struct { uint64_t fs, word[3]; uint64_t hash; } fsc[4096];
             uint32_t slot = (uint32_t)((fs >> 4) * 0x9E3779B97F4A7C15ull >> 52) & 4095;
             uint64_t word[3] = {0};
@@ -10291,7 +10291,7 @@ have_pipe:
         if (ky > 1.0f) { vy -= vh * (ky - 1) / 2; vh *= ky; }
         // A band across the screen along the HUD's bottom or top edge (the button tutorials' dark strip, the pause menu's
         // footer) in a narrower target: the HUD is shorter than the screen there, and the band ended ~40 lines above the
-        // bottom of a Steam Deck's 1280x800, the scene showing below it. Its inner edge stays where it is (next to its
+        // bottom of a 1280x800 handheld's screen, the scene showing below it. Its inner edge stays where it is (next to its
         // text), its outer edge goes to the screen's: the viewport scaled about the inner edge. Layout y (up, -360..360)
         // is at vy + vh * (0.5 - q * y / 720) on the screen, q the HUD's height in the target's. CTOAD_HUD_BANDS=0: off.
         static int bands = -1;
@@ -11182,7 +11182,7 @@ static void cpu_texel_locked(RqCpuTexel *q) {
         }
         // Nothing finished yet (a map's first frame): no value this time - the guest keeps what its memory holds, as a
         // Switch CPU reading before the GPU wrote would - unless no copy could be issued. Waiting here cost a stage's
-        // first frame in Cap Kingdom ~25 ms of render thread and game thread (Deck, 2026-11-15); a missed value
+        // first frame in Cap Kingdom ~25 ms of render thread and game thread (Handheld, 2026-11-15); a missed value
         // costs at most one ripple request for a frame or two.
         for (int i = 0; i < 3; i++) if (e->slot[i].seq > done && e->slot[i].size == size) return;
     }
@@ -11987,7 +11987,7 @@ static VkImageView hud_composite(VkCommandBuffer cb, TexBackend *b, VkImageView 
     // (Only then: a picture already at the window's size has its HUD drawn into it at that size. The 0.4.4 sharpening
     // turned the layer on for itself, also in handheld mode - the window showing the 1280x720 corner of a 1600x900
     // texture - where the layer is not placed for that crop: the pause menu lost its blurred scene and its footer on
-    // a Steam Deck, 0.4.4 / 0.4.5.)
+    // a handheld PC, 0.4.4 / 0.4.5.)
     bool on = env && ow && oh && (temporal || ow > b->width + 1 || oh > b->height + 1);
     if (on != hud.on || (on && (ow != hud.w || oh != hud.h)))
         LOG("[hud] layer %s (%ux%u, the picture %ux%u%s)\n", on ? "on" : "off", ow, oh, b->width, b->height, temporal ? ", temporal" : "");
@@ -12131,7 +12131,7 @@ void renderer_save_texture_tex(TexBackend *b, const char *path) {
 
 // ================================================================== executor (renderer.m exec_list)
 // ---- A paint map ask answered inside a list (rqueue.c rq_ask). The render thread looked at a waiting ask only
-// between two queued lists, and one list is most of a frame: on a Steam Deck each ask waited 2.3 ms on average, four
+// between two queued lists, and one list is most of a frame: on a handheld PC each ask waited 2.3 ms on average, four
 // or five a frame, in the Wooded Kingdom's poison (the owner's recording there: 36-61 FPS; the game thread 27% of its
 // time in that wait). The ask needs only what writes a paint map to be recorded - so the commands of the running list
 // that do are counted ahead (the whole list, with the lists it calls) and as they run, and once none is left, no
@@ -12555,7 +12555,7 @@ void backend_execute(uint64_t handle) {
     static int prefetch = -1;  // CTOAD_PREFETCH=0: off
     if (prefetch < 0) { const char *e = getenv("CTOAD_PREFETCH"); prefetch = !e || atoi(e) != 0; }
     // The walk over the whole list only finds programs it hasn't seen: none once a scene's programs were all bound
-    // (it walked every command of every list each frame for nothing - 3% of a Steam Deck's CPU samples). So only
+    // (it walked every command of every list each frame for nothing - 3% of a handheld PC's CPU samples). So only
     // while the game sets up programs, and 600 frames after its last.
     static uint64_t seen_setups, quiet_since;
     uint64_t setups = atomic_load(&prog_setups), frame = renderer_present_count();

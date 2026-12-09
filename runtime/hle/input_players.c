@@ -36,7 +36,6 @@ static uint64_t tp_start_ns;
 static atomic_uint candidate;
 extern void input_p2_motion_reset(bool accel, bool gyro);
 extern void input_p2_motion_event(const SDL_GamepadSensorEvent *e);
-extern bool input_motion_only(uint32_t id);
 extern void input_p2_style_changed(void);
 extern void input_p2_test_primary(uint32_t id);
 extern uint64_t renderer_present_count(void);
@@ -207,7 +206,7 @@ void input_p2_service(uint32_t primary) {
                 int n = 0;
                 SDL_JoystickID *ids = SDL_GetGamepads(&n);
                 for (int i = 0; i < n && !cand; i++)
-                    if (ids[i] != primary && !input_p2_test_device(ids[i]) && !input_motion_only(ids[i])) cand = ids[i];
+                    if (ids[i] != primary && !input_p2_test_device(ids[i])) cand = ids[i];
                 SDL_free(ids);
             }
             atomic_store(&candidate, cand);

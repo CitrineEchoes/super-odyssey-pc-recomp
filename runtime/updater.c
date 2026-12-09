@@ -1,7 +1,7 @@
 // Updates from GitHub releases (runtime/updater.h). The check is shared; the download differs:
 // - Windows: WinHTTP, CNG for the SHA-256 GitHub lists for each release file, the system's tar.exe to unpack the zip,
 //   the program's files replaced in its folder.
-// - Linux: the system's curl (SteamOS and every desktop distribution have it), the release's AppImage downloaded next to
+// - Linux: the system's curl (every desktop distribution have it), the release's AppImage downloaded next to
 //   the running one and renamed over it (Linux lets a running program's file be replaced), SHA-256 from nxcrypto.
 // - macOS: not offered.
 #include "updater.h"

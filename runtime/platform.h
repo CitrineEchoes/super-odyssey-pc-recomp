@@ -65,7 +65,6 @@ void plat_thread_guest_priority(bool high);
 // ---- process
 void plat_init(void);                                // first thing in main()
 bool plat_exe_path(char *buf, size_t size);
-bool plat_is_steam_deck(void);  // Valve's handheld (its settings: settings.c)
 void plat_exec(char *const argv[]);  // replace the process (NULL = same command line); returns only on failure
 #if defined(_WIN32) || defined(__linux__)
 void plat_terminate(void);  // end the process now, skipping DLL teardown (exit status 0)

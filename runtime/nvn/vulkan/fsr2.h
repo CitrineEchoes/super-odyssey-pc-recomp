@@ -2,7 +2,7 @@
 #include "vk.h"
 
 // AMD FidelityFX Super Resolution 2.2 (third_party/fsr2: AMD's GLSL shaders, MIT), run by our own host code - the
-// temporal upscaler for Linux / the Steam Deck, where AMD's prebuilt FSR 3.1 / 4 runtimes (Windows DLLs) can't go.
+// temporal upscaler for Linux, where AMD's prebuilt FSR 3.1 / 4 runtimes (Windows DLLs) can't go.
 // Inputs as the other temporal upscalers get them (dlss_probe.c): the scene color, depth and pixel motion vectors at
 // the render size, the jitter in pixels; output: an R16G16B16A16_SFLOAT storage image at the display size.
 typedef struct {

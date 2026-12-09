@@ -149,12 +149,11 @@ Compile now ||| 立即编译
 Later ||| 稍后
 Stop and play ||| 停止并开始游戏
 What is compiled so far is kept; the rest is made while you play. ||| 已编译的内容会保留；其余部分在游玩过程中生成。
-The game's shaders are turned into ones your GPU runs, once, before playing. Without it they are made the first time each one is needed, which shows as short stutters for a while. It takes a few minutes (about 6 on a Steam Deck) and is only needed again after an update that changes them, or when you ask for it in the menu. ||| 开始游戏前，游戏的着色器会被一次性转换为您的 GPU 可运行的版本。若不进行此操作，着色器会在首次需要时才生成，表现为一段时间的短暂卡顿。此过程需要几分钟（Steam Deck 上约 6 分钟），且仅在更改它们的更新之后或您在菜单中主动要求时才需再次进行。
+The game's shaders are turned into ones your GPU runs, once, before playing. Without it they are made the first time each one is needed, which shows as short stutters for a while. It takes a few minutes and is only needed again after an update that changes them, or when you ask for it in the menu. ||| 开始游戏前，游戏的着色器会被一次性转换为您的 GPU 可运行的版本。若不进行此操作，着色器会在首次需要时才生成，表现为一段时间的短暂卡顿。此过程需要几分钟，且仅在更改它们的更新之后或您在菜单中主动要求时才需再次进行。
 Step 1 of 3: translating the game's shaders ||| 第 1 步，共 3 步：转换游戏着色器
 Step 2 of 3: compiling them for your GPU ||| 第 2 步，共 3 步：为您的 GPU 编译着色器
 Step 3 of 3: compiling the recorded pipelines ||| 第 3 步，共 3 步：编译已记录的管线
 finding the game's shaders... ||| 正在查找游戏着色器……
-Steam Deck tip: press the ... button, open Performance, turn on Manual GPU Clock Control and set it to 1000 MHz. With a low TDP limit (7-10 W) this keeps the GPU fast enough for a steady 60 FPS. ||| Steam Deck 小贴士：按下 … 键，打开“性能”，开启“手动 GPU 频率控制”并设为 1000 MHz。在较低的 TDP 限制（7-10 W）下，这能让 GPU 保持足够快的速度以稳定 60 FPS。
 Vibration strength ||| 震动强度
 Upscaling ||| 超分
 Upscale method ||| 超分方式
@@ -181,7 +180,7 @@ Draws the game's shadow maps at 2x or 4x their size: sharper, steadier shadow ed
 Early frame hand-off ||| 提前交帧
 Multithreaded rendering ||| 多线程渲染
 Only set up shaders seen before ||| 仅预置已见过的着色器
-On: when an area loads, only the shaders the game has drawn before (in any session) are prepared ahead; the rest wait until they are first drawn. Frees CPU time after a level loads (Steam Deck: about 5 FPS more in busy places), but a new area can stutter a little the first time things appear. Off (default): everything an area loads is prepared ahead. Applies to areas loaded from now on. ||| 开：加载场景时，仅预先准备游戏以前（任意会话中）绘制过的着色器；其余等到首次绘制时再生成。可在关卡加载后释放 CPU 时间（Steam Deck：复杂场景约多出 5 FPS），但新场景中的物体首次出现时可能略有卡顿。关（默认）：场景加载的所有内容都预先准备。仅对之后加载的场景生效。
+On: when an area loads, only the shaders the game has drawn before (in any session) are prepared ahead; the rest wait until they are first drawn. Frees CPU time after a level loads, but a new area can stutter a little the first time things appear. Off (default): everything an area loads is prepared ahead. Applies to areas loaded from now on. ||| 开：加载场景时，仅预先准备游戏以前（任意会话中）绘制过的着色器；其余等到首次绘制时再生成。可在关卡加载后释放 CPU 时间，但新场景中的物体首次出现时可能略有卡顿。关（默认）：场景加载的所有内容都预先准备。仅对之后加载的场景生效。
 Audio output ||| 音频输出
 Stereo ||| 立体声
 Invert gyro X ||| 反转陀螺仪 X
@@ -231,7 +230,7 @@ Bindings apply to the game only. Menus keep a fixed layout (A / Cross or Enter s
 Fullscreen:  F11 / Alt+Enter ||| 全屏：F11 / Alt+Enter
 Open / close this menu:  F1, Esc, the controller's Home / Xbox / PlayStation button, or Back + Start ||| 打开 / 关闭此菜单：F1、Esc、控制器的 Home / Xbox / PlayStation 键，或 Back + Start
 Select:  A / Cross  (Enter)        Back:  B / Circle  (Esc)        Switch tabs:  L / R  (Q / E) ||| 选择：A / Cross（Enter）        返回：B / Circle（Esc）        切换标签页：L / R（Q / E）
-The game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places: about 10-15% more FPS on a PC (132 -> 148 at 240 FPS), and 45 -> 58-60 FPS on a Steam Deck. On by default. If you see flickering or broken objects, turn it off. ||| 这一帧提交给显卡后，游戏立即开始下一帧，而不等待显卡画完——游戏逻辑与绘制并行运行。复杂场景：PC 上约多出 10-15% 的 FPS（240 FPS 下 132 提升到 148），Steam Deck 上从 45 提升到 58-60 FPS。默认开启。如果出现闪烁或物体破损，请关闭。
+The game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places: about 10-15% more FPS on a PC (132 -> 148 at 240 FPS). On by default. If you see flickering or broken objects, turn it off. ||| 这一帧提交给显卡后，游戏立即开始下一帧，而不等待显卡画完——游戏逻辑与绘制并行运行。复杂场景：PC 上约多出 10-15% 的 FPS（240 FPS 下 132 提升到 148）。默认开启。如果出现闪烁或物体破损，请关闭。
 Discord ||| Discord
 Discord activity ||| Discord 动态
 Shows Captain Toad PC Recomp and the time played on your Discord profile, while the Discord app is open on this computer. Off: nothing is shown. Changes at once. ||| 当 Discord 应用在此电脑上运行时，在您的 Discord 个人资料中显示 Captain Toad PC Recomp 和游玩时长。关：不显示任何内容。立即生效。
@@ -245,9 +244,9 @@ How many times a second the screen updates (exclusive full screen only). ||| 屏
 Lines the frames up with the screen's refreshes, so the picture never tears (splits in two). ||| 使帧与屏幕刷新对齐，画面永不撕裂（分成两半）。
 Off for the lowest input delay (the default). Fast if you see tearing. On with a G-Sync / FreeSync screen. ||| 关可获得最低输入延迟（默认）。看到撕裂时用快速。G-Sync / FreeSync 屏幕上用开。
 The picture's shape. 16:9 is the Switch's. ||| 画面的形状。16:9 为 Switch 的形状。
-16:9 for the Switch's picture; Fill on wide screens and on the Steam Deck. ||| Switch 画面用 16:9；宽屏和 Steam Deck 上用填充窗口。
+16:9 for the Switch's picture; Fill on wide screens. ||| Switch 画面用 16:9；宽屏上用填充窗口。
 Where the coin counters and other HUD go on a picture wider than 16:9. ||| 比 16:9 更宽的画面上，金币计数和其他 HUD 的位置。
-Edges when Aspect ratio is Fill on a wide screen (the Steam Deck's default); otherwise it changes nothing. ||| 画面比例为“填充窗口”且为宽屏时用“边缘”（Steam Deck 的默认值）；其他情况下无影响。
+Edges when Aspect ratio is Fill on a wide screen; otherwise it changes nothing. ||| 画面比例为“填充窗口”且为宽屏时用“边缘”；其他情况下无影响。
 Whether the game thinks the Switch is docked to a TV or held in the hands. ||| 游戏认为 Switch 接在 TV 底座上还是握在手中。
 Docked for the best picture (the default). Handheld for longer battery life on a handheld PC. ||| 底座模式画质最佳（默认）。掌机模式可延长掌机形态 PC 的续航。
 Lets the game lower its resolution when a scene is busy, as the Switch does. ||| 允许游戏在场景复杂时降低分辨率，与 Switch 相同。

@@ -1,5 +1,5 @@
 // DSU / cemuhook motion client (#156): gyro and accelerometer from a DSU server - DS4Windows, BetterJoy,
-// SteamDeckGyroDSU, Handheld Companion and the like - for controllers whose motion SDL can't read (Steam Input hides
+// Handheld Companion and the like - for controllers whose motion SDL can't read (Steam Input hides
 // most controllers' gyro, the Steam Controller's, PC handhelds' built-in sensors). The same protocol Cemu, Dolphin,
 // Ryujinx and other recompilations read.
 //

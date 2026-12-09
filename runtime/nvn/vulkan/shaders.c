@@ -125,7 +125,7 @@ static PackEnt pk_lookup(uint64_t h) {
 // Whether words are a whole SPIR-V module: its header, then instructions whose word counts add up to exactly the end.
 // (A damaged record - a crash or power loss while the pack was written - can decompress "fine" into other words: zstd
 // frames written before 2026-11-27 carry no checksum. Handed to the driver, those crashed it: NVIDIA at the game's
-// start, the Steam Deck's driver on a pipeline, #180. Refused here, the shader is made again: exec.c prog_modules.)
+// start, the handheld PC's driver on a pipeline, #180. Refused here, the shader is made again: exec.c prog_modules.)
 static bool spirv_whole(const uint32_t *w, size_t n) {
     if (n < 5 || w[0] != 0x07230203 || !w[3]) return false;
     size_t i = 5;
@@ -245,8 +245,8 @@ static void cache_store(uint64_t h, const uint32_t *spv, size_t nwords) { cache_
 
 // (game process, once, in the background) the modules of cache/spirv moved into the pack, the folder removed: a cache
 // from before the pack stays valid and shrinks ~4x. A module is in the pack before its file goes (cache_load).
-// (low priority, a pause between files and zstd level 3 - 3.9x instead of 4.3x for a third of the CPU time: on a Steam
-// Deck the move at full speed beside the game cost frames of 26-51 ms)
+// (low priority, a pause between files and zstd level 3 - 3.9x instead of 4.3x for a third of the CPU time: on a handheld
+// PC the move at full speed beside the game cost frames of 26-51 ms)
 static void *migrate_thread(void *a) {
     (void)a;
     SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);

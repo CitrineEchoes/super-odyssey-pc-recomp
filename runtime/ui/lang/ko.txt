@@ -149,12 +149,11 @@ Compile now ||| 지금 컴파일
 Later ||| 나중에
 Stop and play ||| 중지하고 플레이
 What is compiled so far is kept; the rest is made while you play. ||| 지금까지 컴파일된 것은 유지되며, 나머지는 플레이하는 동안 만들어집니다.
-The game's shaders are turned into ones your GPU runs, once, before playing. Without it they are made the first time each one is needed, which shows as short stutters for a while. It takes a few minutes (about 6 on a Steam Deck) and is only needed again after an update that changes them, or when you ask for it in the menu. ||| 플레이하기 전에 한 번, 게임의 셰이더를 GPU가 실행하는 형태로 바꿉니다. 이것을 하지 않으면 각 셰이더가 처음 필요할 때 만들어져 한동안 짧은 끊김이 나타납니다. 몇 분 걸리며 (Steam Deck에서 약 6분), 셰이더를 바꾸는 업데이트 후나 메뉴에서 요청할 때만 다시 필요합니다.
+The game's shaders are turned into ones your GPU runs, once, before playing. Without it they are made the first time each one is needed, which shows as short stutters for a while. It takes a few minutes and is only needed again after an update that changes them, or when you ask for it in the menu. ||| 플레이하기 전에 한 번, 게임의 셰이더를 GPU가 실행하는 형태로 바꿉니다. 이것을 하지 않으면 각 셰이더가 처음 필요할 때 만들어져 한동안 짧은 끊김이 나타납니다. 몇 분 걸리며, 셰이더를 바꾸는 업데이트 후나 메뉴에서 요청할 때만 다시 필요합니다.
 Step 1 of 3: translating the game's shaders ||| 1/3단계: 게임의 셰이더 변환 중
 Step 2 of 3: compiling them for your GPU ||| 2/3단계: GPU용으로 컴파일 중
 Step 3 of 3: compiling the recorded pipelines ||| 3/3단계: 기록된 파이프라인 컴파일 중
 finding the game's shaders... ||| 게임의 셰이더를 찾는 중...
-Steam Deck tip: press the ... button, open Performance, turn on Manual GPU Clock Control and set it to 1000 MHz. With a low TDP limit (7-10 W) this keeps the GPU fast enough for a steady 60 FPS. ||| Steam Deck 팁: ... 버튼을 누르고 성능을 연 다음, 수동 GPU 클럭 제어를 켜고 1000 MHz로 설정하세요. 낮은 TDP 제한 (7-10 W)에서도 GPU가 안정적인 60 FPS를 낼 만큼 빨라집니다.
 Vibration strength ||| 진동 세기
 Upscaling ||| 업스케일링
 Upscale method ||| 업스케일 방식
@@ -192,7 +191,7 @@ Draws the game's shadow maps at 2x or 4x their size: sharper, steadier shadow ed
 Early frame hand-off ||| 빠른 프레임 전달
 Multithreaded rendering ||| 멀티스레드 렌더링
 Only set up shaders seen before ||| 이전에 본 셰이더만 미리 준비
-On: when an area loads, only the shaders the game has drawn before (in any session) are prepared ahead; the rest wait until they are first drawn. Frees CPU time after a level loads (Steam Deck: about 5 FPS more in busy places), but a new area can stutter a little the first time things appear. Off (default): everything an area loads is prepared ahead. Applies to areas loaded from now on. ||| 켜기: 지역을 불러올 때 게임이 전에(어느 세션에서든) 그린 셰이더만 미리 준비하고, 나머지는 처음 그려질 때까지 기다립니다. 스테이지를 불러온 뒤 CPU 여유가 생기지만(Steam Deck: 복잡한 장소에서 약 5 FPS 증가), 새 지역에서는 처음 무언가 나타날 때 약간 끊길 수 있습니다. 끄기(기본값): 지역이 불러오는 모든 것을 미리 준비합니다. 지금부터 불러오는 지역에 적용됩니다.
+On: when an area loads, only the shaders the game has drawn before (in any session) are prepared ahead; the rest wait until they are first drawn. Frees CPU time after a level loads, but a new area can stutter a little the first time things appear. Off (default): everything an area loads is prepared ahead. Applies to areas loaded from now on. ||| 켜기: 지역을 불러올 때 게임이 전에(어느 세션에서든) 그린 셰이더만 미리 준비하고, 나머지는 처음 그려질 때까지 기다립니다. 스테이지를 불러온 뒤 CPU 여유가 생기지만, 새 지역에서는 처음 무언가 나타날 때 약간 끊길 수 있습니다. 끄기(기본값): 지역이 불러오는 모든 것을 미리 준비합니다. 지금부터 불러오는 지역에 적용됩니다.
 Controller: %s  (%s button names) ||| 컨트롤러: %s  (%s 버튼 이름)
 connected ||| 연결됨
 No controller connected  (%s button names shown) ||| 연결된 컨트롤러 없음  (%s 버튼 이름 표시)
@@ -233,7 +232,7 @@ Bindings apply to the game only. Menus keep a fixed layout (A / Cross or Enter s
 Fullscreen:  F11 / Alt+Enter ||| 전체 화면:  F11 / Alt+Enter
 Open / close this menu:  F1, Esc, the controller's Home / Xbox / PlayStation button, or Back + Start ||| 이 메뉴 열기 / 닫기:  F1, Esc, 컨트롤러의 Home / Xbox / PlayStation 버튼, 또는 Back + Start
 Select:  A / Cross  (Enter)        Back:  B / Circle  (Esc)        Switch tabs:  L / R  (Q / E) ||| 선택:  A / Cross  (Enter)        뒤로:  B / Circle  (Esc)        탭 전환:  L / R  (Q / E)
-The game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places: about 10-15% more FPS on a PC (132 -> 148 at 240 FPS), and 45 -> 58-60 FPS on a Steam Deck. On by default. If you see flickering or broken objects, turn it off. ||| 그래픽 카드가 프레임을 끝낼 때까지 기다리지 않고, 프레임을 그래픽 카드에 넘기는 즉시 게임이 다음 프레임을 시작합니다 - 게임과 그리기가 나란히 진행됩니다. 복잡한 장소: PC에서 약 10-15% 더 높은 FPS(240 FPS에서 132 -> 148), Steam Deck에서 45 -> 58-60 FPS. 기본값은 켜기입니다. 깜빡임이나 깨진 물체가 보이면 끄세요.
+The game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places: about 10-15% more FPS on a PC (132 -> 148 at 240 FPS). On by default. If you see flickering or broken objects, turn it off. ||| 그래픽 카드가 프레임을 끝낼 때까지 기다리지 않고, 프레임을 그래픽 카드에 넘기는 즉시 게임이 다음 프레임을 시작합니다 - 게임과 그리기가 나란히 진행됩니다. 복잡한 장소: PC에서 약 10-15% 더 높은 FPS(240 FPS에서 132 -> 148). 기본값은 켜기입니다. 깜빡임이나 깨진 물체가 보이면 끄세요.
 Discord ||| Discord
 Discord activity ||| Discord 활동
 Shows Captain Toad PC Recomp and the time played on your Discord profile, while the Discord app is open on this computer. Off: nothing is shown. Changes at once. ||| 이 컴퓨터에서 Discord 앱이 열려 있는 동안 Discord 프로필에 Captain Toad PC Recomp와 플레이 시간을 표시합니다. 끄기: 아무것도 표시하지 않습니다. 즉시 바뀝니다.
@@ -247,9 +246,9 @@ How many times a second the screen updates (exclusive full screen only). ||| 화
 Lines the frames up with the screen's refreshes, so the picture never tears (splits in two). ||| 프레임을 화면 갱신에 맞춰 화면이 찢어지지(둘로 갈라지지) 않게 합니다.
 Off for the lowest input delay (the default). Fast if you see tearing. On with a G-Sync / FreeSync screen. ||| 입력 지연이 가장 적은 끄기(기본값). 찢어짐이 보이면 빠름. G-Sync / FreeSync 화면에서는 켜기.
 The picture's shape. 16:9 is the Switch's. ||| 화면의 비율입니다. 16:9가 Switch의 비율입니다.
-16:9 for the Switch's picture; Fill on wide screens and on the Steam Deck. ||| Switch 화면은 16:9, 넓은 화면과 Steam Deck에서는 채우기.
+16:9 for the Switch's picture; Fill on wide screens. ||| Switch 화면은 16:9, 넓은 화면에서는 채우기.
 Where the coin counters and other HUD go on a picture wider than 16:9. ||| 화면이 16:9보다 넓을 때 코인 카운터 같은 HUD가 놓이는 위치입니다.
-Edges when Aspect ratio is Fill on a wide screen (the Steam Deck's default); otherwise it changes nothing. ||| 넓은 화면에서 화면 비율이 채우기일 때는 가장자리(Steam Deck의 기본값). 그 외에는 아무것도 바뀌지 않습니다.
+Edges when Aspect ratio is Fill on a wide screen; otherwise it changes nothing. ||| 넓은 화면에서 화면 비율이 채우기일 때는 가장자리. 그 외에는 아무것도 바뀌지 않습니다.
 Whether the game thinks the Switch is docked to a TV or held in the hands. ||| 게임이 Switch를 TV에 연결된 상태로 볼지, 손에 든 상태로 볼지입니다.
 Docked for the best picture (the default). Handheld for longer battery life on a handheld PC. ||| 가장 좋은 화질은 독 모드(기본값). 휴대용 PC에서 배터리를 오래 쓰려면 휴대 모드.
 Lets the game lower its resolution when a scene is busy, as the Switch does. ||| Switch처럼 장면이 복잡할 때 게임이 해상도를 낮추게 합니다.
@@ -388,7 +387,7 @@ Switch 2 controllers (Bluetooth) ||| Switch 2 컨트롤러 (블루투스)
 The Switch 2 Pro Controller and Joy-Con 2 over Bluetooth, with their gyro and the game's HD rumble - no other program needed. Applies at the next start. Then hold the small Sync button on the controller until its lights sweep; after that any button reconnects it. Don't pair it in Windows' Bluetooth settings: the game connects it. ||| Switch 2 Pro 컨트롤러와 Joy-Con 2를 블루투스로 연결합니다. 자이로와 게임의 HD 진동까지 지원하며 다른 프로그램은 필요 없습니다. 다음 실행부터 적용됩니다. 그다음 컨트롤러의 작은 Sync 버튼을 표시등이 흐를 때까지 누르세요. 이후에는 아무 버튼이나 누르면 다시 연결됩니다. Windows 블루투스 설정에서 페어링하지 마세요: 게임이 직접 연결합니다.
 Off (the default). On to play with a Switch 2 Pro Controller or Joy-Con 2. ||| 꺼짐 (기본값). Switch 2 Pro 컨트롤러나 Joy-Con 2로 플레이하려면 켜세요.
 %s   %.0f%%   about %d min left ||| %s   %.0f%%   약 %d분 남음
-A second CPU thread hands the drawing commands to the graphics driver while the first prepares the next ones: more FPS in busy places (148 -> 179 at 240 FPS on a fast PC). Uses one more CPU core. Off by default: it has caused rare crashes and, on the Steam Deck, a GPU reset. If you see flickering, missing objects, a frozen picture or crashes, set it to Off. ||| 두 번째 CPU 스레드가 그리기 명령을 그래픽 드라이버에 넘기는 동안 첫 번째 스레드는 다음 명령을 준비합니다. 복잡한 곳에서 FPS가 오릅니다 (빠른 PC, 240 FPS 기준 148 -> 179). CPU 코어를 하나 더 씁니다. 기본값은 꺼짐: 드물게 충돌을 일으켰고, Steam Deck에서는 GPU 리셋이 있었습니다. 깜박임, 사라지는 물체, 멈춘 화면이나 충돌이 보이면 꺼짐으로 두세요.
+A second CPU thread hands the drawing commands to the graphics driver while the first prepares the next ones: more FPS in busy places (148 -> 179 at 240 FPS on a fast PC). Uses one more CPU core. Off by default: it has caused rare crashes. If you see flickering, missing objects, a frozen picture or crashes, set it to Off. ||| 두 번째 CPU 스레드가 그리기 명령을 그래픽 드라이버에 넘기는 동안 첫 번째 스레드는 다음 명령을 준비합니다. 복잡한 곳에서 FPS가 오릅니다 (빠른 PC, 240 FPS 기준 148 -> 179). CPU 코어를 하나 더 씁니다. 기본값은 꺼짐: 드물게 충돌을 일으켰습니다. 깜박임, 사라지는 물체, 멈춘 화면이나 충돌이 보이면 꺼짐으로 두세요.
 All set. The game is installed and its shaders are compiled. ||| 모두 준비되었습니다. 게임이 설치되었고 셰이더가 컴파일되었습니다.
 At next start ||| 다음 실행 시
 Calibrate ||| 보정
@@ -424,7 +423,7 @@ How far the right stick moves before it counts. Raise it if the camera or the ma
 How long the game spends at start getting the pipelines it has seen ready, so effects don't stutter the first time they appear. Each one keeps some graphics driver memory. Short (the default): up to 1 GB, the first scene's and the most recent - as smooth as more in our tests, with the least memory. Normal: up to 15 s and 3 GB. Long: up to 30 s and 12 GB (at most half of this PC's memory). Applies at the next start. ||| 게임이 시작할 때 이전에 본 파이프라인을 준비하는 데 쓰는 시간입니다. 효과가 처음 나올 때 끊기지 않게 합니다. 하나마다 그래픽 드라이버 메모리를 조금씩 씁니다. 짧게 (기본값): 최대 1 GB, 첫 장면과 최근 것 - 우리 테스트에서는 더 많이 준비할 때만큼 부드러웠고 메모리는 가장 적게 씁니다. 보통: 최대 15초, 3 GB. 길게: 최대 30초, 12 GB (이 PC 메모리의 절반까지). 다음 실행부터 적용됩니다.
 How much of a full tilt the left stick's end gives. Above 100% a full tilt comes before the stick's end (a worn or small stick that doesn't reach it); below 100% the stick's end gives less. ||| 왼쪽 스틱을 끝까지 밀었을 때 최대 기울기의 몇 %가 되는지입니다. 100%보다 높으면 스틱 끝에 닿기 전에 최대 기울기가 됩니다 (닳았거나 작아서 끝까지 닿지 않는 스틱). 100%보다 낮으면 스틱 끝에서도 덜 기울어집니다.
 How much of a full tilt the right stick's end gives. Above 100% a full tilt comes before the stick's end; below 100% the stick's end gives less. ||| 오른쪽 스틱을 끝까지 밀었을 때 최대 기울기의 몇 %가 되는지입니다. 100%보다 높으면 스틱 끝에 닿기 전에 최대 기울기가 되고, 100%보다 낮으면 스틱 끝에서도 덜 기울어집니다.
-How sharp the 3D image is - each choice shows the size it renders at in this window and picture shape. Shown as your screen's resolution: that resolution (at least the Switch's 1600 x 900). 100% (the default): exactly your screen's pixels (Steam Deck: 1280 x 800). 75% / 50% / 25%: a share of the display, for slower machines; the fixed sizes render at exactly that, above the screen's for a sharper picture (supersampling). ||| 3D 화면의 선명도입니다 - 각 선택지는 이 창과 화면 비율에서 렌더링되는 크기를 보여 줍니다. 화면 해상도로 표시된 것: 그 해상도 (최소 Switch의 1600 x 900). 100% (기본값): 화면의 픽셀 그대로 (Steam Deck: 1280 x 800). 75% / 50% / 25%: 디스플레이의 일부, 느린 기기용. 고정 크기는 정확히 그 크기로 렌더링하며, 화면보다 크면 더 선명한 화면이 됩니다 (슈퍼샘플링).
+How sharp the 3D image is - each choice shows the size it renders at in this window and picture shape. Shown as your screen's resolution: that resolution (at least the Switch's 1600 x 900). 100% (the default): exactly your screen's pixels. 75% / 50% / 25%: a share of the display, for slower machines; the fixed sizes render at exactly that, above the screen's for a sharper picture (supersampling). ||| 3D 화면의 선명도입니다 - 각 선택지는 이 창과 화면 비율에서 렌더링되는 크기를 보여 줍니다. 화면 해상도로 표시된 것: 그 해상도 (최소 Switch의 1600 x 900). 100% (기본값): 화면의 픽셀 그대로. 75% / 50% / 25%: 디스플레이의 일부, 느린 기기용. 고정 크기는 정확히 그 크기로 렌더링하며, 화면보다 크면 더 선명한 화면이 됩니다 (슈퍼샘플링).
 How strong the controller's rumble is. ||| 컨트롤러 진동의 세기입니다.
 If a motion move goes the wrong way on your controller: X turns tilting forward / back the other way round. ||| 컨트롤러의 모션 동작이 반대로 움직인다면: X는 앞뒤 기울기를 반대로 바꿉니다.
 If a motion move goes the wrong way on your controller: Y turns turning left / right the other way round. ||| 컨트롤러의 모션 동작이 반대로 움직인다면: Y는 좌우 회전을 반대로 바꿉니다.
@@ -486,5 +485,5 @@ The game's text language. Until you pick one it follows your system's language. 
 Motion from a DSU server ||| DSU 서버의 모션
 Receiving motion from the DSU server. ||| DSU 서버에서 모션을 받는 중입니다.
 Waiting for a DSU server on this PC (127.0.0.1, port 26760; settings.ini dsu_host, dsu_port, dsu_slot change it). ||| 이 PC의 DSU 서버를 기다리는 중입니다(127.0.0.1, 포트 26760; settings.ini의 dsu_host, dsu_port, dsu_slot로 바꿀 수 있습니다).
-Gyro and accelerometer from a DSU (cemuhook) server - DS4Windows, BetterJoy, SteamDeckGyroDSU, Handheld Companion - instead of the controller: for controllers whose motion the game can't read itself, such as with Steam Input on. When the server stops sending, the controller's own sensors are used again. ||| 컨트롤러 대신 DSU(cemuhook) 서버 - DS4Windows, BetterJoy, SteamDeckGyroDSU, Handheld Companion - 의 자이로와 가속도계를 씁니다: Steam Input을 켠 경우처럼 게임이 모션을 직접 읽을 수 없는 컨트롤러용입니다. 서버가 보내기를 멈추면 컨트롤러 자체 센서를 다시 사용합니다.
+Gyro and accelerometer from a DSU (cemuhook) server - DS4Windows, BetterJoy, Handheld Companion - instead of the controller: for controllers whose motion the game can't read itself, such as with Steam Input on. When the server stops sending, the controller's own sensors are used again. ||| 컨트롤러 대신 DSU(cemuhook) 서버 - DS4Windows, BetterJoy, Handheld Companion - 의 자이로와 가속도계를 씁니다: Steam Input을 켠 경우처럼 게임이 모션을 직접 읽을 수 없는 컨트롤러용입니다. 서버가 보내기를 멈추면 컨트롤러 자체 센서를 다시 사용합니다.
 amiibo ||| amiibo

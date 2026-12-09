@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fast iteration on Linux / the Steam Deck: rebuild only the runtime program (an incremental make, in the same
+# Fast iteration on Linux: rebuild only the runtime program (an incremental make, in the same
 # container as tools/linux/appimage.sh) and put it into the AppDir the last full appimage.sh left in
 # build/linux/x86_64/AppDir. Run that AppDir's AppRun directly - no AppImage. A runtime change takes seconds to a
 # minute instead of the full build (generator helper, dependencies, packing: several minutes).

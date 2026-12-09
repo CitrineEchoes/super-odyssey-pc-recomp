@@ -689,7 +689,7 @@ static void create_device(void) {
 
 // The preparation's process on a GPU without pipeline binaries (exec.c vk_prepare_main): the game's pipeline cache file
 // merged into its own, the libraries compiled into it and saved for the game, which finds them there at their first
-// draw (and the driver's own shader cache has them too - Mesa's on the Steam Deck)
+// draw (and the driver's own shader cache has them too - Mesa's on the handheld PC)
 void vk_pcache_load_headless(void) {
     FILE *fp = fopen("cache/vk_pipelines.bin", "rb");
     if (!fp) return;
@@ -1988,13 +1988,13 @@ static bool frame_placement(float v[4], float pv[8]) {
     }
 #ifndef __APPLE__  // (the temporal upscalers: every Vulkan build)
     // Only the automatic choices (Match display, 100%) let an upscaler's mode pick the input resolution - any picture
-    // shape (the Steam Deck's 16:10): the targets' scale from the picture's size in the window.
+    // shape (the handheld PC's 16:10): the targets' scale from the picture's size in the window.
     double dlss_scale = vk_temporal_scale();
     if ((g_settings.res_mode == RES_MATCH || g_settings.res_mode == RES_DISPLAY) && dlss_scale && os.vh >= 480) {
         // ...rounded to a size the game's own smaller targets divide into whole pixels: width a multiple of 16, height
         // of 60 (a fifteenth of the game's 900 lines). FSR 2 / DLSS Quality at 16:10 (1280 x 800: 853 x 533) left
         // its quarter-size targets at 133.3 lines: the game's lighting passes sampled them off - dark smears over
-        // the ground, half-black buildings (owner's Steam Deck report, 2026-11-16). Whole quarters (532 lines) fixed
+        // the ground, half-black buildings (owner's handheld report, 2026-11-16). Whole quarters (532 lines) fixed
         // that but not the ground mist (a white dome over Cap Kingdom's snow at 532 and 536 lines, right at 540 -
         // as at 16:9's 480 and 75%'s 600). CTOAD_TEMPORAL_SNAP_H=<lines> for tests.
         static double snap_h = 0;
@@ -2168,7 +2168,7 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
     bool have = false, async_done = false;
     // The present on the presenter thread (CTOAD_ASYNC_PRESENT=1/0; on by default on Linux): the window's picture is
     // composed here into an image of its own and submitted, and the presenter thread acquires a window image, copies it
-    // in (with the FPS counter / performance overlay) and presents it - off the render thread. On the Steam Deck the
+    // in (with the FPS counter / performance overlay) and presents it - off the render thread. On the handheld PC the
     // acquire and the present took ~4.5 ms each there (waits in the window system, not the GPU): ~9 ms of every frame
     // in which the render thread couldn't run the next one's lists, 41 FPS in Bonneton's town instead of 60. With the
     // menu open (its input and fonts go with the render lock) or a debug frame (F9): the direct way below.
@@ -2435,7 +2435,7 @@ static void quick_exit_handler(void) {
 }
 
 // Quitting: the quick exit above first, not exit()'s other handlers. exit() runs the handlers registered after ours
-// first - the Vulkan layers' (Steam's fossilize layer on a Steam Deck) tore down their state while the shader workers
+// first - the Vulkan layers' (Steam's fossilize layer on a handheld PC) tore down their state while the shader workers
 // still called through them: a crash at every quit there ("signal 11 accessing 0x18" in libVkLayer_steam_fossilize,
 // then std::system_error). The game's own quit requests and the window's close button come here.
 void vk_exit_now(void) {
@@ -2577,7 +2577,7 @@ static bool g_prepare_skipped;  // (the player said Later: not this start)
 // shaders: either way the cache no longer matches and every effect would build while playing - the stutters players
 // saw after updating. A different identity (or a mark from before it was kept) makes the preparation due again.
 // Until 0.4.7 the identity held the program's version, so every update prepared everything again - 65 s on an RTX
-// 4090 with every cache warm, ~8 minutes on a Steam Deck (the owner's, 0.4.2 -> 0.4.5) - although most updates
+// 4090 with every cache warm, ~8 minutes on a handheld PC (the owner's, 0.4.2 -> 0.4.5) - although most updates
 // change nothing a shader is made from. Now: PREP_ID (the Makefile's hash of the translator, the SPIR-V compile and
 // pack, and the list of prepared shaders) and PREP_REV below.
 // PREP_REV: raise it with any change, outside PREP_ID's files, to what the preparation makes or to how the game then
@@ -2637,7 +2637,7 @@ static void prep_mark_write(const char *key) {
 // those only at its next start (CTOAD_PREP_VARIANTS_ONLY for the pass's process), not the full one.
 // The programs' shadow-map / line-mode libraries (exec.c FillRec) have a mark of their own (FILLS_MARK), and the short
 // pass makes only the list that changed: with one mark for both, the first shadow-map list (an update from 1.0.6) had
-// the Steam Deck remake all 599 variants too - 85 s before the game started.
+// the handheld PC remake all 599 variants too - 85 s before the game started.
 #define VARIANTS_MARK "cache/variants-prepared"
 #define FILLS_MARK "cache/fills-prepared"
 extern uint64_t vk_variants_hash(void), vk_fills_hash(void);
@@ -2952,7 +2952,7 @@ int ui_run(void) {
                 // No present after this (the queue lock: one under way finishes first): hiding the window ends its
                 // surface under Steam's gamescope, and the presenter and render threads went on presenting while the
                 // exit waited for the GPU and saved the caches - gamescope's layer aborted ("surface already
-                // destroyed"), a crash report at every quit on a Steam Deck.
+                // destroyed"), a crash report at every quit on a handheld PC.
                 atomic_store(&g_no_present, true);
                 vk_queue_lock();
                 vk_queue_unlock();
@@ -2961,8 +2961,6 @@ int ui_run(void) {
             }
             extern bool input_user_blocked(const SDL_Event *e);
             if (input_user_blocked(&e)) continue;  // scripted test runs: the real keyboard / mouse / pads do nothing (as metal.m)
-            extern bool input_motion_only_event(const SDL_Event *e);
-            if (input_motion_only_event(&e)) continue;  // (the Steam Deck's own controller under Steam Input: its gyro only)
             if (menu_handle_event(&e)) continue;
             input_handle_event(&e);
         }

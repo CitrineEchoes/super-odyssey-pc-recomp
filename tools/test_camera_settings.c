@@ -6,7 +6,6 @@
 #include "settings.h"
 #include "input_bind.h"
 
-bool plat_is_steam_deck(void) { return false; }
 uint64_t plat_total_ram(void) { return 16ull << 30; }
 bool bind_settings_load(const char *key, const char *value) { (void)key; (void)value; return false; }
 void bind_settings_save(FILE *f) { (void)f; }

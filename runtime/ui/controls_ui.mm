@@ -201,11 +201,10 @@ extern "C" void controls_bindings_draw(float scale) {
 // ---- The in-game menu's Controls tab (owner 2026-12-06, after the mockup "controls-list.html"): option rows, one per
 // Switch input, with the controller's button and the key / mouse button bound to it as Kenney's pictures (runtime/ui/
 // prompts, CC0). Left / right choose the controller or the keyboard, A or a click changes it: the next press is taken.
-extern "C" bool input_pad_is_deck(void);  // (runtime/hle/input.c)
 
 // the picture of a controller button (PADB value; SDL names them by position), for the pad family (0 Nintendo, 1 Xbox,
-// 2 PlayStation) or the Steam Deck; NULL: none (its name is shown in a key cap)
-static const char *pad_png(int host, int fam, bool deck) {
+// 2 PlayStation); NULL: none (its name is shown in a key cap)
+static const char *pad_png(int host, int fam) {
     static const char *const ps[PADB_HOST_COUNT] = {
         "playstation_button_color_cross", "playstation_button_color_circle", "playstation_button_color_square",
         "playstation_button_color_triangle", "playstation5_button_create", NULL, "playstation5_button_options",
@@ -219,27 +218,20 @@ static const char *pad_png(int host, int fam, bool deck) {
         "xbox_dpad_up", "xbox_dpad_down", "xbox_dpad_left", "xbox_dpad_right", "xbox_button_share",
         "xbox_elite_paddle_top_right", "xbox_elite_paddle_top_left", "xbox_elite_paddle_bottom_right",
         "xbox_elite_paddle_bottom_left", NULL, NULL, NULL, NULL, NULL, NULL, "xbox_lt", "xbox_rt"};
-    static const char *const sd[PADB_HOST_COUNT] = {
-        "steamdeck_button_a", "steamdeck_button_b", "steamdeck_button_x", "steamdeck_button_y", "steamdeck_button_view",
-        "steamdeck_button_guide", "steamdeck_button_options", "steamdeck_stick_l_press", "steamdeck_stick_r_press",
-        "steamdeck_button_l1", "steamdeck_button_r1", "steamdeck_dpad_up", "steamdeck_dpad_down", "steamdeck_dpad_left",
-        "steamdeck_dpad_right", "steamdeck_button_quickaccess", "steamdeck_button_r4", "steamdeck_button_l4",
-        "steamdeck_button_r5", "steamdeck_button_l5", NULL, NULL, NULL, NULL, NULL, NULL, "steamdeck_button_l2",
-        "steamdeck_button_r2"};
     static const char *const ns[PADB_HOST_COUNT] = {
         "switch_button_b", "switch_button_a", "switch_button_y", "switch_button_x", "switch_button_minus",
         "switch_button_home", "switch_button_plus", "switch_stick_l_press", "switch_stick_r_press", "switch_button_l",
         "switch_button_r", "switch_dpad_up", "switch_dpad_down", "switch_dpad_left", "switch_dpad_right", NULL, NULL,
         NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, "switch_button_zl", "switch_button_zr"};
     if (host < 0 || host >= PADB_HOST_COUNT) return NULL;
-    return deck ? sd[host] : fam == 1 ? xb[host] : fam == 2 ? ps[host] : ns[host];
+    return fam == 1 ? xb[host] : fam == 2 ? ps[host] : ns[host];
 }
 // a stick direction (the keyboard's rows of a stick): the controller's own stick
-static const char *stick_png(int slot, int fam, bool deck) {
+static const char *stick_png(int slot, int fam) {
     static char buf[64];
     static const char *const dir[] = {"up", "down", "left", "right"};
     int k = slot - BIND_LS_UP;
-    snprintf(buf, sizeof buf, "%s_stick_%c_%s", deck ? "steamdeck" : fam == 1 ? "xbox" : fam == 2 ? "playstation" : "switch",
+    snprintf(buf, sizeof buf, "%s_stick_%c_%s", fam == 1 ? "xbox" : fam == 2 ? "playstation" : "switch",
              k < 4 ? 'l' : 'r', dir[k & 3]);
     return buf;
 }
@@ -304,7 +296,6 @@ static const char *key_png(int code) {
 static int g_cap_dev = -1, g_cap_slot = -1, g_cap_ms;  // (this frame's capture: drawn in its slot)
 static void bind_slot_draw(ImDrawList *dl, ImVec2 a, ImVec2 b, int which, void *ud) {
     int slot = (int)(intptr_t)ud, fam = bind_label_family();
-    bool deck = input_pad_is_deck();
     float u = ov_unit(), h = 19 * u, cx = (a.x + b.x) * 0.5f, cy = (a.y + b.y) * 0.5f;
     if (which == 2) {  // after the name: the Switch's button, as a reference (owner 2026-12-06)
         static const char *const sw[BIND_KEY_COUNT] = {
@@ -330,8 +321,8 @@ static void bind_slot_draw(ImDrawList *dl, ImVec2 a, ImVec2 b, int which, void *
     }
     const char *png, *label;
     ImU32 tint = IM_COL32_WHITE;
-    if (which == 0 && slot >= BIND_PAD_COUNT) png = stick_png(slot, fam, deck), label = "", tint = IM_COL32(255, 255, 255, 110);
-    else if (which == 0) png = pad_png(g_bind_pad[slot], fam, deck), label = bind_pad_label(g_bind_pad[slot], fam);
+    if (which == 0 && slot >= BIND_PAD_COUNT) png = stick_png(slot, fam), label = "", tint = IM_COL32(255, 255, 255, 110);
+    else if (which == 0) png = pad_png(g_bind_pad[slot], fam), label = bind_pad_label(g_bind_pad[slot], fam);
     else png = g_bind_key[slot] > 0 ? key_png(g_bind_key[slot]) : NULL, label = g_bind_key[slot] > 0 ? bind_key_label(g_bind_key[slot]) : "";
     if (!(which == 0 && slot >= BIND_PAD_COUNT) && (which ? g_bind_key[slot] <= 0 : g_bind_pad[slot] < 0)) {
         // unassigned (its button / key went to another input): a dim dash
@@ -856,12 +847,11 @@ extern "C" void controls_layout_page(void) {
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImFont *f = ImGui::GetFont();
     float u = ov_unit(), ln = ov_line(u);
-    bool deck = input_pad_is_deck();
     int fam_pad = bind_label_family();
-    // the drawing: the player's controller (Steam Deck: the Xbox-style), or the one picked above the picture
+    // the drawing: the player's controller, or the one picked above the picture
     static int picked = -1;
     int style = picked >= 0 ? picked : kbprompts_resolved() == PROMPTS_KEYBOARD ? LS_KEYBOARD
-                                     : deck || fam_pad == 1 ? LS_XBOX : fam_pad == 2 ? LS_DUALSENSE : LS_JOYCON;
+                                     : fam_pad == 1 ? LS_XBOX : fam_pad == 2 ? LS_DUALSENSE : LS_JOYCON;
     {   // ZL / ZR (L2 / R2, LT / RT) or Z / C: the next / previous drawing (the picker's bar, below)
         bool busy = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
         int step = busy ? 0 : ImGui::IsKeyPressed(ImGuiKey_GamepadR2, false) || ImGui::IsKeyPressed(ImGuiKey_C, false) ? 1
@@ -870,14 +860,13 @@ extern "C" void controls_layout_page(void) {
     }
     g_lv_kb = style == LS_KEYBOARD;
     int fam = style == LS_XBOX ? 1 : style == LS_DUALSENSE ? 2 : 0;  // (its button pictures and names)
-    bool deck_pics = deck && style == LS_XBOX;
     ImVec2 p0 = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
     // the cards: the way chosen to aim the cursor (Accessibility > "Move the cursor with", input.c input_ct_aim; owner
-    // 2026-12-07) - the right stick with ZL held when the controller drawn lacks it (the Xbox-style but on the Steam
-    // Deck: no gyro; only the DualSense-style has a touchpad; Motion controls off: no gyro); ZL then aims, so the left
+    // 2026-12-07) - the right stick with ZL held when the controller drawn lacks it (the Xbox-style:
+    // no gyro; only the DualSense-style has a touchpad; Motion controls off: no gyro); ZL then aims, so the left
     // stick's click centres the camera. The DualSense-style's touchpad pressed touches, but not with the stick.
     int aim_way = g_settings.cursor_aim;
-    if (aim_way == 0 && ((style == LS_XBOX && !deck_pics) || !g_settings.motion)) aim_way = 1;
+    if (aim_way == 0 && (style == LS_XBOX || !g_settings.motion)) aim_way = 1;
     if (aim_way == 2 && style != LS_DUALSENSE) aim_way = 1;
     LAct acts[LACT_COUNT];
     for (int i = 0; i < LACT_COUNT; i++) {
@@ -1134,15 +1123,15 @@ extern "C" void controls_layout_page(void) {
         if (in == LP_TOUCH) return "playstation5_touchpad_touch";
         if (in == LP_TOUCH_PRESS) return "playstation5_touchpad_press";
         if (in == LP_GYRO)  // (Kenney's: a turning Joy-Con, or the controller itself)
-            return deck_pics ? "controller_steamdeck" : fam == 1 ? "controller_xboxseries" : fam == 2 ? "controller_playstation5"
+            return fam == 1 ? "controller_xboxseries" : fam == 2 ? "controller_playstation5"
                                                                                                : "switch_joycon_right_rotate";
         if (in == LP_LSTICK || in == LP_RSTICK) {
             static char buf[40];
-            snprintf(buf, sizeof buf, "%s_stick_%c", deck_pics ? "steamdeck" : fam == 1 ? "xbox" : fam == 2 ? "playstation" : "switch",
+            snprintf(buf, sizeof buf, "%s_stick_%c", fam == 1 ? "xbox" : fam == 2 ? "playstation" : "switch",
                      in == LP_LSTICK ? 'l' : 'r');
             return buf;
         }
-        return pad_png(lv_host(in), fam, deck_pics);
+        return pad_png(lv_host(in), fam);
     };
     for (int i = 0; i < LACT_COUNT; i++) {
         if (hidden[i]) continue;

@@ -187,7 +187,7 @@ static bool tex_scalable(const NvnTexture *t) {
     // is made (the game makes them at each area load). CTOAD_BLOOM_SCALE=0/1 overrides (tests).
     static int bloom_env = -2;
     if (bloom_env == -2) bloom_env = getenv("CTOAD_BLOOM_SCALE") ? atoi(getenv("CTOAD_BLOOM_SCALE")) : -1;
-    // (only when the picture is larger than the game's: smaller - a Steam Deck in Handheld mode, a low internal
+    // (only when the picture is larger than the game's: smaller - a small screen in Handheld mode, a low internal
     // resolution - keeps the chain at the game's size, as before)
     bool bloom_full = (bloom_env >= 0 ? bloom_env != 0 : g_settings.bloom_quality == 1) && g_rs_x > 1.01f && g_rs_y > 1.01f;
     if (!bloom_full && t->format == 0x3f && t->width <= 400 && t->height <= 228) return false;
@@ -753,7 +753,7 @@ static uint64_t hash_full(const uint8_t *p, uint64_t n) {
 // texture in use is sampled like this every 8th frame; a change the samples miss is caught by the full hash, at the
 // latest 120 frames later.) 1024 words spread evenly, in two chains: it was 4096 single bytes in one FNV chain -
 // 4096 cache lines touched and 4096 multiplies in a row for every texture over 256 KB, 3.5% of all the CPU time a
-// Steam Deck spent on the game in Cap Kingdom (perf, 2026-11-18). CTOAD_TEX_SAMPLE_OLD=1: as before (tests).
+// handheld PC spent on the game in Cap Kingdom (perf, 2026-11-18). CTOAD_TEX_SAMPLE_OLD=1: as before (tests).
 static uint64_t fnv_sample(const uint8_t *p, uint64_t n) {
     static int old = -1;
     if (old < 0) old = getenv("CTOAD_TEX_SAMPLE_OLD") != NULL;
@@ -859,7 +859,7 @@ static void upload_pending(TexBackend *b) {
                 vk_copy_buffer_to_image(cb, b, s.buf, &rg);
 }
 
-// ASTC where the GPU has none (desktop, Steam Deck): the blocks of every level and layer go into one span, the
+// ASTC where the GPU has none: the blocks of every level and layer go into one span, the
 // compute decoder (astc_gpu.c, from PrimeRecomp) turns them into RGBA8 texels behind them, copied into the image -
 // the same bytes as the CPU decoder (astc.c), which ran on the render thread at a texture's first use (~10 ms per
 // 1024x1024; the title screen's first frames stood ~600 ms). Without resizable BAR the decoder works in GPU scratch

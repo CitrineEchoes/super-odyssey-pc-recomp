@@ -188,7 +188,6 @@ int plat_thread_boost_begin(void) { return 0; }  // (see platform.h)
 void plat_thread_boost_end(int old) { (void)old; }
 void plat_thread_guest_priority(bool high) { (void)high; }
 
-bool plat_is_steam_deck(void) { return false; }
 
 bool plat_exe_path(char *buf, size_t size) {
     uint32_t len = (uint32_t)size;

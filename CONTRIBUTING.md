@@ -37,6 +37,6 @@ Please include:
 
 ## How pull requests are handled
 
-Every pull request is read line by line for anything harmful, then built and played on **Windows and a Steam Deck**
+Every pull request is read line by line for anything harmful, then built and played on **Windows and Linux**
 before it is merged. Nothing from a contributor ships untested, and releases go out only after the release build
 itself has passed those tests (`tools/release.sh`).

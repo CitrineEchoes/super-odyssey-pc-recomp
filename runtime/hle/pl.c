@@ -158,7 +158,7 @@ static void load_fonts(void) {
 
 // A font for Korean / Chinese: a dump from the user's console in fonts/, else a system font with the script in TrueType
 // outlines (the game's font engine crashes on CFF - Noto Sans CJK): Windows' Malgun Gothic / YaHei / JhengHei, the
-// Go Noto Kurrent that Steam ships (Steam Deck, Linux Steam: Hangul, CJK and kana), Nanum Gothic.
+// Go Noto Kurrent that Steam ships (Linux: Hangul, CJK and kana), Nanum Gothic.
 static void load_cjk(int type) {
     if (cjk_tried[type]) return;
     cjk_tried[type] = 1;

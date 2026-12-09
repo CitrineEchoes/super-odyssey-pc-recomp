@@ -149,12 +149,11 @@ Compile now ||| Compilar agora
 Later ||| Mais tarde
 Stop and play ||| Parar e jogar
 What is compiled so far is kept; the rest is made while you play. ||| O que já foi compilado é mantido; o resto é feito enquanto você joga.
-The game's shaders are turned into ones your GPU runs, once, before playing. Without it they are made the first time each one is needed, which shows as short stutters for a while. It takes a few minutes (about 6 on a Steam Deck) and is only needed again after an update that changes them, or when you ask for it in the menu. ||| Os shaders do jogo são convertidos em shaders que a sua GPU executa, uma vez, antes de jogar. Sem isso, eles são feitos na primeira vez que cada um é necessário, o que aparece como travadas curtas por um tempo. Leva alguns minutos (cerca de 6 num Steam Deck) e só é preciso de novo após uma atualização que os altere, ou quando você pedir no menu.
+The game's shaders are turned into ones your GPU runs, once, before playing. Without it they are made the first time each one is needed, which shows as short stutters for a while. It takes a few minutes and is only needed again after an update that changes them, or when you ask for it in the menu. ||| Os shaders do jogo são convertidos em shaders que a sua GPU executa, uma vez, antes de jogar. Sem isso, eles são feitos na primeira vez que cada um é necessário, o que aparece como travadas curtas por um tempo. Leva alguns minutos e só é preciso de novo após uma atualização que os altere, ou quando você pedir no menu.
 Step 1 of 3: translating the game's shaders ||| Etapa 1 de 3: traduzindo os shaders do jogo
 Step 2 of 3: compiling them for your GPU ||| Etapa 2 de 3: compilando para a sua GPU
 Step 3 of 3: compiling the recorded pipelines ||| Etapa 3 de 3: compilando os pipelines gravados
 finding the game's shaders... ||| procurando os shaders do jogo...
-Steam Deck tip: press the ... button, open Performance, turn on Manual GPU Clock Control and set it to 1000 MHz. With a low TDP limit (7-10 W) this keeps the GPU fast enough for a steady 60 FPS. ||| Dica para o Steam Deck: aperte o botão ..., abra Desempenho, ligue o Controle manual de clock da GPU e ajuste para 1000 MHz. Com um limite de TDP baixo (7-10 W), isso mantém a GPU rápida o bastante para 60 FPS estáveis.
 Vibration strength ||| Intensidade da vibração
 Upscaling ||| Upscaling
 Upscale method ||| Método de upscaling
@@ -181,7 +180,7 @@ Draws the game's shadow maps at 2x or 4x their size: sharper, steadier shadow ed
 Early frame hand-off ||| Entrega antecipada de quadros
 Multithreaded rendering ||| Renderização multithread
 Only set up shaders seen before ||| Preparar só shaders já vistos
-On: when an area loads, only the shaders the game has drawn before (in any session) are prepared ahead; the rest wait until they are first drawn. Frees CPU time after a level loads (Steam Deck: about 5 FPS more in busy places), but a new area can stutter a little the first time things appear. Off (default): everything an area loads is prepared ahead. Applies to areas loaded from now on. ||| Ligado: quando uma área carrega, só os shaders que o jogo já desenhou antes (em qualquer sessão) são preparados com antecedência; o resto espera até ser desenhado pela primeira vez. Libera tempo de CPU depois que uma fase carrega (Steam Deck: cerca de 5 FPS a mais em lugares cheios), mas uma área nova pode engasgar um pouco na primeira vez que as coisas aparecem. Desligado (padrão): tudo o que uma área carrega é preparado antes. Aplica-se às áreas carregadas a partir de agora.
+On: when an area loads, only the shaders the game has drawn before (in any session) are prepared ahead; the rest wait until they are first drawn. Frees CPU time after a level loads, but a new area can stutter a little the first time things appear. Off (default): everything an area loads is prepared ahead. Applies to areas loaded from now on. ||| Ligado: quando uma área carrega, só os shaders que o jogo já desenhou antes (em qualquer sessão) são preparados com antecedência; o resto espera até ser desenhado pela primeira vez. Libera tempo de CPU depois que uma fase carrega, mas uma área nova pode engasgar um pouco na primeira vez que as coisas aparecem. Desligado (padrão): tudo o que uma área carrega é preparado antes. Aplica-se às áreas carregadas a partir de agora.
 Audio output ||| Saída de áudio
 Stereo ||| Estéreo
 Invert gyro X ||| Inverter giroscópio X
@@ -231,7 +230,7 @@ Bindings apply to the game only. Menus keep a fixed layout (A / Cross or Enter s
 Fullscreen:  F11 / Alt+Enter ||| Tela cheia:  F11 / Alt+Enter
 Open / close this menu:  F1, Esc, the controller's Home / Xbox / PlayStation button, or Back + Start ||| Abrir / fechar este menu:  F1, Esc, o botão Home / Xbox / PlayStation do controle, ou Back + Start
 Select:  A / Cross  (Enter)        Back:  B / Circle  (Esc)        Switch tabs:  L / R  (Q / E) ||| Selecionar:  A / Cross  (Enter)        Voltar:  B / Circle  (Esc)        Trocar de aba:  L / R  (Q / E)
-The game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places: about 10-15% more FPS on a PC (132 -> 148 at 240 FPS), and 45 -> 58-60 FPS on a Steam Deck. On by default. If you see flickering or broken objects, turn it off. ||| O jogo começa o próximo quadro assim que este é entregue à placa de vídeo, em vez de esperar a placa terminá-lo - o jogo e o desenho rodam lado a lado. Lugares pesados: cerca de 10-15% mais FPS num PC (132 -> 148 a 240 FPS), e 45 -> 58-60 FPS num Steam Deck. Ligado por padrão. Se vir objetos piscando ou quebrados, desligue.
+The game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places: about 10-15% more FPS on a PC (132 -> 148 at 240 FPS). On by default. If you see flickering or broken objects, turn it off. ||| O jogo começa o próximo quadro assim que este é entregue à placa de vídeo, em vez de esperar a placa terminá-lo - o jogo e o desenho rodam lado a lado. Lugares pesados: cerca de 10-15% mais FPS num PC (132 -> 148 a 240 FPS). Ligado por padrão. Se vir objetos piscando ou quebrados, desligue.
 Discord ||| Discord
 Discord activity ||| Atividade no Discord
 Shows Captain Toad PC Recomp and the time played on your Discord profile, while the Discord app is open on this computer. Off: nothing is shown. Changes at once. ||| Mostra Captain Toad PC Recomp e o tempo de jogo no seu perfil do Discord, enquanto o app do Discord estiver aberto neste computador. Desligado: nada é mostrado. Muda na hora.
@@ -245,9 +244,9 @@ How many times a second the screen updates (exclusive full screen only). ||| Qua
 Lines the frames up with the screen's refreshes, so the picture never tears (splits in two). ||| Alinha os quadros com as atualizações da tela, para a imagem nunca rasgar (dividir em duas).
 Off for the lowest input delay (the default). Fast if you see tearing. On with a G-Sync / FreeSync screen. ||| Desligado para o menor atraso de entrada (o padrão). Rápido se você vir a imagem rasgar. Ligado com uma tela G-Sync / FreeSync.
 The picture's shape. 16:9 is the Switch's. ||| O formato da imagem. 16:9 é o do Switch.
-16:9 for the Switch's picture; Fill on wide screens and on the Steam Deck. ||| 16:9 para a imagem do Switch; Preencher em telas largas e no Steam Deck.
+16:9 for the Switch's picture; Fill on wide screens. ||| 16:9 para a imagem do Switch; Preencher em telas largas.
 Where the coin counters and other HUD go on a picture wider than 16:9. ||| Onde os contadores de moedas e o resto do HUD ficam numa imagem mais larga que 16:9.
-Edges when Aspect ratio is Fill on a wide screen (the Steam Deck's default); otherwise it changes nothing. ||| Bordas quando a Proporção da tela for Preencher numa tela larga (o padrão do Steam Deck); fora isso, não muda nada.
+Edges when Aspect ratio is Fill on a wide screen; otherwise it changes nothing. ||| Bordas quando a Proporção da tela for Preencher numa tela larga; fora isso, não muda nada.
 Whether the game thinks the Switch is docked to a TV or held in the hands. ||| Se o jogo acha que o Switch está na TV ou nas mãos.
 Docked for the best picture (the default). Handheld for longer battery life on a handheld PC. ||| Na TV para a melhor imagem (o padrão). Portátil para a bateria durar mais num PC portátil.
 Lets the game lower its resolution when a scene is busy, as the Switch does. ||| Deixa o jogo baixar a resolução quando a cena fica pesada, como o Switch faz.

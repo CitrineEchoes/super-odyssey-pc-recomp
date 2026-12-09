@@ -78,7 +78,7 @@ const char *gamelib_id(void) {
 
 // Is `id` this build's id? Also a library built from the same sources under an id made another way: {this build's
 // id, the other}. Linux x86-64, 0.4.4 - 0.4.6: the id counted tools/zig_slim.sh, a script only Windows releases use
-// (its change for #87 made every Steam Deck rebuild the game code, ~25 minutes, for the same library). Only while
+// (its change for #87 made every handheld PC rebuild the game code, ~25 minutes, for the same library). Only while
 // GAMELIB_ID is the first of a pair: any real change of the sources makes a new id and the pair no longer applies.
 static bool id_same(const char *id) {
     if (!strcmp(id, gamelib_id())) return true;

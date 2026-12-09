@@ -97,7 +97,7 @@ jobs:
       # files are in build/linux/src (no .part: the shared tools/fetch.sh removes it on failure). Rootless podman
       # maps the container's root to the runner user, so the files it writes into the mounted checkout are readable
       # here. A run after one good run needs no download at all. (Ubuntu 22.04 containers, podman:
-      # tools/linux/appimage.sh; the same steps as on the Steam Deck)
+      # tools/linux/appimage.sh; the same steps as on any Linux PC)
       - name: Cache the AppImage downloads
         uses: actions/cache@v4
         with:

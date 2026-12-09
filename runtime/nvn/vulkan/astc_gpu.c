@@ -1,6 +1,6 @@
 // From PrimeRecomp (github.com/gminustwo/primerecomp, runtime/nvn/vulkan/astc_gpu.c), MIT License:
 // Copyright (c) 2026 Peiikai, Copyright (c) 2026 PrimeRecomp contributors. Environment variables renamed CTOAD_*.
-// ASTC decoded by a compute shader, for GPUs without ASTC (desktop NVIDIA / AMD / Intel, the Steam Deck). The CPU
+// ASTC decoded by a compute shader, for GPUs without ASTC (desktop NVIDIA / AMD / Intel). The CPU
 // decoder (runtime/nvn/astc.c) ran on the render thread at a texture's first use: entering a room decoded ~50 textures
 // of 1024x1024 at ~10 ms each - half a second of frozen frame at a door. Here the blocks go up as they are (a quarter
 // of the RGBA bytes) and one invocation per block decodes them into RGBA8 in the same transient span, which is then

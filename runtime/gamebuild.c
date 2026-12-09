@@ -189,7 +189,7 @@ bool gamebuild_available(void) {
 }
 
 // zig cc on Linux: an explicit target, so it uses its own glibc headers and stubs instead of looking for the system's
-// (SteamOS and other systems without development packages have none: "failed to find libc installation")
+// (other systems without development packages have none: "failed to find libc installation")
 #if defined(__linux__) && defined(__x86_64__)
 #define ZIG_TARGET "x86_64-linux-gnu"
 #elif defined(__linux__) && defined(__aarch64__)
@@ -502,13 +502,13 @@ static void add_cflags(Args *a, const Tools *t, bool cold) {
         }
     }
     // No debug info: zig cc emits it unless told not to, and for the few huge lifted functions (sdk_053, main_160:
-    // 7,000-10,000 lines each) it made the build crawl - on a Steam Deck one file took 57+ minutes with it and 6.7
+    // 7,000-10,000 lines each) it made the build crawl - on a handheld PC one file took 57+ minutes with it and 6.7
     // without. Crash reports still name functions (the symbol table). zig cc ignores -g0 (it adds -gdwarf-4 after it,
     // and the last one wins); -s, its "strip", is what leaves the debug info out. `zig clang` writes none without -g.
     if (t->zig && !zig_clang(t)) add(a, "-s");
     // The optimization level the flags ask for: zig cc turns -O1 into clang's -O2 (its own "release" level). -O2 adds
     // loop-load elimination, which with LICM took most of the time on the biggest files (clang -ftime-report on a
-    // Steam Deck); -O1 is what the project's own build (make, clang -O1) uses and was tested with.
+    // handheld PC); -O1 is what the project's own build (make, clang -O1) uses and was tested with.
     // (CTOAD_GAME_OPT=2 / 3, tests: the game code at that level instead - a run-time comparison)
     static const char *opt;
     if (!opt) { const char *e = getenv("CTOAD_GAME_OPT"); opt = e && (!strcmp(e, "2") || !strcmp(e, "3")) ? (!strcmp(e, "2") ? "-O2" : "-O3") : "-O1"; }
@@ -561,7 +561,7 @@ static PlatProc start_compile(const Tools *t, const Unit *u) {
 // ------------------------------------------------------------------ compiled files kept between builds
 // An update that changes the game code (its generator, the patches) leaves almost every generated file as it was:
 // 0.9.0 -> 1.0.1, 506 of the 509 objects came out byte for byte the same, and the whole build ran again (~2.5 min on a
-// fast PC, ~16 on a Steam Deck). The objects of the last build are kept in <game files>/.gamecache, each named by a
+// fast PC, ~16 on a handheld PC). The objects of the last build are kept in <game files>/.gamecache, each named by a
 // hash of what it is made from - its C source, the compile command (the build's id and the paths left out: generated
 // files never use the id, and the objects didn't change with it: only the entry does, and entries aren't kept), the headers it includes and the compiler's version - and a
 // build takes an object from there instead of compiling a file whose hash it has. After a build that worked,
@@ -656,7 +656,7 @@ static void compile_args(const Tools *t, const Unit *u, Args *out) {
     add_cflags(&a, t, u->cold);
     // A file holding a giant function (over 3,000 lines: about 60 of the ~500, mostly system codecs and the video
     // decoder) without LICM's promotion: on those it alone took many minutes per file (sdk_053: 13 min, 104 s
-    // without it, on a Steam Deck). The rest keep it - it keeps guest registers in host ones in loops.
+    // without it, on a handheld PC). The rest keep it - it keeps guest registers in host ones in loops.
     // Two more for those files (2026-11-18, clang -ftime-report on the slowest, subsdk0_139 - one 15,000-line function of
     // the video decoder: 57 s alone on a Ryzen 9950X3D, 27 s of it in the register coalescer and 21 s in the SLP
     // vectorizer): global copies are not joined (the object came out 2.6% smaller, not larger) and no SLP
@@ -850,7 +850,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     int queued[NMOD] = {0};  // chunk files of each module put in units so far
     bool tables[NMOD] = {false};
     int next = 0, jobs = o->jobs < 1 ? 1 : o->jobs > 64 ? 64 : o->jobs;
-    if (getenv("CTOAD_GAME_JOBS")) jobs = atoi(getenv("CTOAD_GAME_JOBS")) < 1 ? 1 : atoi(getenv("CTOAD_GAME_JOBS")) > 64 ? 64 : atoi(getenv("CTOAD_GAME_JOBS"));  // (tests: a Steam Deck's 8)
+    if (getenv("CTOAD_GAME_JOBS")) jobs = atoi(getenv("CTOAD_GAME_JOBS")) < 1 ? 1 : atoi(getenv("CTOAD_GAME_JOBS")) > 64 ? 64 : atoi(getenv("CTOAD_GAME_JOBS"));  // (tests: a handheld PC's 8)
     struct { PlatProc p; int unit; } run[64];
     int nrun = 0;
     unsigned long long done_bytes = 0;
@@ -909,7 +909,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         // waiting soon). next: the files started so far.
         // Files with a giant function before all others, the longest function first: the file's size does not tell -
         // main_092 (1.4.1) is 224 KB, one 3,900-line function, and takes 90 s alone on a Ryzen 9950X3D and 264 s on
-        // a Steam Deck (the loop passes); by size it started among the last and the whole build then waited for it
+        // a handheld PC (the loop passes); by size it started among the last and the whole build then waited for it
         // with every other core idle. CTOAD_GAME_ORDER_OLD=1: by size only, as before (tests).
         static int order_old = -1;
         if (order_old < 0) order_old = getenv("CTOAD_GAME_ORDER_OLD") != NULL;

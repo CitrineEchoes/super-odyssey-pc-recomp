@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stutter report from a CaptainToadRecomp.log recorded with the stutter switches on
 (CTOAD_HITCH_MS, CTOAD_LOG_SLOW_FRAMES, CTOAD_LOG_SHADER_TIME, CTOAD_VK_PROF, CTOAD_LOG_STAGES - the
-"Play and record.bat" launcher, or tools/linux/deck/play-dev.sh on the Steam Deck).
+"Play and record.bat" launcher).
 
     python tools/stutter_report.py <log> [--top N]
 

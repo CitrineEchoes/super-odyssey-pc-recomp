@@ -23,8 +23,8 @@ static uint64_t base_ns, base_count;  // (vsync_lock) vsync number base_count + 
 // display's refresh as the game sees it (60 Hz at a 60 or 120 Hz display); the timer then ticks at that period
 // instead of its own, nudged (at most 0.25 ms a tick) until its ticks fall a fixed time after the reported screen
 // updates (CTOAD_VSYNC_LOCK_MS, default 9). Unlocked, the timer's phase against the display is wherever it started
-// and creeps (~0.03 ms/s on a Deck), so now and then it sits where a frame lands either side of the compositor's
-// latch: an image shown twice. Steam Deck, Gaming Mode, 1280x800, 50 s walk (2026-11-15), images held for a second
+// and creeps (~0.03 ms/s on a handheld), so now and then it sits where a frame lands either side of the compositor's
+// latch: an image shown twice. A handheld PC, Gaming Mode, 1280x800, 50 s walk (2026-11-15), images held for a second
 // refresh: unlocked 5 and 9; locked at 1 / 5 / 9 / 13 ms: 2 / 7 / 0 / 6; at 9 again: 2 and 2 (each a game hitch).
 // Off when the reports stop (a pause, a hidden window) or wander (a display whose refresh isn't a multiple of the
 // game's: 144 Hz).

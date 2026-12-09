@@ -266,7 +266,6 @@ int main(int argc, char **argv) {
 #else
     setvbuf(stderr, NULL, _IOLBF, 0);
 #endif
-    { extern void input_steam_motion_prepare(void); input_steam_motion_prepare(); }  // (before SDL sees controllers)
 #ifdef __linux__
     // Setup's shader pass compiles every program in the game files once into the driver's own disk cache (~650 MB on
     // NVIDIA, 2026-11-19), from which the game's first draws take them in ~0.1 ms; Mesa's default limit is 1 GB, shared
@@ -376,7 +375,7 @@ int main(int argc, char **argv) {
     // this thread before guest audio services can open streams.
     const char *no_audio = getenv("CTOAD_NO_AUDIO");
 #ifdef __linux__
-    // Linux: SDL's PulseAudio output first (PipeWire's own PulseAudio server on SteamOS and most distributions), then
+    // Linux: SDL's PulseAudio output first (PipeWire's own PulseAudio server on most distributions), then
     // PipeWire, then ALSA. SDL's PipeWire output dropped out at the game's start on several systems, which
     // SDL_AUDIO_DRIVER=pulseaudio fixed (#15). SDL_AUDIO_DRIVER still picks one.
     if (!getenv("SDL_AUDIO_DRIVER")) SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "pulseaudio,pipewire,alsa");

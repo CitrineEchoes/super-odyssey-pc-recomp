@@ -39,7 +39,7 @@ static const char *settings_file(void) {
 const char *settings_current_file(void) { return settings_file(); }
 
 Settings g_settings = {
-    .window_mode = BORDERLESS,  // (owner 2026-11-16: the first-start defaults, the same on Windows, Linux and the Steam Deck)
+    .window_mode = BORDERLESS,  // (owner 2026-11-16: the first-start defaults, the same on Windows and Linux)
     .volume = 1.0f,
     .reverb = true,
     .discord_presence = false,  // (off until the player turns it on - owner 2026-11-17)
@@ -122,18 +122,6 @@ Settings g_settings = {
 
 volatile bool g_app_unfocused;
 
-// The Steam Deck's first start (no settings file yet): the same settings as everywhere else, fitted to its screen - its
-// own 1280 x 800 rendered and shown 1:1 (100%) and filled: the game's view made 16:10
-// instead of 16:9 with bars, the HUD at the picture's edges. (The battery saver's lighter settings - 75% with FSR 1,
-// the game's handheld rendering - were the Deck's defaults before 2026-11-16; owner: one set of defaults.)
-static void settings_steam_deck(void) {
-    // (Multithreaded rendering off here: one scripted run in four with it on hung the Deck's GPU - "illegal register
-    // access in command stream", a GPU reset - while never with it off; owner 2026-11-16: off on the Deck until found)
-    g_settings.record_thread = 0;  // (Off, as everywhere)
-    g_settings.res_mode = RES_DISPLAY;
-    g_settings.aspect = ASPECT_FILL;
-    g_settings.hud_edges = 1;
-}
 bool settings_game_dynres(void) {
     static int v = -1;
     if (v < 0) {
@@ -289,8 +277,6 @@ static bool g_settings_loaded;  // (file scope: tests/settings_player_name_test.
 void settings_load(void) {
     if (g_settings_loaded) return;
     g_settings_loaded = true;
-    // Steam Deck: fitted to its screen unless chosen otherwise (the settings file, read below, wins)
-    if (plat_is_steam_deck()) settings_steam_deck();
     FILE *f = fopen(SETTINGS_FILE, "r");
     if (!f && !getenv("CTOAD_SETTINGS")) f = fopen("larecomp.ini", "r");
     if (!f) return;
@@ -779,7 +765,6 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     }
     Settings keep = g_settings;
     g_settings = g_first_start;
-    if (plat_is_steam_deck()) settings_steam_deck();
     g_settings.deband = false;
     g_settings.early_fences = 0;
     // the player's own

@@ -2,10 +2,10 @@
 
 This is the brief for any AI model working on this project. Read it fully before changing anything, then read
 [CAPTAIN-TOAD.md](CAPTAIN-TOAD.md): the owner's decisions, where the port stands and the plan. The owner provides the
-hardware (a Linux PC with an NVIDIA laptop GPU, a Steam Deck) and does the hands-on play testing; your job is to make
+hardware (a Linux PC with an NVIDIA laptop GPU) and does the hands-on play testing; your job is to make
 measurable progress and to prove it with numbers or screenshots.
 
-Last updated 2026-12-05, branch `captain-toad`.
+Last updated 2026-12-09, branch `captain-toad`.
 
 ---
 
@@ -16,7 +16,7 @@ Last updated 2026-12-05, branch `captain-toad`.
 | G1 | **No stutters** | No frame over 2x the target frame time in a play session (the `[hitch]` log line, `CTOAD_HITCH_MS`), including a level's first visit (shader compiles). |
 | G2 | **1:1 with the Switch version** | Picture, timing, audio and behaviour match the console. Enhancements are optional and off by default unless invisible (e.g. resolution). |
 | G3 | **PC controls that feel native** | Mouse camera, left click as the touch screen, rebindable keys and controllers, gyro on controllers that have one. |
-| G4 | **Runs on modest hardware and the Steam Deck** | 60 FPS on the Deck; low-end PCs supported without paying for high-end features. |
+| G4 | **Runs on modest hardware** | Low-end PCs supported without paying for high-end features. |
 | G5 | **A simple install** | The installer takes the player's own extracted 1.4 folders and does the rest (copy, game code build, shaders). |
 
 ---
@@ -27,7 +27,7 @@ Last updated 2026-12-05, branch `captain-toad`.
   library (`ctoad_game.so` / `.dll`) that the program (`CaptainToadRecomp`) loads, with the Switch OS emulated at a
   high level (runtime/services, runtime/kernel.c) and the **NVN graphics API on Vulkan** (runtime/nvn/vulkan).
 - Game version: **1.4 only** (64-bit). The Captain Toad specific hooks are in runtime/hle/captain_toad.c.
-- Platforms: Linux / Steam Deck (AppImage) is where it is tested; Windows builds but is still to be checked; the
+- Platforms: Linux (AppImage) is where it is tested; Windows builds but is still to be checked; the
   macOS (Metal) code is kept but neither built nor tested here.
 - Threads: the game's emulated cores (gated in kernel.c), a render thread (runtime/nvn/rqueue.c) that turns NVN
   commands into Vulkan, a submit thread and a presenter thread (Linux), shader workers, a translator.
@@ -54,13 +54,6 @@ Last updated 2026-12-05, branch `captain-toad`.
   subshell**: `(M=<msys root>; PATH=$M/ucrt64/bin:$M/usr/bin:$PATH make ...)`.
 - The game library binds to `CaptainToadRecomp.exe` by name: a renamed test exe can't load it.
 
-### Steam Deck
-- `tools/deck_dev.sh` copies the changed sources to the Deck and rebuilds only the runtime there (`full` for an
-  AppImage). Its `bench` mode and the scripts in tools/linux/deck still follow the Odyssey base's paths and scenes:
-  update them before trusting their numbers for Captain Toad.
-- On the Deck: no sudo, no installs, no system setting changes. Start long jobs with `setsid nohup ... < /dev/null &`
-  or `systemd-run --user`. Never use the owner's real Deck install.
-
 ### Debug switches
 Environment variables `CTOAD_*`, each documented where the code reads it. The ones used most:
 `CTOAD_INPUT` (scripted presses), `CTOAD_WINDOW_SHOT` / `CTOAD_WINDOW_SHOT_PATH` / `CTOAD_EXIT_AFTER_SHOT`
@@ -81,7 +74,7 @@ Environment variables `CTOAD_*`, each documented where the code reads it. The on
 
 - **Everything stays local.** No git push, no release, no issue or PR comments unless the owner says so in that
   conversation. Never push to the `odyssey-upstream` remote. Commit locally on `captain-toad`.
-- Never touch the owner's real game install or saves (PC or Deck), nor the game dump backup; use test copies.
+- Never touch the owner's real game install or saves, nor the game dump backup; use test copies.
 - Never print or log secrets from the owner's files. Keep the owner's personal details out of commits and outside
   services.
 - Don't change system or security settings on any machine.

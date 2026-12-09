@@ -90,7 +90,7 @@ bool rt_dev_mode(void) { return g_dev; }
 
 // Where the installer's "Install the game to" choice is kept (DATA_FOLDER_FILE): Windows next to the exe; Linux in
 // $XDG_CONFIG_HOME/captain-toad-pc-recomp (an AppImage's own folder is read-only), so the game can sit on another drive
-// or a Steam Deck's SD card. false: not kept on this OS (macOS).
+// or a handheld PC's SD card. false: not kept on this OS (macOS).
 static bool data_folder_file(char *out, size_t n) {
 #ifdef _WIN32
     return g_exe_dir[0] && (size_t)snprintf(out, n, "%s" SEP DATA_FOLDER_FILE, g_exe_dir) < n;

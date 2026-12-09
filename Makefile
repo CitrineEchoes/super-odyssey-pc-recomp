@@ -122,8 +122,8 @@ endif
 GAMELIB_SRCS := tools/gen.py tools/lifter.py tools/analyze.py tools/nso.py tools/passes.py \
                 tools/simd_c.py tools/gamelib_entry.c runtime/hle/hle_symbols.txt runtime/hle/hot_functions.txt \
                 runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h
-# (the compiler runtime's script only where it is used: its change for #87 made every Linux / Steam Deck player's
-# game code rebuild too - about 25 minutes on a Deck - for a library that was the same. runtime/gamelib.c same_as
+# (the compiler runtime's script only where it is used: its change for #87 made every Linux player's
+# game code rebuild too - about 25 minutes on a handheld - for a library that was the same. runtime/gamelib.c same_as
 # keeps the Linux libraries built before this.)
 ifeq ($(PLATFORM),windows)
 GAMELIB_SRCS += tools/zig_slim.sh
