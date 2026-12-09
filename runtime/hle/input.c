@@ -146,6 +146,14 @@ int input_ct_aim(void) {
     if (a == 2 && !(pad && SDL_GetNumGamepadTouchpads(pad) > 0)) a = 1;
     return a;
 }
+// R2's adaptive trigger answers what player 1's / 2's cursor touches (renhdrum.c, on a DualSense): with Accessibility's
+// "Adaptive triggers" on, and the cursor moved by the gyro or the right stick - not the touchpad, nor the keyboard and
+// mouse used last (owner 2026-12-09). Player 2 has no stick cursor: its gyro.
+bool input_ct_triggers(int player) {
+    extern bool input_p2_gyro(void), input_kbm_last(void);
+    if (!g_settings.adaptive_triggers) return false;
+    return player ? input_p2_gyro() : !input_kbm_last() && input_ct_aim() != 2;
+}
 // CTOAD_CT_STICK_CURSOR=0: never (ZL and L3 the game's own again).
 static bool stick_cursor_mode(void) {
     static int force = -2;
@@ -368,6 +376,7 @@ bool input_pointer_visible(void) {
 // used last (a key, a click, the wheel or a real move; a controller's button or stick hands it back to the gyro) and the
 // pointer has been in the picture. runtime/hle/captain_toad.c puts the game's cursor there.
 static _Atomic bool kbm_last;
+bool input_kbm_last(void) { return atomic_load(&kbm_last); }
 bool input_ct_mouse_cursor(float *u, float *v) {
     if (!ct_touch_mode() || !atomic_load(&kbm_last)) return false;
     if (ct_mouse_aims_first_person()) { *u = *v = 0.5f; return true; }  // (first person: the middle)
@@ -1017,32 +1026,39 @@ static void motion_use_dsu(void) {
 
 // Captain Toad's gyro cursor crept while R2 vibrated (owner 2026-12-09: a coin held spinning): the shaking went over the
 // rest threshold (2.5 degrees a second, motion_event) on one side more than on the other, and what passed added up.
-// While R2 vibrates, and 0.15 s after, the rates are the mean of the last 64 ms - two turns of the spin's 32 Hz, which
+// While R2 vibrates, and 0.15 s after, the rates are judged by their mean over the last 64 ms - two turns of the spin's 32 Hz, which
 // cancel out - and count as a turn from 2 degrees a second until they fall under 1.2. Measured on the owner's DualSense
 // (CTOAD_LOG_GYRO), this run over it: 0.7 and 0.6 degrees of creep in 4 s became under 0.1. The rest of the time the gyro is as it was.
-// True: g set (mean, or 0 at rest). CTOAD_GYRO_STEADY=0: off. Under motion_lock.
-static bool gyro_steady(float g[3], uint64_t sensor_ns, uint64_t now) {
-    extern bool renhdrum_ct_vibrates(void);
-    static struct { uint64_t ns; float g[3]; } last[128];  // (64 ms at up to 1000 samples a second and over)
-    static unsigned n;
-    static uint64_t until;
-    static bool turning;
+// The mean only tells rest from a turn: a turn keeps the samples as they come. Given the mean, rubbing fast lost part of
+// each swing but not the roll that goes with it, and the orientation rolled over: on the dragon boss the cursor went
+// sideways when the controller was tilted (owner 2026-12-09; simulated, circles of 12 degrees at 3 a second: 11 degrees
+// in 5 s, 0 with the samples).
+// True: told (g as it came, or 0 at rest). CTOAD_GYRO_STEADY=0: off. Under that player's motion lock.
+static bool gyro_steady(int player, float g[3], uint64_t sensor_ns, uint64_t now) {
+    extern bool renhdrum_ct_vibrates(int player);
+    static struct {
+        struct { uint64_t ns; float g[3]; } last[128];  // (64 ms at up to 1000 samples a second and over)
+        unsigned n;
+        uint64_t until;
+        bool turning;
+    } players[2];
+    __typeof__(players[0]) *s = &players[player];
     static int on = -1;
     if (on < 0) { const char *e = getenv("CTOAD_GYRO_STEADY"); on = !e || atoi(e) != 0; }
-    last[n % 128].ns = sensor_ns;  // (its own clock: the samples reach here several at once)
-    memcpy(last[n++ % 128].g, g, sizeof last[0].g);
-    if (renhdrum_ct_vibrates()) until = now + 150000000ull;
-    if (!on || now >= until) { turning = false; return false; }
+    s->last[s->n % 128].ns = sensor_ns;  // (its own clock: the samples reach here several at once)
+    memcpy(s->last[s->n++ % 128].g, g, sizeof s->last[0].g);
+    if (renhdrum_ct_vibrates(player)) s->until = now + 150000000ull;
+    if (!on || now >= s->until) { s->turning = false; return false; }
     float sum[3] = {0}, rate = 0;
     unsigned k = 0;
-    for (; k < 128 && k < n; k++) {
-        const unsigned i = (n - 1 - k) % 128;
-        if (sensor_ns < last[i].ns || sensor_ns - last[i].ns >= 64000000ull) break;  // (under: another controller's)
-        for (int a = 0; a < 3; a++) sum[a] += last[i].g[a];
+    for (; k < 128 && k < s->n; k++) {
+        const unsigned i = (s->n - 1 - k) % 128;
+        if (sensor_ns < s->last[i].ns || sensor_ns - s->last[i].ns >= 64000000ull) break;  // (under: another controller's)
+        for (int a = 0; a < 3; a++) sum[a] += s->last[i].g[a];
     }
-    for (int a = 0; a < 3; a++) g[a] = sum[a] / (float)k, rate += g[a] * g[a];
-    turning = sqrtf(rate) * 360.0f >= (turning ? 1.2f : 2.0f);
-    if (!turning) g[0] = g[1] = g[2] = 0;
+    for (int a = 0; a < 3; a++) rate += sum[a] / (float)k * (sum[a] / (float)k);
+    s->turning = sqrtf(rate) * 360.0f >= (s->turning ? 1.2f : 2.0f);
+    if (!s->turning) g[0] = g[1] = g[2] = 0;
     return true;
 }
 
@@ -1065,12 +1081,12 @@ static void gyro_log(uint64_t t, const float raw[3]) {
         }
     }
     if (!on) return;
-    extern int renhdrum_ct_state(void);
+    extern int renhdrum_ct_state(int player);
     fprintf(f, "%llu,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.4f,%.4f,%.4f", (unsigned long long)t, raw[0], raw[1], raw[2],
             mot.bias.bias[0], mot.bias.bias[1], mot.bias.bias[2], mot.gyro[0], mot.gyro[1], mot.gyro[2], mot.accel[0], mot.accel[1],
             mot.accel[2]);
     for (int i = 0; i < 9; i++) fprintf(f, ",%.6f", mot.dir[i]);
-    fprintf(f, ",%d,%d,%d\n", renhdrum_ct_state(), pad ? SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) : 0,
+    fprintf(f, ",%d,%d,%d\n", renhdrum_ct_state(0), pad ? SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) : 0,
             g_settings.motion_gyro_sens);
     if (++n % 100 == 0) fflush(f);
 }
@@ -1103,7 +1119,7 @@ static void motion_event(const SDL_GamepadSensorEvent *e) {
             LOG("[input] motion: gyro calibrated, offset %.4f %.4f %.4f turns/s\n", mot.bias.bias[0], mot.bias.bias[1],
                 mot.bias.bias[2]);
         }
-        bool steady = gyro_steady(mot.gyro, e->sensor_timestamp, host_now);
+        bool steady = gyro_steady(0, mot.gyro, e->sensor_timestamp, host_now);
         // (#53) Invert gyro X / Y: pitch (tilting forward / back: the Switch's x) and yaw (turning: its z) the other way
         if (g_settings.motion_invert_x) mot.gyro[0] = -mot.gyro[0];
         if (g_settings.motion_invert_y) mot.gyro[2] = -mot.gyro[2];
@@ -1192,10 +1208,11 @@ void input_p2_motion_event(const SDL_GamepadSensorEvent *e) {
         float g[3] = {e->data[0], -e->data[2], e->data[1]};
         for (int i = 0; i < 3; i++) mot2.gyro[i] = fmaxf(-5.0f, fminf(5.0f, g[i] / TURN));
         uint64_t now = plat_now_ns();
-        motion_bias_sample(&mot2.bias, mot2.accel, mot2.gyro, false, now);
+        motion_bias_sample(&mot2.bias, mot2.accel, mot2.gyro, true, now);
+        bool steady = gyro_steady(1, mot2.gyro, e->sensor_timestamp, now);
         if (g_settings.motion_invert_x) mot2.gyro[0] = -mot2.gyro[0];
         if (g_settings.motion_invert_y) mot2.gyro[2] = -mot2.gyro[2];
-        if (mot2.gyro[0] * mot2.gyro[0] + mot2.gyro[1] * mot2.gyro[1] + mot2.gyro[2] * mot2.gyro[2] < 0.007f * 0.007f)
+        if (!steady && mot2.gyro[0] * mot2.gyro[0] + mot2.gyro[1] * mot2.gyro[1] + mot2.gyro[2] * mot2.gyro[2] < 0.007f * 0.007f)
             memset(mot2.gyro, 0, sizeof mot2.gyro);
         if (g_settings.motion_gyro_sens != 100)
             for (int i = 0; i < 3; i++) mot2.gyro[i] = fmaxf(-5.0f, fminf(5.0f, mot2.gyro[i] * g_settings.motion_gyro_sens / 100.0f));

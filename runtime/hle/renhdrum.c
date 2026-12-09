@@ -169,11 +169,19 @@ static bool audio_open(void) {
 // a throw kicks (holding an enemy - a Shy Guy - is the stroke state). CTOAD_LOG_TRIGGER=1 logs states and effects. The library's trigger presets (its safety caps and soft releases), sent with SDL_SendGamepadEffect
 // from this thread only. Not on the Switch (no adaptive triggers): CTOAD_CT_TRIGGERS=0 turns it off; Vibration off
 // too; the strength follows Vibration strength.
-static _Atomic int tp_state;          // (the pointer's state, last reported; RH_TP_*)
-static _Atomic uint64_t tp_ns;        // (when)
-static _Atomic int tp_shot;           // a state just entered with a one-shot effect, for the event thread (0: none)
-static RenHdcTriggerPreset *tri;      // (the event thread's)
-static bool tri_sent;                 // (an effect sent since the last release)
+// (Each [2]: player 1's, player 2's - its own DualSense. Only while input.c input_ct_triggers says so.)
+static _Atomic int tp_state[2];          // (the pointer's state, last reported; RH_TP_*)
+static _Atomic uint64_t tp_ns[2];        // (when)
+static _Atomic int tp_shot[2];           // a state just entered with a one-shot effect, for the event thread (0: none)
+static _Atomic bool tp_live[2];       // (its R2 answers: a DualSense, the settings and the cursor's way allow it)
+static struct {                       // (the event thread's)
+    uint32_t id;                      // (the controller)
+    RenHdcTriggerPreset *tri;
+    bool tri_sent;                    // (an effect sent since the last release)
+    uint8_t vib[11], sent[11];        // (the preset's last effect; the last one sent)
+    int held;                         // (the state that lasts - an enemy, a platform, a burn, a carry - in the last frame; 0: none)
+    bool spun;                        // (a coin: in the last frame)
+} trig[2];
 static const struct { const char *name; uint8_t preset; float level; bool shot; } tp_fx[] = {
     [RH_TP_KNOCK] = {"knock", RENHDRUM_TRIG_KNOCK, 1.0f, true},
     [RH_TP_HOLD] = {"hold", RENHDRUM_TRIG_HEAVY_LOAD, 0.6f, false},
@@ -188,77 +196,86 @@ static const struct { const char *name; uint8_t preset; float level; bool shot; 
 static int triggers_on = -1;
 
 // The game's thread, each frame a pointer is in one of those states (captain_toad.c)
-void renhdrum_ct_pointer(int state) {
-    if (state <= 0 || state >= (int)(sizeof tp_fx / sizeof tp_fx[0])) return;
+void renhdrum_ct_pointer(int player, int state) {
+    if (player < 0 || player > 1 || state <= 0 || state >= (int)(sizeof tp_fx / sizeof tp_fx[0])) return;
     uint64_t now = plat_now_ns();
     static int lg = -1;
     if (lg < 0) lg = getenv("CTOAD_LOG_TRIGGER") != NULL;
-    int was = atomic_load(&tp_state);
-    uint64_t gap = now - atomic_load(&tp_ns);
+    int was = atomic_load(&tp_state[player]);
+    uint64_t gap = now - atomic_load(&tp_ns[player]);
     // (ZR pressed on something doesn't replace a pointer state that runs: a Shy Guy, stroked, is sent it too)
     if (state == RH_TP_TOUCH && was > 0 && was != RH_TP_TOUCH && gap < 100000000ull) return;
     // (a coin spinning: the pointer knocks each frame meanwhile - each knock would restart R2's knock over the spin)
     if (state == RH_TP_KNOCK && was == RH_TP_SPIN && gap < 100000000ull) return;
     if (lg && (was != state || gap > 30000000ull))  // (each run of one state: where it starts, after what gap)
-        LOG("[trigger] t=%llu ms pointer %s (after %s, %llu ms quiet)\n", (unsigned long long)(now / 1000000), tp_fx[state].name,
+        LOG("[trigger] t=%llu ms pointer %s%s (after %s, %llu ms quiet)\n", (unsigned long long)(now / 1000000), player ? "(player 2) " : "", tp_fx[state].name,
             was ? tp_fx[was].name : "-", (unsigned long long)(gap / 1000000));
-    if (atomic_exchange(&tp_state, state) != state || gap > 100000000ull)  // (entered)
-        if (tp_fx[state].shot) atomic_store(&tp_shot, state);
-    atomic_store(&tp_ns, now);
+    if (atomic_exchange(&tp_state[player], state) != state || gap > 100000000ull)  // (entered)
+        if (tp_fx[state].shot) atomic_store(&tp_shot[player], state);
+    atomic_store(&tp_ns[player], now);
 }
 
 // (the gyro's measurement, input.c gyro_log) what R2 answers now: the pointer's state (RH_TP_*), 0 none
-int renhdrum_ct_state(void) {
-    return plat_now_ns() - atomic_load(&tp_ns) < 100000000ull ? atomic_load(&tp_state) : 0;
+int renhdrum_ct_state(int player) {
+    return plat_now_ns() - atomic_load(&tp_ns[player]) < 100000000ull ? atomic_load(&tp_state[player]) : 0;
 }
 
 // R2 vibrates now without a pause (a coin spinning, a Shy Guy held, a burn): its shaking reaches the
 // controller's gyro (input.c gyro_steady)
-bool renhdrum_ct_vibrates(void) {
-    if (!atomic_load(&driven_id) || triggers_on <= 0 || !g_settings.rumble) return false;
-    int st = renhdrum_ct_state();
+bool renhdrum_ct_vibrates(int player) {
+    if (!atomic_load(&tp_live[player])) return false;
+    int st = renhdrum_ct_state(player);
     return st == RH_TP_SPIN || st == RH_TP_STROKE || st == RH_TP_BURN;
 }
 
-static void triggers_release(SDL_Gamepad *p) {
-    if (tri) { rh.preset_destroy(tri); tri = NULL; }
-    if (!tri_sent) return;
+// A player's R2 loose again, and its state forgotten (p: the controller, NULL when it's gone)
+static void triggers_release(int player, SDL_Gamepad *p) {
+    __typeof__(trig[0]) *t = &trig[player];
+    atomic_store(&tp_live[player], false), atomic_store(&tp_shot[player], 0);
+    if (t->tri) rh.preset_destroy(t->tri);
     uint8_t block[RENHDRUM_DS5_EFFECTS_SIZE];
-    if (p && rh.trigger_block(1, NULL, block) == 0) SDL_SendGamepadEffect(p, block, sizeof block);
-    tri_sent = false;
+    if (t->tri_sent && p && rh.trigger_block(1, NULL, block) == 0) SDL_SendGamepadEffect(p, block, sizeof block);
+    memset(t, 0, sizeof *t);
 }
 
-static void triggers_frame(SDL_Gamepad *p) {
+static void triggers_frame(int player, SDL_Gamepad *p) {
+    extern bool input_ct_triggers(int player);
     if (triggers_on < 0) {
         const char *e = getenv("CTOAD_CT_TRIGGERS");
         triggers_on = game_is_captain_toad() && !(e && !atoi(e)) && rh.preset_create && rh.preset_destroy && rh.preset_set &&
                       rh.preset_strength && rh.preset_tick && rh.trigger_block;
         if (triggers_on) LOG("[rumble] RenHDrum: the R2 trigger answers the touch pointer (CTOAD_CT_TRIGGERS=0: off)\n");
     }
-    if (!triggers_on || !g_settings.rumble) { triggers_release(p); atomic_store(&tp_shot, 0); return; }
-    int st = atomic_load(&tp_state);
-    bool now_in = plat_now_ns() - atomic_load(&tp_ns) < 100000000ull;
-    static uint8_t vib[11], sent[11];  // (the preset's last effect; the last one sent)
-    // An enemy or a burn no longer held: its vibration off at once. The preset's own release went on for 0.7 s, at full
-    // strength for most of it (owner 2026-12-09: R2 went on vibrating after the cursor left the enemy)
-    static bool rumbled;
-    bool rumble_now = now_in && (st == RH_TP_STROKE || st == RH_TP_BURN), ended = rumbled && !rumble_now;
-    rumbled = rumble_now;
-    if (ended && tri) rh.preset_destroy(tri), tri = NULL, memset(vib, 0, sizeof vib);
-    if (!tri && !(tri = rh.preset_create())) return;
-    rh.preset_strength(tri, volume);
+    __typeof__(trig[0]) *t = &trig[player];
+    const uint32_t id = p ? SDL_GetGamepadID(p) : 0;
+    if (t->id && t->id != id) triggers_release(player, SDL_GetGamepadFromID(t->id));  // (another controller)
+    if (!triggers_on || !g_settings.rumble || !p || !input_ct_triggers(player)) { triggers_release(player, p); return; }
+    t->id = id;
+    atomic_store(&tp_live[player], true);
+    const int volume = strength();
+    int st = atomic_load(&tp_state[player]);
+    bool now_in = plat_now_ns() - atomic_load(&tp_ns[player]) < 100000000ull;
+    // Whatever lasts (an enemy, a platform or a rock held, a burn, something carried) no longer under the cursor: its
+    // vibration or resistance off at once, for all of them (owner 2026-12-09). The preset's own release went on for
+    // 0.7 s, at full strength for most of it.
+    int held_now = now_in && !tp_fx[st].shot && st != RH_TP_SPIN ? st : 0;
+    bool ended = t->held && held_now != t->held;
+    t->held = held_now;
+    if (ended && t->tri) rh.preset_destroy(t->tri), t->tri = NULL, memset(t->vib, 0, sizeof t->vib);
+    if (!t->tri && !(t->tri = rh.preset_create())) return;
+    rh.preset_strength(t->tri, volume);
     uint32_t ms = (uint32_t)SDL_GetTicks();
-    int shot = atomic_exchange(&tp_shot, 0);
-    if (shot) rh.preset_set(tri, tp_fx[shot].preset, tp_fx[shot].level, ms);
-    if (now_in && !tp_fx[st].shot) rh.preset_set(tri, tp_fx[st].preset, tp_fx[st].level, ms);  // (sustained: renewed)
+    int shot = atomic_exchange(&tp_shot[player], 0);
+    if (shot) rh.preset_set(t->tri, tp_fx[shot].preset, tp_fx[shot].level, ms);
+    if (now_in && !tp_fx[st].shot) rh.preset_set(t->tri, tp_fx[st].preset, tp_fx[st].level, ms);  // (sustained: renewed)
     if (log_on > 0 && (shot || (now_in && !tp_fx[st].shot))) {
         static int logged;
         if (shot || logged != st) LOG("[rumble] RenHDrum R2: pointer %s\n", tp_fx[shot ? shot : st].name);
         logged = shot ? 0 : st;
     }
     uint8_t fx[11], block[RENHDRUM_DS5_EFFECTS_SIZE];
-    bool fresh = rh.preset_tick(tri, ms, fx) == 1;
-    if (fresh) memcpy(vib, fx, sizeof fx);
+    bool fresh = rh.preset_tick(t->tri, ms, fx) == 1;
+    if (fresh) memcpy(t->vib, fx, sizeof fx);
     // A held Shy Guy (stroke): the trigger can't resist and vibrate at once - so it alternates, 100 ms of the preset's
     // vibration, 50 ms of resistance (the library's heavy-load bytes at 0.5: feedback strength 3 over zones 1-9; owner:
     // the vibration as it was, more resistance)
@@ -275,45 +292,44 @@ static void triggers_frame(SDL_Gamepad *p) {
             rh.preset_destroy(one);
         }
     }
-    if (now_in && st == RH_TP_STROKE && vib[0] == 0x26) {
+    if (now_in && st == RH_TP_STROKE && t->vib[0] == 0x26) {
         static const uint8_t resist[11] = {0x21, 0xfe, 0x03, 0x90, 0x24, 0x49, 0x12, 0, 0, 0, 0};
-        memcpy(fx, ms % 150 >= 100 ? resist : stroke_volume == volume ? stroke : vib, sizeof fx);
-        fresh = memcmp(fx, sent, sizeof fx) != 0;
+        memcpy(fx, ms % 150 >= 100 ? resist : stroke_volume == volume ? stroke : t->vib, sizeof fx);
+        fresh = memcmp(fx, t->sent, sizeof fx) != 0;
     }
     // A coin spinning (owner 2026-12-07): a steady vibration for as long as one spins, a new coin held going on with it -
     // not the library's wheelspin preset, which fades and stops after 5 s and wasn't started again for the next coin.
     // The vibration (mode 0x26, positions 2-9, its amplitudes, 32 Hz) is the preset's first at 0.7; off when it stops.
-    static bool spun;
     bool spin_now = now_in && st == RH_TP_SPIN;
     if (spin_now) {
         static const uint8_t spin[11] = {0x26, 0xfc, 0x03, 0xc0, 0xb6, 0x6d, 0x1b, 0, 0, 0x20, 0};
         memcpy(fx, spin, sizeof fx);
-        fresh = memcmp(fx, sent, sizeof fx) != 0;
-    } else if ((spun || ended) && !fresh) {
+        fresh = memcmp(fx, t->sent, sizeof fx) != 0;
+    } else if ((t->spun || ended) && !fresh) {
         memset(fx, 0, sizeof fx), fx[0] = 0x05;  // (off)
         fresh = true;
     }
-    spun = spin_now;
+    t->spun = spin_now;
     // (an enemy's vibration to a coin's, or back: off for one frame between them, as when each starts by itself - straight
     // from one to the other, the coin's felt too fast, owner 2026-12-09. The next frame sends it: it isn't `sent`.)
-    if (fresh && fx[0] == 0x26 && memcmp(fx, sent, sizeof fx) &&
-        ((spin_now && (sent[0] == 0x26 || sent[0] == 0x21)) || (now_in && st == RH_TP_STROKE && sent[0] == 0x26)))
+    if (fresh && fx[0] == 0x26 && memcmp(fx, t->sent, sizeof fx) &&
+        ((spin_now && (t->sent[0] == 0x26 || t->sent[0] == 0x21)) || (now_in && st == RH_TP_STROKE && t->sent[0] == 0x26)))
         memset(fx, 0, sizeof fx), fx[0] = 0x05;
-    if (fresh) memcpy(sent, fx, sizeof fx);
+    if (fresh) memcpy(t->sent, fx, sizeof fx);
     if (fresh && rh.trigger_block(1, fx, block) == 0) {
         SDL_SendGamepadEffect(p, block, sizeof block);
-        tri_sent = true;
+        t->tri_sent = true;
         static int lg = -1;
         if (lg < 0) lg = getenv("CTOAD_LOG_TRIGGER") != NULL;
-        if (lg) LOG("[trigger] t=%llu ms R2 effect %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
-                    (unsigned long long)(plat_now_ns() / 1000000), fx[0], fx[1], fx[2], fx[3], fx[4], fx[5], fx[6], fx[7], fx[8],
+        if (lg) LOG("[trigger] t=%llu ms R2 effect%s %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
+                    (unsigned long long)(plat_now_ns() / 1000000), player ? " (player 2)" : "", fx[0], fx[1], fx[2], fx[3], fx[4], fx[5], fx[6], fx[7], fx[8],
                     fx[9], fx[10]);
     }
 }
 
 static void stop(void) {
     uint32_t id = atomic_exchange(&driven_id, 0);
-    triggers_release(id ? SDL_GetGamepadFromID(id) : NULL);
+    triggers_release(0, id ? SDL_GetGamepadFromID(id) : NULL);
     if (bt_thread) { atomic_store(&bt_stop, true); SDL_WaitThread(bt_thread, NULL); bt_thread = NULL; }
     if (hid) { SDL_hid_close(hid); hid = NULL; }
     if (stream) { SDL_DestroyAudioStream(stream); stream = NULL; }
@@ -359,7 +375,13 @@ void renhdrum_frame(void) {
     if (have && (have != id || !ds || strength() != volume)) stop(), have = 0, tried = 0;  // (a new strength: again)
     if (!have && ds && tried != id) { tried = id; start(p); }
     if (!ds) tried = 0;
-    if (atomic_load(&driven_id) && p) triggers_frame(p);
+    triggers_frame(0, atomic_load(&driven_id) ? p : NULL);
+    {   // (player 2's R2, if its controller is a DualSense too; its vibration is SDL's)
+        extern uint32_t input_p2_id(void);
+        uint32_t two = input_p2_id();
+        SDL_Gamepad *p2 = two ? SDL_GetGamepadFromID(two) : NULL;
+        triggers_frame(1, p2 && SDL_GetGamepadType(p2) == SDL_GAMEPAD_TYPE_PS5 ? p2 : NULL);
+    }
     // The microphone muted (owner 2026-12-07): ONCE per controller taken, 0.5 s after, with its mute light off - SDL's
     // DS5 effects block: [1] 0x01 mic light + 0x02 power save controlled, [8] the light (off), [9] 0x10 mic muted
     static uint32_t mic_id;
@@ -399,4 +421,8 @@ bool renhdrum_vibration(uint32_t id, int side, const float v[4]) {
     return true;
 }
 
-void renhdrum_shutdown(void) { if (loaded == 1) stop(); }
+void renhdrum_shutdown(void) {
+    if (loaded != 1) return;
+    stop();
+    triggers_release(1, trig[1].id ? SDL_GetGamepadFromID(trig[1].id) : NULL);
+}

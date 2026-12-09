@@ -294,6 +294,10 @@ bool input_p2_event(const SDL_Event *e) {
 }
 
 
+uint64_t input_p2_buttons_now(void) {  // (its game buttons held: captain_toad.c held_feel)
+    uint64_t tap = atomic_load(&tp_tap_until);
+    return !input_p2_id() ? 0 : atomic_load(&buttons) | (tap && plat_now_ns() < tap ? 1ull << BIND_ZR : 0);
+}
 bool input_p2_state(void *state, bool menu) {
     if (!input_p2_id()) return false;
     uint8_t *s = state;

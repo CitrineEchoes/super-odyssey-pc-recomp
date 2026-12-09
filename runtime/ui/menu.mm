@@ -2021,6 +2021,12 @@ static void tab_about(void) {
         if (opt_choice("Vibration strength", &i, names, 4, 3, "How strong the controller's rumble is.", false))
             g_settings.rumble_strength = pct[i];
     }
+    // (owner 2026-12-09; when they work: hle/input.c input_ct_triggers)
+    if (!g_settings.rumble) opt_disable_next();
+    opt_toggle("Adaptive triggers", &g_settings.adaptive_triggers, true,
+               "DualSense controllers: R2 vibrates and resists with what the cursor touches - enemies, coins, switches. For "
+               "each player with a DualSense who moves the cursor with the gyro or the right stick: not with the touchpad, "
+               "the mouse or another controller. Needs Vibration on. Off: R2 stays loose.");
 #ifdef _WIN32
     {   // runtime/switch2*.c (settings.ini `switch2`; 2 also logs every Bluetooth device, kept as it is here)
         bool on = g_settings.switch2 != 0;

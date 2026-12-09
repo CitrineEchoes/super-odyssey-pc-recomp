@@ -315,12 +315,17 @@ static void gyro_cameras(uint64_t scene) {
 // controller without a gyro (or with Motion controls off) - its cursor would stay in the middle of the screen.
 // CTOAD_CT_CURSOR_ALWAYS=1 leaves the flag as the game has it.
 static uint8_t *cursor_always_on;
-static _Atomic int tp_holding;  // (something without pointer states of its own held - its R2 state, 0 none: ct_touch_trig)
-static _Atomic uint64_t tp_state_ns;  // (the pointer's last state of its own: tp_hook*)
+// (each [2]: player 1's cursor, player 2's)
+static _Atomic uint64_t tp_pressed_ns[2];  // (ZR pressed on something that hasn't answered yet: when. 0: none)
+static _Atomic uint64_t tp_held_host[2];  // (what ZR was pressed on)
+static _Atomic int tp_holding[2];  // (something without pointer states of its own held - its R2 state, 0 none: ct_touch_trig)
+static _Atomic uint64_t tp_state_ns[2];  // (the pointer's last state of its own: tp_hook*)
 static void quiet_touch_check(void);
 static void held_log(void);
-static void held_feel(void);
-static _Atomic uint64_t tp_pointer;  // (the touch pointer, DrcTouchPointer: held_log)
+static void held_feel(int player);
+static _Atomic uint64_t tp_pointer[2];  // (the touch pointer, DrcTouchPointer: pointed_host)
+static _Atomic int tp_main_port;  // (player 1's controller port, as ct_drc_diff_angle last had it)
+static int pointer_player(uint64_t tp);
 static GuestFn original_stage_play;
 // The levels at the game's full resolution (owner 2026-12-07: "que se quede a la resolución que elijo en el menú"):
 // StageScene::init turns its stress director's quality control on (al::GraphicsStressDirector::setQualityControlEnable),
@@ -342,7 +347,7 @@ static void stage_play(Cpu *c) {
     extern void input_game_playing(void);
     extern bool input_ct_cursor_aimable(void);
     input_game_playing();
-    held_feel();
+    held_feel(0), held_feel(1);
     quiet_touch_check();
     held_log();
     if (cursor_always_on) {
@@ -639,6 +644,7 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     if (!on || !guest_ptr(self, 0xd8)) { original(c); return; }
     int port = *(int32_t *)(uintptr_t)(self + 0xd4), main_port = 0;
     if (fn_main_port) { guest_call(c, fn_main_port); main_port = (int32_t)c->x[0]; c->x[0] = self; }
+    atomic_store(&tp_main_port, main_port);
     // (the assist mode: the cursor reads the shared play port's controller, as calcJoyConDiffAngle does)
     if (fn_shared_port && ct_shared_play()) { guest_call(c, fn_shared_port); port = (int32_t)c->x[0]; c->x[0] = self; }
     bool p2 = port >= 0 && port != main_port;  // (player 2's cursor)
@@ -725,12 +731,12 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     static int gl = -1;
     static unsigned gn;
     if (gl < 0) gl = getenv("CTOAD_LOG_GYRO") != NULL;
-    extern int renhdrum_ct_state(void);
+    extern int renhdrum_ct_state(int player);
     if (gl && !p2 && gn++ % 6 == 0)
         LOG("[ct-cursor] t=%llu game %.3f %.3f %.3f off %.3f %.3f push %.3f %.3f base %.3f r2 %d\n",
             (unsigned long long)(plat_now_ns() / 1000000), game[0], game[1], f[2], tp->off[0], tp->off[1],
             ((float *)(uintptr_t)(self + 0x60))[0], ((float *)(uintptr_t)(self + 0x60))[1],
-            *(float *)(uintptr_t)(self + 0x9c), renhdrum_ct_state());
+            *(float *)(uintptr_t)(self + 0x9c), renhdrum_ct_state(0));
 }
 
 // al::sendMsgTouchAssistTrig(receiver, sender): ZR pressed on something (the touch pointer's checkTouchFlag sends it),
@@ -741,22 +747,37 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
 // end it (NukkunHole: its ~0.6 s stroke as it came out left R2 quiet after):
 // - KyoroHei (held_feel: while the cursor is on it, not from the press), and NukkunHole (the enemy hiding in a hole, as a plant: its stroke state lasts ~0.6 s when it comes out,
 //   R2 went quiet while it was held hidden - owner 2026-12-07): a stroked Shy Guy (owner: "the same as the Shy Guy");
-// - al::FixedMapParts, the level's fixed scenery (walls, floors): nothing, the trigger loose (owner 2026-12-09);
-// - anything else (switches, panels, gates, moving parts...): the knock only.
+// - what the pointer does something to (a platform or a rock held, a box...): the knock, then its own state's effect. It
+//   answers the press, or runs a pointer state right after it (tp_pressed_ns: pointer_state);
+// - anything else (walls, floors, P switches, conveyors, gates...): nothing, the trigger loose (owner 2026-12-09: no
+//   effect on what the cursor can't do anything to). Also TouchRotatePanel / Parts, the wheel and the panel it turns:
+//   the cursor can't stop them (owner 2026-12-09).
 // A Shy Guy itself has none of these: its knock / stroke states are its own. CTOAD_LOG_TRIGGER=1 logs what was
 // pressed on (the receiving sensor's host, +0x40: its vtable as a main offset - tools/sym.py names it).
 static void actor_class(uint64_t host, char *out, size_t n);
+// Whose a touch pointer is: its controller port (+0x1c8, its DrcAssistDirector's +0xd4) against player 1's; the assist
+// mode's one cursor is player 2's. Without a player 2, player 1's whatever it says.
+static int pointer_player(uint64_t tp) {
+    extern uint32_t input_p2_id(void);
+    if (!input_p2_id() || !guest_ptr(tp, 0x1cc)) return 0;
+    if (ct_shared_play()) return 1;
+    int port = *(int32_t *)(uintptr_t)(tp + 0x1c8);
+    return port >= 0 && port != atomic_load(&tp_main_port);
+}
 void ct_touch_trig(Cpu *c, GuestFn original) {
     uint64_t host = guest_ptr(c->x[0], 0x48) ? *(uint64_t *)(uintptr_t)(c->x[0] + 0x40) : 0;
-    if (guest_ptr(c->x[1], 0x48)) atomic_store(&tp_pointer, *(uint64_t *)(uintptr_t)(c->x[1] + 0x40));  // (the sender's)
+    uint64_t tp = guest_ptr(c->x[1], 0x48) ? *(uint64_t *)(uintptr_t)(c->x[1] + 0x40) : 0;  // (the sender's)
+    const int player = pointer_player(tp);
+    if (tp) atomic_store(&tp_pointer[player], tp);
     original(c);
     if (!host) return;
     char cls[64];
     actor_class(host, cls, sizeof cls);
     bool enemy = !strcmp(cls, "NukkunHole");  // (KyoroHei: held_feel, while the cursor is on it)
-    bool scenery = !strcmp(cls, "al::FixedMapParts");
-    atomic_store(&tp_holding, enemy ? RH_TP_STROKE : 0);
-    if (!scenery) renhdrum_ct_pointer(RH_TP_TOUCH);  // (the scenery: nothing)
+    bool felt = (c->x[0] & 1) || enemy || !strcmp(cls, "KyoroHei");
+    atomic_store(&tp_held_host[player], host), atomic_store(&tp_holding[player], enemy ? RH_TP_STROKE : 0);
+    if (felt) renhdrum_ct_pointer(player, RH_TP_TOUCH);
+    atomic_store(&tp_pressed_ns[player], felt || !strcmp(cls, "al::FixedMapParts") ? 0 : plat_now_ns());
     extern void ct_quiet_touch(uint64_t host);
     ct_quiet_touch(host);
     static int lg = -1;
@@ -765,6 +786,105 @@ void ct_touch_trig(Cpu *c, GuestFn original) {
     if (lg && ct_main_base)
         LOG("[trigger] ZR on actor %llx: %s (vtable main+%llx)\n", (unsigned long long)host, cls,
             (unsigned long long)(vt ? vt - ct_main_base : 0));
+}
+
+// al::sendMsgScreenPointTarget(message, screen pointer, target), wrapped by the generator too: the touch pointer sends each
+// thing under it that isn't solid (coins, plants, items, enemies; the target's host +0x40) its messages, every frame it
+// is on it. From it (owner 2026-12-09):
+// - what the cursor is on now (cursor_on): a coin touched spins on by itself for 1.1 s, and R2 went on with it when the
+//   cursor was on something else already (pointer_state).
+// - the plants to pull out (PullOutObj and its kind, FlowerRhythm): they shake when touched but answer "not touched", so
+//   the pointer runs no state and R2 felt nothing. Each shake - their state's nerve just set by the message (al::
+//   NerveKeeper +0x18, its step, -1 until it runs) - knocks R2, as a thing pressed.
+// - the items that answer "touched" and do nothing with it (their receiveMsgScreenPoint is only that answer): the double
+//   cherry (DoubleMario), the mushrooms, the pickaxe; the dragon boss too (BossFire, BossFireDown). The pointer strokes them, R2 felt an enemy: nothing now
+//   (only_answers, pointer_state). The controller's own short rumble there ("CursorTouchTrigger", on lava too) is the
+//   game's and stays: only the triggers are ours (owner 2026-12-09).
+static struct { _Atomic uint64_t host, ns; } on_now[2][8];
+static _Atomic unsigned on_next[2];
+static void cursor_on_note(int player, uint64_t host) {
+    uint64_t now = plat_now_ns();
+    for (int i = 0; i < 8; i++)
+        if (atomic_load(&on_now[player][i].host) == host) { atomic_store(&on_now[player][i].ns, now); return; }
+    unsigned i = atomic_fetch_add(&on_next[player], 1) % 8;
+    atomic_store(&on_now[player][i].host, host), atomic_store(&on_now[player][i].ns, now);
+}
+static bool cursor_on(int player, uint64_t host) {  // (within 4 frames)
+    for (int i = 0; host && i < 8; i++)
+        if (atomic_load(&on_now[player][i].host) == host) return plat_now_ns() - atomic_load(&on_now[player][i].ns) < 66000000ull;
+    return false;
+}
+static bool cursor_on_class(int player, const char *name) {
+    for (int i = 0; i < 8; i++) {
+        uint64_t host = atomic_load(&on_now[player][i].host);
+        char cls[64];
+        if (!cursor_on(player, host)) continue;
+        actor_class(host, cls, sizeof cls);
+        if (!strcmp(cls, name)) return true;
+    }
+    return false;
+}
+// (the pointer's target answered: one of those items, or anything else)
+static _Atomic uint64_t answer_item_ns[2], answer_other_ns[2];
+static bool only_answers(uint64_t host) {
+    static const char *const items[] = {"DoubleMario", "KinokoBig", "KinokoOneUp", "KinokoSuper", "KinokoTreasure", "PickaxeItem",
+                                        "BossFire", "BossFireDown"};
+    static _Atomic uint64_t cache[64];  // (the vtable, bit 0: one of them)
+    uint64_t vt = guest_ptr(host, 8) ? *(uint64_t *)(uintptr_t)host : 0;
+    if (!vt) return false;
+    _Atomic uint64_t *e = &cache[vt >> 4 & 63];
+    uint64_t v = atomic_load(e);
+    if ((v & ~1ull) == vt) return v & 1;
+    char cls[64];
+    actor_class(host, cls, sizeof cls);
+    bool is = false;
+    for (unsigned i = 0; i < sizeof items / sizeof *items; i++) is |= !strcmp(cls, items[i]);
+    atomic_store(e, vt | is);
+    return is;
+}
+// The nerve keeper of a plant's shaking, 0 for anything else
+static uint64_t plant_keeper(uint64_t host) {
+    static _Atomic uint64_t plant_vt[8], other_vt[64];
+    static _Atomic unsigned nplant, nother;
+    static _Atomic uint8_t plant_at[8];  // (its state's offset; 0: the actor itself)
+    uint64_t vt = guest_ptr(host, 0x118) ? *(uint64_t *)(uintptr_t)host : 0;
+    if (!vt) return 0;
+    for (int i = 0; i < 64; i++) if (atomic_load(&other_vt[i]) == vt) return 0;
+    int k = 0;
+    while (k < 8 && atomic_load(&plant_vt[k]) != vt) k++;
+    if (k == 8) {
+        static const struct { const char *cls; int at; } plants[] = {
+            {"PullOutObj", 0x110}, {"PullOutRadishBig", 0x108}, {"PullOutKinopicoNpc", 0x108}, {"FlowerRhythm", 0}};
+        char cls[64];
+        actor_class(host, cls, sizeof cls);
+        int f = 0;
+        while (f < 4 && strcmp(cls, plants[f].cls)) f++;
+        if (f == 4) { atomic_store(&other_vt[atomic_fetch_add(&nother, 1) % 64], vt); return 0; }
+        k = (int)(atomic_fetch_add(&nplant, 1) % 8);
+        atomic_store(&plant_at[k], plants[f].at / 8), atomic_store(&plant_vt[k], vt);
+        LOG("[trigger] a plant under the cursor: %s\n", cls);
+    }
+    int at = atomic_load(&plant_at[k]) * 8;
+    uint64_t state = at ? *(uint64_t *)(uintptr_t)(host + at) : 0;  // (al::NerveExecutor: its keeper +8; al::LiveActor's +0x88)
+    uint64_t keeper = at ? (guest_ptr(state, 16) ? *(uint64_t *)(uintptr_t)(state + 8) : 0) : *(uint64_t *)(uintptr_t)(host + 0x88);
+    return guest_ptr(keeper, 0x1c) ? keeper : 0;
+}
+void ct_screen_point(Cpu *c, GuestFn original) {
+    extern uint64_t input_buttons_now(void), input_p2_buttons_now(void);
+    uint64_t sp = c->x[1], host = guest_ptr(c->x[2], 0x48) ? *(uint64_t *)(uintptr_t)(c->x[2] + 0x40) : 0;
+    if (!host) { original(c); return; }
+    // (whose: DrcTouchPointer's screen pointer is its +0x118)
+    uint64_t tp2 = atomic_load(&tp_pointer[1]);
+    extern uint32_t input_p2_id(void);
+    int player = input_p2_id() && (ct_shared_play() || (guest_ptr(tp2, 0x120) && *(uint64_t *)(uintptr_t)(tp2 + 0x118) == sp));
+    cursor_on_note(player, host);
+    uint64_t keeper = plant_keeper(host);
+    bool waits = keeper && *(int32_t *)(uintptr_t)(keeper + 0x18) < 0;
+    original(c);
+    if (c->x[0] & 1) atomic_store(only_answers(host) ? &answer_item_ns[player] : &answer_other_ns[player], plat_now_ns());
+    if (keeper && !waits && *(int32_t *)(uintptr_t)(keeper + 0x18) < 0 &&
+        ((player ? input_p2_buttons_now() : input_buttons_now()) >> BIND_ZR & 1))
+        renhdrum_ct_pointer(player, RH_TP_TOUCH);
 }
 
 // Things touched (ZR, ct_touch_trig) whose pointer then ran none of its own states within 0.3 s - as KyoroHei, the
@@ -793,8 +913,8 @@ static void actor_class(uint64_t host, char *out, size_t n) {
 }
 // What the touch pointer is on this frame while ZR is held: the host of the sensor it hit (DrcTouchPointer +0x128,
 // cleared and found again each frame by calcHitPosAndNormal; +0x120 keeps the last one). 0: nothing solid, or no pointer.
-static uint64_t pointed_host(void) {
-    uint64_t tp = atomic_load(&tp_pointer), vt = guest_ptr(tp, 0x160) ? *(uint64_t *)(uintptr_t)tp : 0;
+static uint64_t pointed_host(int player) {
+    uint64_t tp = atomic_load(&tp_pointer[player]), vt = guest_ptr(tp, 0x160) ? *(uint64_t *)(uintptr_t)tp : 0;
     static uint64_t pointer_vt;
     if (!vt) return 0;
     if (vt != pointer_vt) {  // (a level left: its pointer's memory may be anything's)
@@ -809,43 +929,46 @@ static uint64_t pointed_host(void) {
 // R2 while ZR is held, each frame (owner 2026-12-09: rubbing an enemy "sometimes works, sometimes not"):
 // - KyoroHei, which runs no pointer state: felt while the cursor is on it, also when ZR was pressed beside it and the
 //   cursor came onto it after (only the press counted before); it ends as the cursor leaves it (0.1 s, renhdrum.c). NukkunHole:
-//   from the press until ZR is let go (ct_touch_trig), as before.
+//   from the press (ct_touch_trig) while the cursor is on its hole or on the plant come out of it (Nukkun).
 // - a Shy Guy: its stroke state stops for 0.1 - 0.25 s about every 1.4 s while it is still held: felt on through it. Only
 //   after a stroke of 0.2 s at least: some things (AssistSlideMapParts) take one frame's only.
-static _Atomic uint64_t stroke_from_ns, stroke_ns;  // (the pointer's own stroke state: its run's start, its last frame)
-static void held_feel(void) {
+static _Atomic uint64_t stroke_from_ns[2], stroke_ns[2];  // (the pointer's own stroke state: its run's start, its last frame)
+static void held_feel(int player) {
     extern uint64_t input_buttons_now(void);
-    static uint64_t seen_vt;
-    static bool seen_kyoro, held;
-    if (!(input_buttons_now() >> BIND_ZR & 1)) {
-        atomic_store(&tp_holding, 0), atomic_store(&stroke_ns, 0), held = false;
+    extern uint64_t input_p2_buttons_now(void);
+    static struct { uint64_t vt; bool kyoro, held; } seen[2];
+    __typeof__(seen[0]) *s = &seen[player];
+    if (!((player ? input_p2_buttons_now() : input_buttons_now()) >> BIND_ZR & 1)) {
+        atomic_store(&tp_holding[player], 0), atomic_store(&stroke_ns[player], 0), s->held = false;
         return;
     }
-    uint64_t now = plat_now_ns(), host = pointed_host(), vt = guest_ptr(host, 8) ? *(uint64_t *)(uintptr_t)host : 0;
-    if (vt && vt != seen_vt) {
+    uint64_t now = plat_now_ns(), host = pointed_host(player), vt = guest_ptr(host, 8) ? *(uint64_t *)(uintptr_t)host : 0;
+    if (vt && vt != s->vt) {
         char cls[64];
         actor_class(host, cls, sizeof cls);
-        seen_vt = vt, seen_kyoro = !strcmp(cls, "KyoroHei");
+        s->vt = vt, s->kyoro = !strcmp(cls, "KyoroHei");
     }
-    bool on_kyoro = vt && seen_kyoro && held;  // (the press's first frame still has what the last press was on)
-    held = true;
+    bool on_kyoro = vt && s->kyoro && s->held;  // (the press's first frame still has what the last press was on)
+    s->held = true;
     // (a pointer state of its own running - within 0.1 s - comes first: the piranha plant stroked after ZR landed on the
     // scenery behind it, owner 2026-12-07)
-    if (now - atomic_load(&tp_state_ns) <= 100000000ull) return;
-    uint64_t last = atomic_load(&stroke_ns);
-    bool bridged = last && now - last < 160000000ull && last - atomic_load(&stroke_from_ns) >= 200000000ull;
-    if (atomic_load(&tp_holding)) renhdrum_ct_pointer(atomic_load(&tp_holding));
-    else if (on_kyoro || bridged) renhdrum_ct_pointer(RH_TP_STROKE);
+    if (now - atomic_load(&tp_state_ns[player]) <= 100000000ull) return;
+    uint64_t last = atomic_load(&stroke_ns[player]);
+    bool bridged = last && now - last < 160000000ull && last - atomic_load(&stroke_from_ns[player]) >= 200000000ull;
+    bool on_held = atomic_load(&tp_holding[player]) &&
+                   ((host && host == atomic_load(&tp_held_host[player])) || cursor_on_class(player, "Nukkun"));
+    if (on_held) renhdrum_ct_pointer(player, atomic_load(&tp_holding[player]));
+    else if (on_kyoro || bridged) renhdrum_ct_pointer(player, RH_TP_STROKE);
 }
 
-// CTOAD_LOG_TRIGGER=1: while ZR is held, each change of what the pointer is on (pointed_host:
+// CTOAD_LOG_TRIGGER=1: while ZR is held, each change of what the pointer is on (player 1's, pointed_host:
 // its class) and of what R2 answers - to find the things whose effect stops while they are still held.
 static void held_log(void) {
     static int lg = -1;
     if (lg < 0) lg = getenv("CTOAD_LOG_TRIGGER") != NULL;
     if (!lg) return;
     extern uint64_t input_buttons_now(void);
-    extern int renhdrum_ct_state(void);
+    extern int renhdrum_ct_state(int player);
     static uint64_t was_host = 1, since;
     static int was_state = -1;
     static bool was_held;
@@ -857,8 +980,8 @@ static void held_log(void) {
         return;
     }
     if (!was_held) was_held = true, since = now;
-    uint64_t host = pointed_host();
-    int st = renhdrum_ct_state();
+    uint64_t host = pointed_host(0);
+    int st = renhdrum_ct_state(0);
     if (host == was_host && st == was_state) return;
     was_host = host, was_state = st;
     char cls[64];
@@ -870,7 +993,7 @@ static void quiet_touch_check(void) {
     uint64_t host = atomic_load(&quiet_host), t = atomic_load(&quiet_ns), now = plat_now_ns();
     if (!host || now - t < 300000000ull) return;
     atomic_store(&quiet_host, 0);
-    if (atomic_load(&tp_state_ns) >= t) return;  // (a state of its own: the pointer's effect)
+    if (atomic_load(&tp_state_ns[0]) >= t || atomic_load(&tp_state_ns[1]) >= t) return;  // (a state of its own: the pointer's effect)
     uint64_t vt = guest_ptr(host, 8) ? *(uint64_t *)(uintptr_t)host : 0;
     static uint64_t seen[64];
     static int nseen;
@@ -940,18 +1063,41 @@ static const struct { uint32_t off; const char *exe; int state; } tp_nerves[] = 
 };
 #define TP_N (int)(sizeof tp_nerves / sizeof tp_nerves[0])
 static GuestFn tp_original[TP_N];
-static void stroke_frame(void) {  // (held_feel)
+static void stroke_frame(int player) {  // (held_feel)
     uint64_t now = plat_now_ns();
-    if (now - atomic_load(&stroke_ns) > 100000000ull) atomic_store(&stroke_from_ns, now);
-    atomic_store(&stroke_ns, now);
+    if (now - atomic_load(&stroke_ns[player]) > 100000000ull) atomic_store(&stroke_from_ns[player], now);
+    atomic_store(&stroke_ns[player], now);
+}
+// A nerve's execute called (x1 its keeper, the pointer first in it) with one of those states: whose R2 it is. A coin's
+// spin has no pointer: the player's whose cursor is on it (its state's actor, +0x18), nobody's when it only spins on.
+static void pointer_state(Cpu *c, int state) {
+    int player = 0;
+    uint64_t self = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0;
+    if (state == RH_TP_SPIN) {
+        uint64_t coin = guest_ptr(self, 0x20) ? *(uint64_t *)(uintptr_t)(self + 0x18) : 0;
+        player = cursor_on(1, coin);
+        if (!player && !cursor_on(0, coin)) return;
+    } else if (self) {
+        player = pointer_player(self);
+        atomic_store(&tp_pointer[player], self);
+        if (state == RH_TP_BURN) return;  // (the cursor on lava: nothing, the trigger loose - owner 2026-12-09)
+        if (state == RH_TP_KNOCK || state == RH_TP_STROKE || state == RH_TP_HOLD) {
+            uint64_t item = atomic_load(&answer_item_ns[player]);
+            if (plat_now_ns() - item < 66000000ull && atomic_load(&answer_other_ns[player]) < item) return;
+        }
+        uint64_t pressed = atomic_exchange(&tp_pressed_ns[player], 0);
+        if ((state == RH_TP_HOLD || state == RH_TP_STROKE) && pressed && plat_now_ns() - pressed < 100000000ull) {
+            atomic_store(&tp_state_ns[player], plat_now_ns());  // (the press's knock first; the state from the next frame on)
+            renhdrum_ct_pointer(player, RH_TP_TOUCH);
+            return;
+        }
+    }
+    atomic_store(&tp_state_ns[player], plat_now_ns());
+    if (state == RH_TP_STROKE) stroke_frame(player);
+    renhdrum_ct_pointer(player, state);
 }
 #define TP_HOOK(i) \
-    static void tp_hook##i(Cpu *c) { \
-        atomic_store(&tp_state_ns, plat_now_ns()); \
-        if (tp_nerves[i].state != RH_TP_SPIN && guest_ptr(c->x[1], 8)) atomic_store(&tp_pointer, *(uint64_t *)(uintptr_t)c->x[1]); \
-        if (tp_nerves[i].state == RH_TP_STROKE) stroke_frame(); \
-        renhdrum_ct_pointer(tp_nerves[i].state); tp_original[i](c); \
-    }
+    static void tp_hook##i(Cpu *c) { pointer_state(c, tp_nerves[i].state); tp_original[i](c); }
 TP_HOOK(0) TP_HOOK(1) TP_HOOK(2) TP_HOOK(3) TP_HOOK(4) TP_HOOK(5) TP_HOOK(6) TP_HOOK(7)
 static void (*const tp_hooks[TP_N])(Cpu *) = {tp_hook0, tp_hook1, tp_hook2, tp_hook3, tp_hook4, tp_hook5, tp_hook6,
                                               tp_hook7};
