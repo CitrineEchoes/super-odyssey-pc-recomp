@@ -148,15 +148,16 @@ static bool first_person_now(void) { return plat_now_ns() - atomic_load(&g_ct_fi
 // The minecart aimed with the cursor (ct_is_multi; the owner's choice: always, no menu option - CTOAD_CT_TRUCK_CURSOR=0
 // gives back the game's one-player first-person aiming, for tests): its camera's and its last updates; while both run
 // the first-person camera is the minecart's, not a view to turn
-static _Atomic uint64_t subjective_ns, truck_ns;
+static _Atomic uint64_t subjective_ns, truck_ns, launcher_ns;  // (launcher_ns: the turnip cannon's, ct_is_multi)
 static bool truck_cursor_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = getenv("CTOAD_CT_TRUCK_CURSOR"); on = !e || atoi(e) != 0; }
     return on;
 }
-static bool truck_cursor_riding(void) {
+static bool truck_cursor_riding(void) {  // (the minecart's, or the turnip cannon's: aimed the same way, ct_is_multi)
     uint64_t now = plat_now_ns();
-    return truck_cursor_on() && now - atomic_load(&truck_ns) < 200000000ull && now - atomic_load(&subjective_ns) < 200000000ull;
+    return truck_cursor_on() && ((now - atomic_load(&truck_ns) < 200000000ull && now - atomic_load(&subjective_ns) < 200000000ull) ||
+                                 now - atomic_load(&launcher_ns) < 200000000ull);
 }
 bool ct_truck_cursor_riding(void) { return truck_cursor_riding(); }  // (input.c: the left click throws there)
 static void subjective_update(Cpu *c) {
@@ -430,6 +431,18 @@ static void keep_base(__typeof__(tps[0]) *tp, uint64_t self) {
 // - another port's cursor: two players turn on every port's, and player 2's would show for a moment.
 static const uint32_t truck_multi_calls[] = {  // (return addresses: main offsets after the bl)
     0x1aa830, 0x1aa884, 0x1aa8ac, 0x1ab068, 0x1ab198, 0x1aba2c, 0x1abe88};  // Truck::*
+// The turnip cannon (SubjectiveCameraLauncher) aimed with the cursor too (owner 2026-12-08: as the game's two-player
+// mode does, as the minecart): with two players its Look nerve gives each player a turnip launcher - the cursor
+// throws where it points - by the mode SubjectiveCameraLauncher::sCur2PLauncherMode (2, set at start and never
+// changed: each player's own), and throws nothing itself. Yes to: exeLook's choice of the launchers (each frame: it
+// marks the cannon in use, launcher_ns), its own throw's two checks (none then), and endLauncherCamera's (the
+// launchers turned off on leaving). Not: exeReady (two players wait for both to get in: TryAllBind), receiveMsg and
+// endLauncherBind (the players bound to it). While it is in use the camera's and player 1's cursor's calls answer as
+// on the minecart (truck_cursor_riding).
+// The cannon's sight (its SightMark, +0x170; the layout +8) is hidden as two players have it: its pane "Canon" (main's
+// own string, as SightMark::startAppearBazooka hides it in the two-player mode) - owner 2026-12-08.
+static const uint32_t launcher_multi_calls[] = {0x198bd4, 0x198f8c, 0x199038, 0x198198};  // SubjectiveCameraLauncher::*
+static uint64_t fn_hide_pane, canon_pane_name;
 static const uint32_t ride_multi_calls[] = {0x239a0};  // CameraPoserSubjective::update
 static const uint32_t cursor_multi_calls[] = {          // DrcAssistDirector::update (x19 the director)
     0x127a6c, 0x127a8c, 0x127c08, 0x127c84, 0x127d14, 0x127d58, 0x1286a8, 0x1286e0};
@@ -440,6 +453,22 @@ void ct_is_multi(Cpu *c, GuestFn original) {
     uint64_t off = ret - ct_main_base;
     for (unsigned i = 0; i < sizeof truck_multi_calls / sizeof *truck_multi_calls; i++)
         if (off == truck_multi_calls[i]) { c->x[0] = 1; return; }
+    for (unsigned i = 0; i < sizeof launcher_multi_calls / sizeof *launcher_multi_calls; i++)
+        if (off == launcher_multi_calls[i]) {
+            if (i == 0) {  // (exeLook: x19 the cannon)
+                atomic_store(&launcher_ns, plat_now_ns());
+                uint64_t self = c->x[19], sight = guest_ptr(self, 0x178) ? *(uint64_t *)(uintptr_t)(self + 0x170) : 0;
+                if (fn_hide_pane && canon_pane_name && guest_ptr(sight, 0x140)) {
+                    uint64_t lr = c->x[30];
+                    c->x[0] = sight + 8, c->x[1] = canon_pane_name;
+                    guest_call(c, fn_hide_pane);
+                    c->x[30] = lr;
+                }
+            }
+            if (i == 3) atomic_store(&launcher_ns, 0);  // (left)
+            c->x[0] = 1;
+            return;
+        }
     if (!truck_cursor_riding()) return;
     for (unsigned i = 0; i < sizeof ride_multi_calls / sizeof *ride_multi_calls; i++)
         if (off == ride_multi_calls[i]) { c->x[0] = 1; return; }
@@ -955,6 +984,9 @@ void ct_boot(void) {
         Module *mm = loader_module("main");
         uint64_t nm = mm ? mm->base + 0xce7950 : 0;
         if (nm && !memcmp((const void *)(uintptr_t)nm, "Truck", 6)) truck_pane_name = nm;
+        uint64_t cn = mm ? mm->base + 0xcef387 : 0;  // (the cannon's sight: "Canon")
+        if (cn && !memcmp((const void *)(uintptr_t)cn, "Canon", 6)) canon_pane_name = cn;
+        fn_hide_pane = loader_find_symbol("_ZN2al8hidePaneEPNS_10IUseLayoutEPKc");
         if (!(t && !atoi(t)) && ctl && fn_tps_mode && fn_sight_subjective && (original_truck_control = dispatch_lookup(ctl)))
             hle_override(ctl, truck_control, "Captain Toad minecart: the sight in third person too");
         else
