@@ -1,6 +1,6 @@
 // The installer (setup.h): shown at the first start, drawn by the menu (menu.mm calls setup_draw in setup mode, with
 // its ImGui context, fonts and input) over the pixel-art backdrop (backdrop.mm). The player picks:
-//   - the game: their own Captain Toad: Treasure Tracker 1.4, as an extracted folder (exefs + romfs, the update already
+//   - the game: their own Captain Toad: Treasure Tracker 1.4 or 1.4.2, as an extracted folder (exefs + romfs, the update already
 //     applied). Only that: no NSP / XCI files, no prod.keys, no separate update, no mods (the owner's decision);
 //   - the install folder (default: this program's folder; another one gets a copy of the program first).
 // A thread then does the work: the code modules into the data root's extracted/exefs, the RomFS image
@@ -250,13 +250,13 @@ static bool files_from_folder(const std::string &root, const std::string &src) {
     LOG("[setup] exefs: %s, romfs: %s\n", exefs.empty() ? "(none)" : exefs.c_str(), romfs.empty() ? "(none)" : romfs.c_str());
     if (exefs.empty() || romfs.empty()) {
         if (!package.empty()) fail("That folder holds a game file", "Game files like NSP or XCI can't be used: extract your "
-                                    "game (with update 1.4 applied) and choose the folder with its exefs and romfs.");
+                                    "game (with update 1.4 or 1.4.2 applied) and choose the folder with its exefs and romfs.");
         else if (g_scan_errno == EPERM || g_scan_errno == EACCES) fail("No access to that folder", "Copy the game files to a folder you own and choose that.");
-        else fail("No game files found there", "Choose the folder with the extracted game (exefs and romfs), with update 1.4 applied.");
+        else fail("No game files found there", "Choose the folder with the extracted game (exefs and romfs), with update 1.4 or 1.4.2 applied.");
         return false;
     }
     if (loader_peek_game((exefs + "/main").c_str()) == GAME_OTHER) {
-        fail("Wrong version of the game", "Captain Toad PC Recomp runs version 1.4 of Captain Toad: Treasure Tracker "
+        fail("Wrong version of the game", "Captain Toad PC Recomp runs versions 1.4 and 1.4.2 of Captain Toad: Treasure Tracker "
                                           "(the extracted folder with the update already applied; 1.0 is a 32-bit program "
                                           "it can't run).");
         return false;
@@ -905,23 +905,12 @@ static void config_page(float scale, ImFont *font, ImFont *big) {
     ImGui::SameLine(0, 14 * scale);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8 * scale);
     ImGui::TextColored(kTextDimV, "%s %s", tr("Version"), APP_VERSION);
-    {   // which game is installed - the base game or with its update (#110): its main's build id (as runtime/loader.c)
-        static int ver = -1;  // 0 unknown, 1: 1.0.0, 2: 1.4.1
-        if (ver < 0) {
-            ver = 0;
-            uint8_t id[8];
-            FILE *f = fopen("extracted/exefs/main", "rb");
-            if (f && !fseek(f, 0x40, SEEK_SET) && fread(id, 1, 8, f) == 8) {
-                static const uint8_t v100[8] = {0x3c, 0xa1, 0x2d, 0xfa, 0xaf, 0x9c, 0x82, 0xda};
-                static const uint8_t v141[8] = {0xb4, 0x24, 0xbe, 0x15, 0x0a, 0x8e, 0x7d, 0x78};
-                ver = !memcmp(id, v141, 8) ? 2 : !memcmp(id, v100, 8) ? 1 : 0;
-            }
-            if (f) fclose(f);
-        }
+    {   // which game is installed (runtime/loader.c, from main's build id)
+        static const char *ver = loader_peek_version("extracted/exefs/main");
         if (ver) {
             ImGui::SameLine(0, 18 * scale);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8 * scale);  // (on the version's line)
-            ImGui::TextColored(kTextDimV, "%s %s", tr("Game"), ver == 2 ? "1.4.1" : "1.0.0");
+            ImGui::TextColored(kTextDimV, "%s %s", tr("Game"), ver);
         }
     }
     ImGui::EndGroup();
@@ -1281,7 +1270,7 @@ void setup_draw(float scale, void *font_v, void *font_big_v) {
             ImGui::Dummy(ImVec2(0, 6 * scale));
         }
         row("1. Your game: Captain Toad: Treasure Tracker", game,
-            "The folder with your extracted game (exefs and romfs), with update 1.4 already applied", textw, scale,
+            "The folder with your extracted game (exefs and romfs), with update 1.4 or 1.4.2 already applied", textw, scale,
             ROW_GAME, notice, notice_row);
         row("2. Install the game to", dest, "", textw, scale, ROW_DEST, notice, notice_row);
         ImGui::Dummy(ImVec2(0, 16 * scale));

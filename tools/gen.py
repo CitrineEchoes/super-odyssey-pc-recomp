@@ -498,6 +498,11 @@ ORIGINAL_WRAPPERS_BY_BUILD = {
                          0x7000324f10: 'ct_touch_trig', 0x70002d73c0: 'ct_quality_control',
                          0x70000cbfb0: 'ct_guide_type', 0x70000cbea0: 'ct_guide_type',
                          0x7000274f80: 'ct_plus_trig', 0x70000e58b0: 'ct_touch_effect_show'},
+    # 1.4.2: the same functions (runtime/hle/captain_toad.c ct_at)
+    '41eae379c103e9a5': {0x7000128bd0: 'ct_drc_diff_angle', 0x700027dfd0: 'ct_is_multi',
+                         0x7000324f30: 'ct_touch_trig', 0x70002d73e0: 'ct_quality_control',
+                         0x70000cbfb0: 'ct_guide_type', 0x70000cbea0: 'ct_guide_type',
+                         0x7000274fa0: 'ct_plus_trig', 0x70000e58b0: 'ct_touch_effect_show'},
 }
 
 

@@ -8,7 +8,7 @@ in Ubuntu 22.04 containers).
 
 You need a Vulkan 1.3 driver (Mesa RADV / ANV / NVK, or NVIDIA's), a 64-bit x86 CPU (AVX2 recommended; older ones
 work, slower), a few GB of free space, and the extracted **`exefs`** and **`romfs`** folders of your own copy of
-Captain Toad: Treasure Tracker, version 1.4 (the update already applied).
+Captain Toad: Treasure Tracker, version 1.4 or 1.4.2 (the update already applied).
 
 ## Installing
 

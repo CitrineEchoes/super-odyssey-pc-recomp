@@ -398,7 +398,7 @@ static bool write_report(char *path, size_t capacity, bool crash) {
     char build_id[40] = "not loaded", game[48] = "not loaded";
     if (main) {
         for (unsigned i = 0; i < 8 && i < sizeof main->build_id; i++) snprintf(build_id + 2 * i, 3, "%02x", main->build_id[i]);
-        snprintf(game, sizeof game, "%s", !strcmp(build_id, "8f75c9b8b7ff69d9") ? "1.4" : "another version");
+        snprintf(game, sizeof game, "%s", g_game_version ? g_game_version : "another version");
     }
     bool faulted = atomic_load(&fault_ready), located = atomic_load(&where_ready);
     const char *place = place_of(located);

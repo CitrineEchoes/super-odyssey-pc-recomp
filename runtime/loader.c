@@ -9,12 +9,15 @@
 Module g_modules[5];
 int g_nmodules;
 Game g_game;
+const char *g_game_version;
 
 // main's build id (NSO header +0x40, first 8 bytes) -> the game
 // dev: a version that doesn't run yet - only with CTOAD_DEV_VERSIONS=1 (players get the setup's and the start's "only
 // 1.0.0" instead of a crash)
-static const struct { Game game; const char *name; uint8_t id[8]; bool dev; } KNOWN_GAMES[] = {
-    {GAME_CAPTAIN_TOAD, "Captain Toad: Treasure Tracker v1.4", {0x8f, 0x75, 0xc9, 0xb8, 0xb7, 0xff, 0x69, 0xd9}, false},
+// (a version: its build id here, its moved addresses in hle/captain_toad.c ct_at, its wrapped functions in tools/gen.py)
+static const struct { Game game; const char *name, *version; uint8_t id[8]; bool dev; } KNOWN_GAMES[] = {
+    {GAME_CAPTAIN_TOAD, "Captain Toad: Treasure Tracker v1.4", "1.4", {0x8f, 0x75, 0xc9, 0xb8, 0xb7, 0xff, 0x69, 0xd9}, false},
+    {GAME_CAPTAIN_TOAD, "Captain Toad: Treasure Tracker v1.4.2", "1.4.2", {0x41, 0xea, 0xe3, 0x79, 0xc1, 0x03, 0xe9, 0xa5}, false},
 };
 static bool known(unsigned i) { return !KNOWN_GAMES[i].dev || getenv("CTOAD_DEV_VERSIONS"); }
 
@@ -168,22 +171,31 @@ static uint64_t module_base(const char *name) {
 uint64_t loader_peek_base(const char *name) { return module_base(name); }
 
 // The game behind an NSO file, from its header alone (before anything is loaded): GAME_OTHER if unknown or unreadable.
-Game loader_peek_game(const char *nso_path) {
-    uint8_t h[0x48];
+static int peek_known(const char *nso_path) {  // (KNOWN_GAMES's index; -1: none of them)
+    uint8_t h[0x60];
     FILE *f = fopen(nso_path, "rb");
-    if (!f) return GAME_OTHER;
+    if (!f) return -1;
     size_t n = fread(h, 1, sizeof h, f);
     fclose(f);
-    if (n != sizeof h || memcmp(h, "NSO0", 4)) return GAME_OTHER;
+    if (n != sizeof h || memcmp(h, "NSO0", 4)) return -1;
     for (unsigned i = 0; i < sizeof KNOWN_GAMES / sizeof KNOWN_GAMES[0]; i++)
-        if (!memcmp(h + 0x40, KNOWN_GAMES[i].id, sizeof KNOWN_GAMES[i].id) && known(i)) return KNOWN_GAMES[i].game;
-    return GAME_OTHER;
+        if (!memcmp(h + 0x40, KNOWN_GAMES[i].id, sizeof KNOWN_GAMES[i].id) && known(i)) return (int)i;
+    return -1;
+}
+Game loader_peek_game(const char *nso_path) {
+    int i = peek_known(nso_path);
+    return i < 0 ? GAME_OTHER : KNOWN_GAMES[i].game;
+}
+const char *loader_peek_version(const char *nso_path) {
+    int i = peek_known(nso_path);
+    return i < 0 ? NULL : KNOWN_GAMES[i].version;
 }
 
 static Game detect_game(const Module *main) {
     for (unsigned i = 0; i < sizeof KNOWN_GAMES / sizeof KNOWN_GAMES[0]; i++)
         if (!memcmp(main->build_id, KNOWN_GAMES[i].id, sizeof main->build_id) && known(i)) {
             LOG("game: %s\n", KNOWN_GAMES[i].name);
+            g_game_version = KNOWN_GAMES[i].version;
             return KNOWN_GAMES[i].game;
         }
     const uint8_t *b = main->build_id;

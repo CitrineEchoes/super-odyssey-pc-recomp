@@ -60,6 +60,8 @@ uint64_t loader_nso_size(const char *path);
 typedef enum { GAME_OTHER, GAME_CAPTAIN_TOAD = 3 } Game;
 extern Game g_game;
 static inline bool game_is_captain_toad(void) { return g_game == GAME_CAPTAIN_TOAD; }
+extern const char *g_game_version;  // "1.4", "1.4.2": the loaded game's (NULL: unknown)
+const char *loader_peek_version(const char *nso_path);  // the same, from the file's header alone
 Game loader_peek_game(const char *nso_path);  // from the file's header alone, before loading (GAME_OTHER: unknown)
 void loader_load(const char *exefs_dir);  // (again after a reboot: modules are reloaded into wiped memory)
 uint64_t loader_find_symbol(const char *name);

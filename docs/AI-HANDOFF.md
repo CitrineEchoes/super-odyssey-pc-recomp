@@ -17,7 +17,7 @@ Last updated 2026-12-09, branch `captain-toad`.
 | G2 | **1:1 with the Switch version** | Picture, timing, audio and behaviour match the console. Enhancements are optional and off by default unless invisible (e.g. resolution). |
 | G3 | **PC controls that feel native** | Mouse camera, left click as the touch screen, rebindable keys and controllers, gyro on controllers that have one. |
 | G4 | **Runs on modest hardware** | Low-end PCs supported without paying for high-end features. |
-| G5 | **A simple install** | The installer takes the player's own extracted 1.4 folders and does the rest (copy, game code build, shaders). |
+| G5 | **A simple install** | The installer takes the player's own extracted 1.4 or 1.4.2 folders and does the rest (copy, game code build, shaders). |
 
 ---
 
@@ -26,7 +26,8 @@ Last updated 2026-12-09, branch `captain-toad`.
 - A **static recompilation** of the Switch game's ARM64 code into C (tools/gen.py, tools/lifter.py), built into a game
   library (`ctoad_game.so` / `.dll`) that the program (`CaptainToadRecomp`) loads, with the Switch OS emulated at a
   high level (runtime/services, runtime/kernel.c) and the **NVN graphics API on Vulkan** (runtime/nvn/vulkan).
-- Game version: **1.4 only** (64-bit). The Captain Toad specific hooks are in runtime/hle/captain_toad.c.
+- Game version: **1.4 and 1.4.2** (64-bit): a version needs its build id in runtime/loader.c, its moved addresses in
+  captain_toad.c `ct_at` and its wrapped functions in tools/gen.py. The Captain Toad specific hooks are in runtime/hle/captain_toad.c.
 - Platforms: Linux (AppImage) is where it is tested; Windows builds but is still to be checked; the
   macOS (Metal) code is kept but neither built nor tested here.
 - Threads: the game's emulated cores (gated in kernel.c), a render thread (runtime/nvn/rqueue.c) that turns NVN

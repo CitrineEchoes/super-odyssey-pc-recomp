@@ -82,7 +82,7 @@ const char *gamelib_id(void) {
 // GAMELIB_ID is the first of a pair: any real change of the sources makes a new id and the pair no longer applies.
 static bool id_same(const char *id) {
     if (!strcmp(id, gamelib_id())) return true;
-    static const char *const same_as[][2] = {{"a1d43d90ca7ce979", "038563a1c29f433d"}};
+    static const char *const same_as[][2] = {{"1922cabe4813019b", "fc84f0609eb64896"}};  // (1.4.2 added to the generator: 1.4's code is the same)
     size_t base = strlen(GAMELIB_ID);
     for (size_t i = 0; i < sizeof same_as / sizeof same_as[0]; i++) {
         size_t n = strlen(same_as[i][1]);

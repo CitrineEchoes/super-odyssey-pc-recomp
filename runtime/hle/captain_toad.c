@@ -1,4 +1,4 @@
-// Captain Toad: Treasure Tracker 1.4 (main build 8f75c9b8b7ff69d9): the runtime's hooks for it (main.c ct_boot).
+// Captain Toad: Treasure Tracker 1.4 (main build 8f75c9b8b7ff69d9) and 1.4.2 (ct_at): the runtime's hooks for it (main.c ct_boot).
 // Found through the main module's own symbols, so nothing here is an address: a missing symbol leaves its hook off.
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -10,6 +10,40 @@
 #include "../settings.h"
 #include "../input_bind.h"
 #include "renhdrum_ct.h"
+
+// The fixed places in main below are written as 1.4's (offsets from its base). 1.4.2 (build 41eae379c103e9a5, 2026-03)
+// is the same program but for 9 functions (8 of the amiibo's), so most are where they were; those that moved are here,
+// each checked against both programs (the code or the string there). A new fixed place from 0x250550 on in the text, or
+// in the read-only data, may need its line; the data and bss did not move.
+static uint32_t ct_at(uint32_t off) {
+    static const uint32_t v142[][2] = {
+        {0x27dd90, 0x27ddb0},
+        {0x2a4db0, 0x2a4dd0},
+        {0x2e2310, 0x2e2330},
+        {0x2e2370, 0x2e2390},
+        {0x40e130, 0x40e090},
+        {0x4109e0, 0x410940},
+        {0xce64d9, 0xce64b9},
+        {0xce7950, 0xce7930},
+        {0xce7c21, 0xce7c01},
+        {0xce7c26, 0xce7c06},
+        {0xcec401, 0xcec3e1},
+        {0xcec41c, 0xcec3fc},
+        {0xcef387, 0xcef3bb},
+        {0xcef41c, 0xcef450},
+        {0xd07731, 0xd076f3},
+        {0xd13ac6, 0xd13a88},
+        {0xd1539d, 0xd1535f},
+        {0xd16b58, 0xd16b18},
+        {0xd16d60, 0xd16d20},
+        {0xd16d80, 0xd16d40},
+        {0xd16eb0, 0xd16e70},
+    };
+    if (!g_game_version || strcmp(g_game_version, "1.4.2")) return off;
+    for (unsigned i = 0; i < sizeof v142 / sizeof *v142; i++)
+        if (v142[i][0] == off) return v142[i][1];
+    return off;
+}
 
 // The mouse camera. The game's camera is CameraPoserKinopioBrigade: calcBaseAngle (called from its update, which is
 // virtual) reads the right stick (kp::tryGetKinopioCameraInputStickDir) and turns ONE axis a frame - the larger one -
@@ -384,15 +418,15 @@ static void season_appear(Cpu *c) {
     original_season_appear(c);
     uint64_t group = guest_ptr(self + 0x148, 8) ? *(uint64_t *)(uintptr_t)(self + 0x148) : 0;
     if (group) {
-        c->x[0] = group, c->x[1] = season_base + 0xcec41c;  // ("eShop": the slot's button name)
+        c->x[0] = group, c->x[1] = season_base + ct_at(0xcec41c);  // ("eShop": the slot's button name)
         guest_call(c, fn_get_button);
         uint64_t b = c->x[0];
         if (b) {
-            c->x[0] = b + 0x10, c->x[1] = season_base + 0xd1539d, c->x[2] = season_base + 0xd13ac6;  // ("Cleared", "State")
-            guest_call(c, season_base + 0x40e130);  // (al::startAction)
+            c->x[0] = b + 0x10, c->x[1] = season_base + ct_at(0xd1539d), c->x[2] = season_base + ct_at(0xd13ac6);  // ("Cleared", "State")
+            guest_call(c, season_base + ct_at(0x40e130));  // (al::startAction)
             static const char img_dlc[] = "img_dlc";
             c->x[0] = b + 8, c->x[1] = (uint64_t)(uintptr_t)img_dlc;  // (al::hidePane: its IUseLayout at +8)
-            guest_call(c, season_base + 0x4109e0);
+            guest_call(c, season_base + ct_at(0x4109e0));
         }
     }
     c->x[30] = lr;
@@ -406,7 +440,7 @@ static uint64_t amiibo_hide, amiibo_base;
 static void amiibo_panes_hidden(Cpu *c, uint64_t self) {
     static const char button[] = "Button";
     c->x[0] = self + 8, c->x[1] = (uint64_t)(uintptr_t)button;
-    guest_call(c, amiibo_base + 0x4109e0);  // (al::hidePane)
+    guest_call(c, amiibo_base + ct_at(0x4109e0));  // (al::hidePane)
 }
 static void amiibo_appear(Cpu *c) {
     uint64_t self = c->x[0], lr = c->x[30];
@@ -439,8 +473,8 @@ static void cursor_span(Cpu *c, float *s, float *t) {
         guest_call(c, fn_shared_play);
         alt = c->x[0] & 1;
     }
-    *s = *(const float *)(uintptr_t)(ct_main_base + (alt ? 0xd16b58 : 0xd16d80));
-    *t = *(const float *)(uintptr_t)(ct_main_base + (alt ? 0xd16d60 : 0xd16eb0));
+    *s = *(const float *)(uintptr_t)(ct_main_base + (alt ? ct_at(0xd16b58) : ct_at(0xd16d80)));
+    *t = *(const float *)(uintptr_t)(ct_main_base + (alt ? ct_at(0xd16d60) : ct_at(0xd16eb0)));
 }
 // With a controller the touchpad moves the cursor too, like a laptop's (input.c input_ct_touchpad): while a finger is
 // on it the cursor follows the finger alone, and the motion goes on from where the finger left it - an offset added to
@@ -577,13 +611,13 @@ void ct_touch_effect_show(Cpu *c, GuestFn original) {
         if (*faded) {
             uint64_t save[4] = {c->x[0], c->x[1], c->x[2], c->x[3]}, lr = c->x[30];
             uint64_t exec = *(uint64_t *)(uintptr_t)(fx + 0x148);
-            c->x[0] = fx + 0x10, c->x[1] = ct_main_base + 0xce64d9 /* "FadeIn" */, c->x[2] = ct_main_base + 0xce7c21 /* "Fade" */;
-            guest_call(c, ct_main_base + 0x40e130);  // al::startAction
+            c->x[0] = fx + 0x10, c->x[1] = ct_main_base + ct_at(0xce64d9) /* "FadeIn" */, c->x[2] = ct_main_base + ct_at(0xce7c21) /* "Fade" */;
+            guest_call(c, ct_main_base + ct_at(0x40e130));  // al::startAction
             *faded = 0;
-            c->x[0] = exec, c->x[1] = fx, c->x[2] = ct_main_base + 0xce7c26 /* "2D CursorPre" */;
-            guest_call(c, ct_main_base + 0x2e2370);  // al::ExecuteDirector::deregisterLayoutDraw
-            c->x[0] = exec, c->x[1] = fx, c->x[2] = ct_main_base + 0xcef41c /* "2D CursorPost" */;
-            guest_call(c, ct_main_base + 0x2e2310);  // al::ExecuteDirector::reregisterLayoutDraw
+            c->x[0] = exec, c->x[1] = fx, c->x[2] = ct_main_base + ct_at(0xce7c26) /* "2D CursorPre" */;
+            guest_call(c, ct_main_base + ct_at(0x2e2370));  // al::ExecuteDirector::deregisterLayoutDraw
+            c->x[0] = exec, c->x[1] = fx, c->x[2] = ct_main_base + ct_at(0xcef41c) /* "2D CursorPost" */;
+            guest_call(c, ct_main_base + ct_at(0x2e2310));  // al::ExecuteDirector::reregisterLayoutDraw
             c->x[0] = save[0], c->x[1] = save[1], c->x[2] = save[2], c->x[3] = save[3], c->x[30] = lr;
         }
     }
@@ -986,7 +1020,7 @@ static void pause_guide_install(Module *m) {
     pg_reset = loader_find_symbol("_ZN11ButtonGroup5resetEv");
     pg_select = loader_find_symbol("_ZN11ButtonGroup6selectEPKc");
     pg_first_step = loader_find_symbol("_ZN2al11isFirstStepEPKNS_9IUseNerveE");
-    pg_cursor = m ? m->base + 0xd0730 : 0, pg_help = m ? m->base + 0xcec401 : 0;
+    pg_cursor = m ? m->base + 0xd0730 : 0, pg_help = m ? m->base + ct_at(0xcec401) : 0;
     bool ok = false;
     if (m && exe && wait && pg_set_nerve && pg_reset && pg_select && pg_first_step && !memcmp((const void *)(uintptr_t)pg_help, "Help", 5)) {
         // (a nerve's execute: `ldr x0, [x1]; b <exe>`, checked against the exe's address)
@@ -1206,14 +1240,14 @@ void ct_boot(void) {
         uint64_t sa = loader_find_symbol("_ZN12SeasonSelect6appearEv");
         fn_get_button = loader_find_symbol("_ZNK11ButtonGroup9getButtonEPKc");
         uint64_t mb = mm ? mm->base : 0;
-        if (mb && sa && fn_get_button && !strcmp((const char *)(uintptr_t)(mb + 0xd1539d), "Cleared") &&
-            !strcmp((const char *)(uintptr_t)(mb + 0xd13ac6), "State") && !strcmp((const char *)(uintptr_t)(mb + 0xcec41c), "eShop") &&
+        if (mb && sa && fn_get_button && !strcmp((const char *)(uintptr_t)(mb + ct_at(0xd1539d)), "Cleared") &&
+            !strcmp((const char *)(uintptr_t)(mb + ct_at(0xd13ac6)), "State") && !strcmp((const char *)(uintptr_t)(mb + ct_at(0xcec41c)), "eShop") &&
             (original_season_appear = dispatch_lookup(sa)))
             season_base = mb, hle_override(sa, season_appear, "Captain Toad: the title menu's Quit button as the others");
         uint64_t aa = loader_find_symbol("_ZN17AmiiboButtonParts6appearEv");
         amiibo_hide = loader_find_symbol("_ZN17AmiiboButtonParts4hideEv");
         int amiibo_n = 0;
-        if (mb && !strcmp((const char *)(uintptr_t)(mb + 0xd07731), "GuideT00")) {  // (main's own build: hidePane's place)
+        if (mb && !strcmp((const char *)(uintptr_t)(mb + ct_at(0xd07731)), "GuideT00")) {  // (main's own build: hidePane's place)
             amiibo_base = mb;
             if (aa && amiibo_hide && dispatch_lookup(aa)) hle_override(aa, amiibo_appear, "Captain Toad: no amiibo button"), amiibo_n++;
             static const char *const no_touch[] = {"_ZNK17AmiiboButtonParts10checkTouchEv", "_ZN17AmiiboButtonParts9tryDecideEv"};
@@ -1262,7 +1296,7 @@ void ct_boot(void) {
     {   // (the assist mode's state: SharedPlayDirector::get's own load checked - adrp x8, ...; ldr x8, [x8, #0x4b0])
         uint64_t g = loader_find_symbol("_ZN18SharedPlayDirector3getEv");
         const uint32_t *w = g ? (const uint32_t *)(uintptr_t)g : NULL;
-        shared_ok = w && m && g - m->base == 0x2a4db0 && (w[0] & 0x9f00001fu) == 0x90000008u &&
+        shared_ok = w && m && g - m->base == ct_at(0x2a4db0) && (w[0] & 0x9f00001fu) == 0x90000008u &&
                     (w[1] & 0xffc003ffu) == 0xf9400108u && ((w[1] >> 10) & 0xfff) * 8 == 0x4b0;
         LOG("[ct] hooks: assist mode %s\n", shared_ok ? "Joy-Con styles on" : "not found (SharedPlayDirector differs)");
     }
@@ -1271,7 +1305,7 @@ void ct_boot(void) {
         const uint32_t *w = f ? (const uint32_t *)(uintptr_t)f : NULL;
         const char *e = getenv("CTOAD_CT_CURSOR_ALWAYS");
         if (m && w && (w[0] & 0x9f00001fu) == 0x90000008u && (w[1] & 0xffc003ffu) == 0x39400100u &&
-            ((w[1] >> 10) & 0xfff) == 0xe68 && f - m->base == 0x27dd90 && !(e && atoi(e)))
+            ((w[1] >> 10) & 0xfff) == 0xe68 && f - m->base == ct_at(0x27dd90) && !(e && atoi(e)))
             cursor_always_on = (uint8_t *)(uintptr_t)(m->base + 0x1006e68);
         LOG("[ct] hooks: gyro cursor %s\n", cursor_always_on ? "hidden without a gyro or the mouse" : "as the game has it");
     }
@@ -1294,9 +1328,9 @@ void ct_boot(void) {
         fn_pane_scale = loader_find_symbol("_ZN2al17setPaneLocalScaleEPNS_10IUseLayoutEPKcRKN4sead7Vector2IfEE");
         // (the pane's name: main's own "Truck", as SightMark::tryHideAiming passes it)
         Module *mm = loader_module("main");
-        uint64_t nm = mm ? mm->base + 0xce7950 : 0;
+        uint64_t nm = mm ? mm->base + ct_at(0xce7950) : 0;
         if (nm && !memcmp((const void *)(uintptr_t)nm, "Truck", 6)) truck_pane_name = nm;
-        uint64_t cn = mm ? mm->base + 0xcef387 : 0;  // (the cannon's sight: "Canon")
+        uint64_t cn = mm ? mm->base + ct_at(0xcef387) : 0;  // (the cannon's sight: "Canon")
         if (cn && !memcmp((const void *)(uintptr_t)cn, "Canon", 6)) canon_pane_name = cn;
         fn_hide_pane = loader_find_symbol("_ZN2al8hidePaneEPNS_10IUseLayoutEPKc");
         if (!(t && !atoi(t)) && ctl && fn_tps_mode && fn_sight_subjective && (original_truck_control = dispatch_lookup(ctl)))
