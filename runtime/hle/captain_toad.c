@@ -1,5 +1,6 @@
 // Captain Toad: Treasure Tracker 1.4 (main build 8f75c9b8b7ff69d9): the runtime's hooks for it (main.c ct_boot).
 // Found through the main module's own symbols, so nothing here is an address: a missing symbol leaves its hook off.
+#include <SDL3/SDL.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -330,31 +331,96 @@ static void stage_play(Cpu *c) {
     original_stage_play(c);
 }
 
-// No VR Mode (the owner's choice: no headset; nothing on a PC plays Labo VR's split picture) and no eShop button (it
-// opens the console's shop: here the game hung, no frame after the touch): the title menu (SeasonSelect) has its "VR"
-// and "eShop" buttons hidden - with the game's own ButtonSquareIconParts::hide, as it does itself in
-// SeasonSelect::appear - and not valid (+0x129, isValid), so the cursor, a click or a touch can't take it. Done after
-// each SeasonSelect::appear (virtual). The buttons' group: SeasonSelect +0x148. CTOAD_CT_VR=1 leaves VR's.
-static GuestFn original_season_appear;
-static uint64_t hidden_names[2], get_button, button_hide;  // (guest strings: main's own "VR" / "eShop"; 0: kept)
-static void season_appear(Cpu *c) {
-    uint64_t self = c->x[0];
-    original_season_appear(c);
-    uint64_t group = guest_ptr(self, 0x150) ? *(uint64_t *)(uintptr_t)(self + 0x148) : 0;
-    if (!guest_ptr(group, 8)) return;
-    for (int i = 0; i < 2; i++) {
-        if (!hidden_names[i]) continue;
-        c->x[0] = group, c->x[1] = hidden_names[i];
-        guest_call(c, get_button);
-        uint64_t btn = c->x[0];
-        const char *name = (const char *)(uintptr_t)hidden_names[i];
-        if (!guest_ptr(btn, 0x130)) { LOG("[ct] title menu: no %s button found\n", name); continue; }
-        c->x[0] = btn;
-        guest_call(c, button_hide);
-        *(uint8_t *)(uintptr_t)(btn + 0x129) = 0;
-        static int nlog;
-        if (nlog++ < 6) LOG("[ct] title menu: %s button hidden\n", name);
+// The title menu's VR button opens this port's own menu instead (owner 2026-12-09: no headset - nothing on a PC plays
+// Labo VR's split picture - and hidden, it came back with two players and showed a few frames at each appear).
+// Deciding it puts SeasonSelect in one of its VR nerves (welcome, calibration, undock, two players to VR...; their
+// executes: `ldr x0, [x1]; b exeX`, checked); the first one reached opens the menu and goes back to waiting as the
+// game does after its help (exeHelpEnd): the buttons' group (+0x148) reset with the same button selected, its cursor
+// reset and shown, the group valid, the Wait nerve (main + 0xfa7758).
+static uint64_t vr_group_fn[6], vr_set_nerve, vr_wait;  // (getSelectedButtonName, reset, select, cursor reset, showCursor, validate)
+static void vr_to_menu(Cpu *c) {
+    uint64_t self = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0, lr = c->x[30];
+    if (!guest_ptr(self, 0x150)) return;
+    extern void menu_open(void);
+    menu_open();
+    LOG("[ct] title menu: the VR button - the options menu instead\n");
+    uint64_t group = *(uint64_t *)(uintptr_t)(self + 0x148);
+    if (guest_ptr(group, 0x18)) {
+        c->x[0] = group;
+        guest_call(c, vr_group_fn[0]);
+        uint64_t name = c->x[0];
+        c->x[0] = group, guest_call(c, vr_group_fn[1]);
+        c->x[0] = group, c->x[1] = name, guest_call(c, vr_group_fn[2]);
+        c->x[0] = *(uint64_t *)(uintptr_t)group, guest_call(c, vr_group_fn[3]);
+        c->x[0] = group, guest_call(c, vr_group_fn[4]);
+        c->x[0] = group, guest_call(c, vr_group_fn[5]);
     }
+    c->x[0] = self, c->x[1] = vr_wait;
+    guest_call(c, vr_set_nerve);
+    c->x[30] = lr;
+}
+
+// The eShop button closes the game instead (owner 2026-12-09: at once, no question): its nerves - EShopWelcome the
+// first time, EShop after (the executes: main + 0xdc530 / 0xdc0a0, `ldr x0, [x1]; b exeX`; EShop opened the console's
+// shop applet and the game hung) - save the settings and ask the window to close.
+static void eshop_welcome(Cpu *c) {
+    (void)c;
+    static bool sent;
+    if (sent) return;
+    sent = true;
+    LOG("[ct] title menu: the eShop button - closing the game\n");
+    settings_save();
+    SDL_Event q = {0};
+    q.type = SDL_EVENT_QUIT;
+    SDL_PushEvent(&q);
+}
+// No amiibo button on the level book (owner 2026-12-09: amiibo isn't used): AmiiboButtonParts::appear (virtual, from
+// CourseSelectLayout::appear) hides it instead (AmiiboButtonParts::hide), as the book does itself where amiibo is off.
+// The title menu's eShop slot made a text button (hle/ct_layout.c: the EXTRA button's part, ButtonSeasonParts): the
+// game gives that part's states to the season buttons only. After SeasonSelect::appear, the slot's: no "NEW" (the
+// State group's Cleared) and no gold face (its picture img_dlc, the DLC button's, shown for the eShop button)
+static GuestFn original_season_appear;
+static uint64_t fn_get_button, season_base;  // (season_base: main's base)
+static void season_appear(Cpu *c) {
+    uint64_t self = c->x[0], lr = c->x[30];
+    original_season_appear(c);
+    uint64_t group = guest_ptr(self + 0x148, 8) ? *(uint64_t *)(uintptr_t)(self + 0x148) : 0;
+    if (group) {
+        c->x[0] = group, c->x[1] = season_base + 0xcec41c;  // ("eShop": the slot's button name)
+        guest_call(c, fn_get_button);
+        uint64_t b = c->x[0];
+        if (b) {
+            c->x[0] = b + 0x10, c->x[1] = season_base + 0xd1539d, c->x[2] = season_base + 0xd13ac6;  // ("Cleared", "State")
+            guest_call(c, season_base + 0x40e130);  // (al::startAction)
+            static const char img_dlc[] = "img_dlc";
+            c->x[0] = b + 8, c->x[1] = (uint64_t)(uintptr_t)img_dlc;  // (al::hidePane: its IUseLayout at +8)
+            guest_call(c, season_base + 0x4109e0);
+        }
+    }
+    c->x[30] = lr;
+}
+
+// The amiibo button (AmiiboButtonParts: the level book's, the amiibo guide's) never shown nor pressed (owner
+// 2026-12-09: it came back - a part is drawn with its parent's layout whatever its state, and its animations show its
+// panes again): its panes hidden (al::hidePane on its Button pane, the whole button: its IUseLayout at +8) as it
+// appears and as it is checked for a touch (each frame), and never touched nor decided
+static uint64_t amiibo_hide, amiibo_base;
+static void amiibo_panes_hidden(Cpu *c, uint64_t self) {
+    static const char button[] = "Button";
+    c->x[0] = self + 8, c->x[1] = (uint64_t)(uintptr_t)button;
+    guest_call(c, amiibo_base + 0x4109e0);  // (al::hidePane)
+}
+static void amiibo_appear(Cpu *c) {
+    uint64_t self = c->x[0], lr = c->x[30];
+    guest_call(c, amiibo_hide);
+    amiibo_panes_hidden(c, self);
+    c->x[30] = lr;
+}
+static void amiibo_not_touched(Cpu *c) {  // (checkTouch, tryDecide: false)
+    uint64_t lr = c->x[30];
+    amiibo_panes_hidden(c, c->x[0]);
+    c->x[0] = 0;
+    c->x[30] = lr;
 }
 
 // The gyro cursor with the mouse. In the TV mode the game aims a cursor with the controller's motion (shown while ZR is
@@ -497,6 +563,34 @@ void ct_plus_trig(Cpu *c, GuestFn original) {
     }
     c->x[0] = 0;
 }
+// The cursor faded after ~5 s without the game seeing it touch (TouchEffect::tryShowEffect: its last argument, "touching",
+// restarts a 300-frame count at +0x13c; at 0 the cursor fades, +0x140; in first person, +0x141, it doesn't) and only came back
+// at a touch - the mouse moving it never did. While the mouse moves player 1's cursor (its TouchEffect: the director's
+// +0xc8 array at its +0xd0), the count restarts and a faded cursor comes back as the game brings it back - FadeIn, and
+// drawn in the "2D CursorPost" group again - without a touch (the argument itself shrank the circle, as a press:
+// owner 2026-12-09). Still, it fades as before. Wrapped by the generator (a direct call from DrcAssistDirector::update).
+static _Atomic uint64_t mouse_effect, mouse_moved_ns;
+void ct_touch_effect_show(Cpu *c, GuestFn original) {
+    uint64_t fx = c->x[0];
+    if (ct_main_base && fx && fx == atomic_load(&mouse_effect) && plat_now_ns() - atomic_load(&mouse_moved_ns) < 100000000ull &&
+        guest_ptr(fx, 0x150)) {
+        *(int32_t *)(uintptr_t)(fx + 0x13c) = 300;
+        uint8_t *faded = (uint8_t *)(uintptr_t)(fx + 0x140);
+        if (*faded) {
+            uint64_t save[4] = {c->x[0], c->x[1], c->x[2], c->x[3]}, lr = c->x[30];
+            uint64_t exec = *(uint64_t *)(uintptr_t)(fx + 0x148);
+            c->x[0] = fx + 0x10, c->x[1] = ct_main_base + 0xce64d9 /* "FadeIn" */, c->x[2] = ct_main_base + 0xce7c21 /* "Fade" */;
+            guest_call(c, ct_main_base + 0x40e130);  // al::startAction
+            *faded = 0;
+            c->x[0] = exec, c->x[1] = fx, c->x[2] = ct_main_base + 0xce7c26 /* "2D CursorPre" */;
+            guest_call(c, ct_main_base + 0x2e2370);  // al::ExecuteDirector::deregisterLayoutDraw
+            c->x[0] = exec, c->x[1] = fx, c->x[2] = ct_main_base + 0xcef41c /* "2D CursorPost" */;
+            guest_call(c, ct_main_base + 0x2e2310);  // al::ExecuteDirector::reregisterLayoutDraw
+            c->x[0] = save[0], c->x[1] = save[1], c->x[2] = save[2], c->x[3] = save[3], c->x[30] = lr;
+        }
+    }
+    original(c);
+}
 void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     extern bool input_ct_mouse_cursor(float *u, float *v);
     extern bool input_ct_touchpad(float *dx, float *dy);
@@ -530,6 +624,15 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
         // cursor that far off the pointer.)
         ((float *)(uintptr_t)(self + 0x60))[0] = ((float *)(uintptr_t)(self + 0x60))[1] = 0;
         tp->self = self, keep_base(tp, self);
+        static float last_u = -1, last_v = -1;  // (the mouse moved it: its TouchEffect told it is in use, above)
+        if (u != last_u || v != last_v) {
+            last_u = u, last_v = v;
+            if (guest_ptr(self, 0xd8)) {
+                int32_t i = *(int32_t *)(uintptr_t)(self + 0xd0);
+                if (i >= 0 && i < 2) atomic_store(&mouse_effect, *(uint64_t *)(uintptr_t)(self + 0xc8 + 8 * i));
+            }
+            atomic_store(&mouse_moved_ns, plat_now_ns());
+        }
         tp->shown[0] = f[0], tp->shown[1] = f[1], tp->mouse = tp->from_mouse = true;
         if (lg && n++ % 30 == 0) LOG("[ct] mouse cursor at %.3f %.3f: angles %.2f %.2f (span %.2f x %.2f)\n", u, v, f[0], f[1], s, t);
         return;
@@ -916,18 +1019,70 @@ void ct_boot(void) {
     ct_settings();
     {   // (the names and the "VR" string checked: another build leaves the menu as it is)
         Module *mm = loader_module("main");
-        uint64_t app = loader_find_symbol("_ZN12SeasonSelect6appearEv");
-        get_button = loader_find_symbol("_ZNK11ButtonGroup9getButtonEPKc");
-        button_hide = loader_find_symbol("_ZN21ButtonSquareIconParts4hideEv");
-        const char *keep = getenv("CTOAD_CT_VR");
-        uint64_t vr = mm ? mm->base + 0xd0303e : 0, shop = mm ? mm->base + 0xcec41c : 0;
-        if (vr && !memcmp((const void *)(uintptr_t)vr, "VR", 3) && !(keep && atoi(keep))) hidden_names[0] = vr;
-        if (shop && !memcmp((const void *)(uintptr_t)shop, "eShop", 6)) hidden_names[1] = shop;
-        if (app && get_button && button_hide && (hidden_names[0] || hidden_names[1]) &&
-            (original_season_appear = dispatch_lookup(app)))
-            hle_override(app, season_appear, "Captain Toad: no VR Mode / eShop buttons");
-        LOG("[ct] hooks: title menu VR Mode button %s, eShop button %s\n",
-            original_season_appear && hidden_names[0] ? "hidden" : "kept", original_season_appear && hidden_names[1] ? "hidden" : "kept");
+        static const char *const gfn[6] = {"_ZNK11ButtonGroup21getSelectedButtonNameEv", "_ZN11ButtonGroup5resetEv",
+                                           "_ZN11ButtonGroup6selectEPKc", "_ZN17ButtonCursorParts5resetEv",
+                                           "_ZN11ButtonGroup10showCursorEv", "_ZN11ButtonGroup8validateEv"};
+        bool vr_ok = mm != NULL;
+        for (int k = 0; k < 6; k++) vr_ok &= (vr_group_fn[k] = loader_find_symbol(gfn[k])) != 0;
+        vr_set_nerve = loader_find_symbol("_ZN2al8setNerveEPNS_9IUseNerveEPKNS_5NerveE");
+        uint64_t wexe = loader_find_symbol("_ZN12SeasonSelect7exeWaitEv");
+        vr_wait = mm ? mm->base + 0xfa7758 : 0;
+        {   // (the Wait nerve: its vtable's execute runs exeWait)
+            uint64_t vt = vr_ok && guest_ptr(vr_wait, 8) ? *(uint64_t *)(uintptr_t)vr_wait : 0;
+            bool wait_ok = false;
+            for (int i = 0; i < 4 && guest_ptr(vt, 32); i++) {
+                uint64_t a = ((uint64_t *)(uintptr_t)vt)[i];
+                const uint32_t *w = guest_ptr(a, 8) ? (const uint32_t *)(uintptr_t)a : NULL;
+                wait_ok |= w && w[0] == 0xf9400020u && (w[1] >> 26) == 0x05 &&
+                           a + 4 + (int64_t)((int32_t)(w[1] << 6) >> 6) * 4 == wexe;
+            }
+            vr_ok &= wait_ok && vr_set_nerve && wexe;
+        }
+        static const struct { uint32_t off; const char *exe; } vr_nerves[] = {
+            {0xdc110, "_ZN12SeasonSelect12exeVRWelcomeEv"}, {0xdc5d0, "_ZN12SeasonSelect19exeVRWelcomeConfirmEv"},
+            {0xdc270, "_ZN12SeasonSelect16exeConfirm2pToVREv"}, {0xdc440, "_ZN12SeasonSelect11exeVRUndockEv"},
+            {0xdc450, "_ZN12SeasonSelect16exeVRCalibrationEv"}, {0xdc5f0, "_ZN12SeasonSelect23exeVRCalibrationConfirmEv"},
+            {0xdc080, "_ZN12SeasonSelect18exeVRRemoveGogglesEv"}, {0xdc5e0, "_ZN12SeasonSelect25exeVRWaitFadeReturnToMenuEv"}};
+        int vr_n = 0;
+        for (int k = 0; vr_ok && k < 8; k++) {
+            uint64_t en = mm->base + vr_nerves[k].off, eexe = loader_find_symbol(vr_nerves[k].exe);
+            const uint32_t *ew = (const uint32_t *)(uintptr_t)en;
+            if (eexe && ew[0] == 0xf9400020u && (ew[1] >> 26) == 0x05 &&
+                en + 4 + (int64_t)((int32_t)(ew[1] << 6) >> 6) * 4 == eexe && dispatch_lookup(en))
+                hle_override(en, vr_to_menu, "Captain Toad: the VR button opens the options menu"), vr_n++;
+        }
+        LOG("[ct] hooks: title menu VR button: %d of 8 VR states open the options menu\n", vr_n);
+        static const struct { uint32_t off; const char *exe; } shop_nerves[] = {
+            {0xdc530, "_ZN12SeasonSelect15exeEShopWelcomeEv"}, {0xdc0a0, "_ZN12SeasonSelect8exeEShopEv"}};
+        int shop_n = 0;
+        for (int k = 0; mm && k < 2; k++) {
+            uint64_t en = mm->base + shop_nerves[k].off, eexe = loader_find_symbol(shop_nerves[k].exe);
+            const uint32_t *ew = (const uint32_t *)(uintptr_t)en;
+            if (eexe && ew[0] == 0xf9400020u && (ew[1] >> 26) == 0x05 &&
+                en + 4 + (int64_t)((int32_t)(ew[1] << 6) >> 6) * 4 == eexe && dispatch_lookup(en))
+                hle_override(en, eshop_welcome, "Captain Toad: the eShop button closes the game"), shop_n++;
+        }
+        uint64_t sa = loader_find_symbol("_ZN12SeasonSelect6appearEv");
+        fn_get_button = loader_find_symbol("_ZNK11ButtonGroup9getButtonEPKc");
+        uint64_t mb = mm ? mm->base : 0;
+        if (mb && sa && fn_get_button && !strcmp((const char *)(uintptr_t)(mb + 0xd1539d), "Cleared") &&
+            !strcmp((const char *)(uintptr_t)(mb + 0xd13ac6), "State") && !strcmp((const char *)(uintptr_t)(mb + 0xcec41c), "eShop") &&
+            (original_season_appear = dispatch_lookup(sa)))
+            season_base = mb, hle_override(sa, season_appear, "Captain Toad: the title menu's Quit button as the others");
+        uint64_t aa = loader_find_symbol("_ZN17AmiiboButtonParts6appearEv");
+        amiibo_hide = loader_find_symbol("_ZN17AmiiboButtonParts4hideEv");
+        int amiibo_n = 0;
+        if (mb && !strcmp((const char *)(uintptr_t)(mb + 0xd07731), "GuideT00")) {  // (main's own build: hidePane's place)
+            amiibo_base = mb;
+            if (aa && amiibo_hide && dispatch_lookup(aa)) hle_override(aa, amiibo_appear, "Captain Toad: no amiibo button"), amiibo_n++;
+            static const char *const no_touch[] = {"_ZNK17AmiiboButtonParts10checkTouchEv", "_ZN17AmiiboButtonParts9tryDecideEv"};
+            for (int k = 0; k < 2; k++) {
+                uint64_t f = loader_find_symbol(no_touch[k]);
+                if (f && dispatch_lookup(f)) hle_override(f, amiibo_not_touched, "Captain Toad: no amiibo button"), amiibo_n++;
+            }
+        }
+        LOG("[ct] hooks: eShop button %s, amiibo button hidden (%d of 3 hooks)\n", shop_n == 2 ? "closes the game" : "as the game's",
+            amiibo_n);
     }
     // (exePlay is reached from its nerve's execute - a virtual function without a name: `ldr x0, [x1]; b exePlay` at
     // main + 0x250550 - which is what the game calls through its vtable; checked against exePlay's own address)

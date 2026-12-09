@@ -75,6 +75,18 @@ static const Ours k_ours[] = {
 };
 #define NOURS (int)(sizeof k_ours / sizeof *k_ours)
 
+// Texts changed with any icons, in every language: the title menu's VR button opens the options menu (owner
+// 2026-12-09, hle/captain_toad.c vr_to_menu) - its label says so. Our own words, in each language's capitals or not
+// as its other buttons are; a language not listed: English.
+typedef struct { const char *arc, *msbt, *label; struct { const char *dir; const char16_t *text; } by[12]; } Always;
+static const Always k_always[] = {
+    {"LayoutMessage", "SeasonSelect", "SeasonSelect_ButtonVR",
+     {{"USes", u"OPCIONES"}, {"EUes", u"OPCIONES"}, {"USen", u"OPTIONS"}, {"EUen", u"OPTIONS"}, {"USfr", u"OPTIONS"},
+      {"EUfr", u"Options"}, {"EUde", u"Optionen"}, {"EUit", u"OPZIONI"}, {"EUnl", u"Opties"},
+      {"JPja", u"\u30AA\u30D7\u30B7\u30E7\u30F3"}}},
+};
+#define NALWAYS (int)(sizeof k_always / sizeof *k_always)
+
 // the game's languages, each with the language of ours it takes (0 Spanish, 1 English, -1 none: the game's text)
 static const struct { const char *dir; int ours; } k_langs[] = {
     {"USes", 0}, {"EUes", 0}, {"USen", 1}, {"EUen", 1}, {"USfr", -1}, {"EUfr", -1}, {"EUde", -1}, {"EUit", -1},
@@ -153,7 +165,7 @@ static void load(void) {
         if (back && (!slash || back > slash)) slash = back;
         if (slash) snprintf(image, sizeof image, "%.*s/romfs.bin", (int)(slash - g_romfs_dir), g_romfs_dir);
     }
-    g_known = calloc((size_t)NOURS * (sizeof k_langs / sizeof *k_langs), sizeof *g_known);
+    g_known = calloc((size_t)(NOURS + NALWAYS) * (sizeof k_langs / sizeof *k_langs), sizeof *g_known);
     if (!g_known) return;
     static const char *const arcs[] = {"SystemMessage", "LayoutMessage"};
     for (int l = 0; l < (int)(sizeof k_langs / sizeof *k_langs); l++)
@@ -189,6 +201,15 @@ static void load(void) {
                 uint64_t h = m ? msbt_text_hash(m, mn, k_ours[o].label) : 0;
                 if (h) g_known[g_nknown++] = (Known){h, (uint16_t)o, (uint16_t)l};
             }
+            for (int o = 0; o < NALWAYS; o++) {  // (k_always: ours numbered NOURS + o)
+                if (strcmp(k_always[o].arc, arcs[a])) continue;
+                char name[64];
+                size_t mn = 0;
+                snprintf(name, sizeof name, "%s.msbt", k_always[o].msbt);
+                const uint8_t *m = sarc_find(arc, an, name, &mn);
+                uint64_t h = m ? msbt_text_hash(m, mn, k_always[o].label) : 0;
+                if (h) g_known[g_nknown++] = (Known){h, (uint16_t)(NOURS + o), (uint16_t)l};
+            }
             free(d);
             free(raw);
         }
@@ -198,9 +219,9 @@ static void load(void) {
 // A tutorial's text not shown with the keyboard and mouse (true): the guide window doesn't appear for it
 bool ct_text_hidden(const uint16_t *s) {
     extern int kbprompts_resolved(void);
-    if (kbprompts_resolved() != PROMPTS_KEYBOARD || !g_settings.mouse_camera || !s) return false;
+    if (kbprompts_resolved() != PROMPTS_KEYBOARD || !s) return false;
     int i = known_label(s, 0x4000);
-    if (i < 0 || k_ours[g_known[i].ours].es) return false;
+    if (i < 0 || g_known[i].ours >= NOURS || k_ours[g_known[i].ours].es) return false;
     static int nlog;
     if (nlog++ < 8) LOG("[texts] %s: not shown with the keyboard and mouse\n", k_ours[g_known[i].ours].label);
     return true;
@@ -211,11 +232,25 @@ bool ct_text_for_keyboard(const uint16_t *s, size_t n, const uint16_t **out, siz
     extern int kbprompts_resolved(void);
     static int log_all = -1;
     if (log_all < 0) log_all = getenv("CTOAD_LOG_TEXTS") != NULL;
-    if (kbprompts_resolved() != PROMPTS_KEYBOARD || !g_settings.mouse_camera || !s) return false;
+    if (!s) return false;
     if (!g_state) load();
     uint64_t h = hash16(s, n);
+    for (int i = 0; i < g_nknown; i++) {  // (k_always: with any icons)
+        if (g_known[i].hash != h || g_known[i].ours < NOURS) continue;
+        const Always *a = &k_always[g_known[i].ours - NOURS];
+        const char16_t *t = u"OPTIONS";
+        for (int k = 0; k < 12 && a->by[k].dir; k++)
+            if (!strcmp(a->by[k].dir, k_langs[g_known[i].lang].dir)) t = a->by[k].text;
+        static int nlog;
+        if (nlog++ < 4) LOG("[texts] %s (%s): ours\n", a->label, k_langs[g_known[i].lang].dir);
+        size_t len = 0;
+        while (t[len]) len++;
+        *out = (const uint16_t *)t, *out_n = len;
+        return true;
+    }
+    if (kbprompts_resolved() != PROMPTS_KEYBOARD) return false;
     for (int i = 0; i < g_nknown; i++) {
-        if (g_known[i].hash != h) continue;
+        if (g_known[i].hash != h || g_known[i].ours >= NOURS) continue;
         const Ours *o = &k_ours[g_known[i].ours];
         int lang = k_langs[g_known[i].lang].ours;
         const char16_t *t = lang == 0 ? o->es : lang == 1 ? o->en : NULL;

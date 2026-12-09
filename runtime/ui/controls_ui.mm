@@ -883,7 +883,7 @@ extern "C" void controls_layout_page(void) {
             acts[i].in[1] = LP_TOUCH_PRESS, acts[i].join = '|';
         // the keyboard and mouse with the mouse camera (input.c ct_touch_mode): the mouse moves the pointer, its left
         // button touches with it, the right one held turns the camera as the mouse moves
-        if (style == LS_KEYBOARD && g_settings.mouse_camera) {
+        if (style == LS_KEYBOARD) {
             const LAct &k = k_lacts[i];
             if (k.in[0] == LP_GYRO) {
                 acts[i].in[0] = LP_MOUSE_MOVE, acts[i].in[1] = -1, acts[i].join = 0;

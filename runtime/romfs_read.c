@@ -241,6 +241,41 @@ static int sarc_entry_cmp(const void *a, const void *b) {
 
 static void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8), p[2] = (uint8_t)(v >> 16), p[3] = (uint8_t)(v >> 24); }
 
+// A SARC of entries all (n of them, hashed with key): in name-hash order, each file at its own alignment
+static uint8_t *sarc_write(SarcEntry *all, int n, uint32_t key, size_t *out_n) {
+    uint8_t *res;
+    for (int i = 0; i < n; i++) all[i].hash = sarc_hash(all[i].name, key);
+    qsort(all, (size_t)n, sizeof *all, sarc_entry_cmp);
+    size_t names = 0, align = 4;
+    for (int i = 0; i < n; i++) {
+        names += (strlen(all[i].name) + 4) & ~(size_t)3;
+        if (all[i].align > align) align = all[i].align;
+    }
+    size_t head = 0x20 + (size_t)n * 16 + 8 + names, data = (head + align - 1) & ~(align - 1), end = 0;
+    for (int i = 0; i < n; i++) end = ((end + all[i].align - 1) & ~((size_t)all[i].align - 1)) + all[i].size;
+    size_t total = data + end;
+    res = calloc(1, total);
+    memcpy(res, "SARC", 4), res[4] = 0x14, res[6] = 0xFF, res[7] = 0xFE;
+    put32(res + 8, (uint32_t)total), put32(res + 0xC, (uint32_t)data), res[0x10] = 0, res[0x11] = 1;
+    memcpy(res + 0x14, "SFAT", 4), res[0x18] = 0xC, res[0x1a] = (uint8_t)n, res[0x1b] = (uint8_t)(n >> 8);
+    put32(res + 0x1c, key);
+    uint8_t *nt = res + 0x20 + (size_t)n * 16;
+    memcpy(nt, "SFNT", 4), nt[4] = 8;
+    size_t np = 0, dp = 0;
+    for (int i = 0; i < n; i++) {
+        uint8_t *e = res + 0x20 + (size_t)i * 16;
+        dp = (dp + all[i].align - 1) & ~((size_t)all[i].align - 1);
+        put32(e, all[i].hash), put32(e + 4, 0x01000000u | (uint32_t)(np / 4));
+        put32(e + 8, (uint32_t)dp), put32(e + 12, (uint32_t)(dp + all[i].size));
+        strcpy((char *)nt + 8 + np, all[i].name);
+        np += (strlen(all[i].name) + 4) & ~(size_t)3;
+        memcpy(res + data + dp, all[i].data, all[i].size);
+        dp += all[i].size;
+    }
+    *out_n = total;
+    return res;
+}
+
 uint8_t *sarc_fill_missing(const uint8_t *mod, size_t mod_n, const uint8_t *orig, size_t orig_n, size_t *out_n, int *added) {
     *added = 0;
     SarcEntry *m = NULL, *o = NULL;
@@ -255,39 +290,23 @@ uint8_t *sarc_fill_missing(const uint8_t *mod, size_t mod_n, const uint8_t *orig
         for (int k = 0; k < nm && !have; k++) have = !strcmp(m[k].name, o[i].name);
         if (!have) all[n++] = o[i], (*added)++;
     }
-    uint8_t *res = NULL;
-    if (*added) {
-        for (int i = 0; i < n; i++) all[i].hash = sarc_hash(all[i].name, key);
-        qsort(all, (size_t)n, sizeof *all, sarc_entry_cmp);
-        size_t names = 0, align = 4;
-        for (int i = 0; i < n; i++) {
-            names += (strlen(all[i].name) + 4) & ~(size_t)3;
-            if (all[i].align > align) align = all[i].align;
-        }
-        size_t head = 0x20 + (size_t)n * 16 + 8 + names, data = (head + align - 1) & ~(align - 1), end = 0;
-        for (int i = 0; i < n; i++) end = ((end + all[i].align - 1) & ~((size_t)all[i].align - 1)) + all[i].size;
-        size_t total = data + end;
-        res = calloc(1, total);
-        memcpy(res, "SARC", 4), res[4] = 0x14, res[6] = 0xFF, res[7] = 0xFE;
-        put32(res + 8, (uint32_t)total), put32(res + 0xC, (uint32_t)data), res[0x10] = 0, res[0x11] = 1;
-        memcpy(res + 0x14, "SFAT", 4), res[0x18] = 0xC, res[0x1a] = (uint8_t)n, res[0x1b] = (uint8_t)(n >> 8);
-        put32(res + 0x1c, key);
-        uint8_t *nt = res + 0x20 + (size_t)n * 16;
-        memcpy(nt, "SFNT", 4), nt[4] = 8;
-        size_t np = 0, dp = 0;
-        for (int i = 0; i < n; i++) {
-            uint8_t *e = res + 0x20 + (size_t)i * 16;
-            dp = (dp + all[i].align - 1) & ~((size_t)all[i].align - 1);
-            put32(e, all[i].hash), put32(e + 4, 0x01000000u | (uint32_t)(np / 4));
-            put32(e + 8, (uint32_t)dp), put32(e + 12, (uint32_t)(dp + all[i].size));
-            strcpy((char *)nt + 8 + np, all[i].name);
-            np += (strlen(all[i].name) + 4) & ~(size_t)3;
-            memcpy(res + data + dp, all[i].data, all[i].size);
-            dp += all[i].size;
-        }
-        *out_n = total;
-    }
+    uint8_t *res = *added ? sarc_write(all, n, key, out_n) : NULL;
     free(all), free(m), free(o);
+    return res;
+}
+
+// orig with its file name's contents data instead (n bytes, at the alignment it had); NULL: no such file / not a SARC
+uint8_t *sarc_replace_file(const uint8_t *orig, size_t orig_n, const char *name, const uint8_t *data, size_t n,
+                           size_t *out_n) {
+    SarcEntry *o = NULL;
+    uint32_t key = 0x65;
+    int no = sarc_entries(orig, orig_n, &o, &key);
+    if (no < 0) return NULL;
+    bool found = false;
+    for (int i = 0; i < no; i++)
+        if (!strcmp(o[i].name, name)) o[i].data = data, o[i].size = (uint32_t)n, found = true;
+    uint8_t *res = found ? sarc_write(o, no, key, out_n) : NULL;
+    free(o);
     return res;
 }
 

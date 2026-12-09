@@ -118,8 +118,6 @@ Stick vertical speed ||| 摇杆垂直速度
 Invert stick horizontal ||| 反转摇杆水平方向
 Invert stick vertical ||| 反转摇杆垂直方向
 Mouse ||| 鼠标
-Mouse camera ||| 鼠标镜头
-Moving the mouse turns the camera. While you play, the pointer stays in the window; it is free again in this menu (Esc) or when you switch to another window. ||| 移动鼠标即可转动镜头。游玩时指针会锁定在窗口内；在本菜单中（Esc）或切换到其他窗口后指针恢复自由。
 Mouse horizontal speed ||| 鼠标水平速度
 Mouse vertical speed ||| 鼠标垂直速度
 Invert mouse left / right ||| 反转鼠标左 / 右
@@ -379,7 +377,6 @@ Shake ||| 摇晃
 Spin throw ||| 旋转投掷
 Up throw ||| 向上投掷
 Down throw ||| 向下投掷
-Controller type ||| 控制器类型
 Hold to walk (the default). ||| 按住步行（默认）。
 30% (the default): a slow walk. Higher for a brisker one. ||| 30%（默认）：缓慢步行。想走快一些就调高。
 Screenshot ||| 截图

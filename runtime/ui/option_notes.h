@@ -114,13 +114,12 @@ static const OptionNote k_option_notes[] = {
     {"Stick vertical speed", "", "100% (the default), then to taste."},
     {"Invert stick horizontal", "", "Off (as on the Switch)."},
     {"Invert stick vertical", "", "Off (as on the Switch)."},
-    {"Mouse camera", "", "On for keyboard and mouse (the default)."},
     {"Mouse horizontal speed", "", "100% (the default), then to taste."},
     {"Mouse vertical speed", "", "100% (the default), then to taste."},
     {"Mouse in menus", "", "On (the default)."},
     {"Invert mouse left / right", "", "Off (the default)."},
     {"Invert mouse up / down", "", "Off (the default)."},
-    {"Button prompts", "", "The device you use (the default): they switch as you play."},
+    {"Button prompts", "", "Auto (the default): they switch as you play."},
     {"Skip the start-up controller screen", "", "On (the default)."},
 };
 

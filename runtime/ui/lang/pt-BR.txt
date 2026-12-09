@@ -118,8 +118,6 @@ Stick vertical speed ||| Velocidade vertical do analógico
 Invert stick horizontal ||| Inverter analógico na horizontal
 Invert stick vertical ||| Inverter analógico na vertical
 Mouse ||| Mouse
-Mouse camera ||| Câmera pelo mouse
-Moving the mouse turns the camera. While you play, the pointer stays in the window; it is free again in this menu (Esc) or when you switch to another window. ||| Mover o mouse gira a câmera. Enquanto você joga, o ponteiro fica na janela; ele é liberado de novo neste menu (Esc) ou quando você troca de janela.
 Mouse horizontal speed ||| Velocidade horizontal do mouse
 Mouse vertical speed ||| Velocidade vertical do mouse
 Invert mouse left / right ||| Inverter mouse esquerda / direita
@@ -379,7 +377,6 @@ Shake ||| Chacoalhar
 Spin throw ||| Arremesso giratório
 Up throw ||| Arremesso para cima
 Down throw ||| Arremesso para baixo
-Controller type ||| Tipo de controle
 Hold to walk (the default). ||| Segurar para andar (o padrão).
 30% (the default): a slow walk. Higher for a brisker one. ||| 30% (o padrão): uma caminhada lenta. Mais alto para uma mais rápida.
 Screenshot ||| Captura de tela

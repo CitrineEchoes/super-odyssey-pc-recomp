@@ -19,4 +19,6 @@ bool sarc_visit_files(const uint8_t *data, size_t size, RomfsFileVisitor visit, 
 bool nso_visit_segments(const char *path, RomfsFileVisitor visit, void *arg);
 // (mods) a new SARC: the mod's files, then the files only the game's own archive has; NULL with *added 0: none missing
 uint8_t *sarc_fill_missing(const uint8_t *mod, size_t mod_n, const uint8_t *orig, size_t orig_n, size_t *out_n, int *added);
+uint8_t *sarc_replace_file(const uint8_t *orig, size_t orig_n, const char *name, const uint8_t *data, size_t n,
+                           size_t *out_n);  // malloc'd; NULL: no such file
 uint8_t *yaz0_store(const uint8_t *d, size_t n, const uint8_t *like, size_t *out_n);  // d as Yaz0 (literals only)

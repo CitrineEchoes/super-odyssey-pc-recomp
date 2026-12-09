@@ -54,6 +54,12 @@ static const FontRef *cur;  // the one the game's texture was found to be (kbpro
 // MessageNXIconFont38: the guide balloons' font (LayoutData/GuideBalloon), twelve button icons alone - A B X Y, the
 // d-pad, L R ZL ZR - in one column, characters '0'.. ';' (a 64x1024 BC4 sheet)
 static struct { int state; FontRef ref; } nx;
+// TitleFont32: the title menu's buttons' font (ButtonSeasonParts' TxtSeason: PARTE 1...) - the VR page's word
+// drawn in it (owner 2026-12-09). Its sheet (512x1024 BC4, as the text font's) recognized as it is uploaded and kept,
+// never changed.
+static FontRef g_title_ref[MAX_FONTS], g_title_font;
+static int g_ntitle;
+static uint8_t *g_title_px;  // (its texels, stored orientation; NULL: not uploaded yet)
 #define NX_WHICH 100  // (kbprompts_identify's number for its sheet)
 
 static uint16_t r16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
@@ -170,6 +176,13 @@ static void load_ref(void) {
                     r.cellh, r.glyphs, langs[i]);
             }
         }
+        const uint8_t *tf = g_ntitle < MAX_FONTS ? sarc_find(arc, d ? dn : n, "TitleFont32.bffnt", &fn) : NULL;
+        if (tf && parse_font(tf, fn, &r)) {
+            bool dup = false;
+            for (int k = 0; k < g_ntitle && !dup; k++) dup = g_title_ref[k].sig == r.sig;
+            if (dup) free(r.map);
+            else g_title_ref[g_ntitle++] = r;
+        }
         const uint8_t *nxf = nx.state ? NULL : sarc_find(arc, d ? dn : n, "MessageNXIconFont38.bffnt", &fn);
         if (nxf && parse_font(nxf, fn, &nx.ref)) {
             nx.state = 1;
@@ -187,6 +200,8 @@ bool kbprompts_candidate(uint32_t w, uint32_t h, uint32_t bw, uint32_t bh, uint3
     if (w == 64 && h == 1024 && bpb == 8) return true;  // (the balloons' icon font's sheet)
     if (w == 200 && h == 128 && (bpb == 16 || bpb == 8)) return true;  // (the tutorials' pictures of the Switch)
     if (w == 24 && h == 24 && bpb == 8) return true;  // (their dot)
+    if (w == 304 && h == 160 && bpb == 16) return true;  // (its VR page's goggles, BC3: the options button's word)
+    if (((w == 232 && h == 113) || (w == 32 && h == 32)) && bpb == 16) return true;  // (its Labo logo and its X, BC5)
     return bpb == 16 && w == h && (w == 64 || w == 74 || w == 128);  // (the layouts' button pictures, BC5)
 }
 
@@ -250,7 +265,33 @@ int kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t
         if (extra || missing > 4) continue;
         if (!best || f->glyphs < best->glyphs) best = f, best_off = missing;
     }
-    if (!best) return 0;
+    if (!best) {  // (the title menu's buttons' font: kept for the VR page's word, left as it is)
+        for (int k = 0; k < g_ntitle && !g_title_px; k++) {
+            const FontRef *f = &g_title_ref[k];
+            if (wb * 4 != f->w || hb * 4 != f->h) continue;
+            uint32_t n = f->cols * f->rows, *ink = malloc(n * sizeof *ink), missing = 0, extra = 0;
+            if (!ink) return 0;
+            cell_ink(f, blocks, wb, hb, ink);
+            for (uint32_t i = 0; i < n; i++) {
+                if (i < f->glyphs && ink[i] <= INKED) missing++;
+                if (i >= f->glyphs && ink[i] > INKED) extra++;
+            }
+            free(ink);
+            if (extra || missing > 4) continue;
+            uint8_t *o = malloc((size_t)f->w * f->h);
+            if (!o) return 0;
+            for (uint32_t by = 0; by < hb; by++)
+                for (uint32_t bx = 0; bx < wb; bx++) {
+                    uint8_t v[16];
+                    bc4_decode(blocks + ((size_t)by * wb + bx) * 8, v);
+                    for (int i = 0; i < 16; i++) o[(by * 4 + i / 4) * f->w + bx * 4 + i % 4] = v[i];
+                }
+            g_title_font = *f;
+            g_title_px = o;
+            LOG("[prompts] the title menu's buttons' font found (%u glyphs): the VR page's word in it\n", f->glyphs);
+        }
+        return 0;
+    }
     cur = best;
     LOG("[prompts] the text font's sheet found (%u glyphs, %u empty): its button icons can change\n", best->glyphs,
         best_off);
@@ -276,7 +317,6 @@ static int wanted_style(void) {
     case PROMPTS_SWITCH: return STYLE_GAME;
     case PROMPTS_XBOX: return STYLE_XBOX;
     case PROMPTS_PLAYSTATION: return STYLE_PLAYSTATION;
-    case PROMPTS_CONTROLLER: return pad_style();
     default: return g_last_kb == 1 ? STYLE_KEYBOARD : pad_style();
     }
 }
@@ -296,11 +336,12 @@ int kbprompts_resolved(void) {
            st == STYLE_PLAYSTATION ? PROMPTS_PLAYSTATION : PROMPTS_SWITCH;
 }
 
+static uint8_t *g_orig;  // (below: the text font's sheet as the game uploaded it)
 uint32_t kbprompts_generation(void) {
     uint32_t h = 2166136261u;  // the bindings' signature: a rebind redraws the icons
     for (int i = 0; i < BIND_KEY_COUNT; i++) h = (h ^ (uint16_t)g_bind_key[i]) * 16777619u;
     for (int i = 0; i < BIND_PAD_COUNT; i++) h = (h ^ (uint16_t)bind_prompt_host(i)) * 16777619u;
-    h = (h ^ (uint32_t)g_settings.mouse_camera) * 16777619u;  // (the mouse's icons: its right button, its left click)
+    h = (h ^ (uint32_t)(cur && g_orig) ^ (uint32_t)(g_title_px != NULL) << 1) * 16777619u;  // (the text font's sheet known: the title menu's words redrawn in it)
     return (h << 2 | (uint32_t)wanted_style()) | 0x80000000u;
 }
 
@@ -662,6 +703,8 @@ static void system_mark(Canvas *c, const Inner *in, bool start, int style) {
 #define SLOT_SL 102
 #define SLOT_SR 103
 #define SLOT_PAD_PIC 104
+#define SLOT_OPTIONS_PIC 107  // (the title menu's VR page: its button opens the options menu - hle/captain_toad.c)
+#define SLOT_BLANK_PIC 108    // (a picture taken away with any icons: the VR page's Labo logo)
 #define SLOT_CONSOLE_PIC 105  // (the console's picture: with the keyboard the left click - the touch screen's touch)
 static int ds_slot_of_code(uint32_t code) {
     switch (code) {
@@ -1145,8 +1188,8 @@ static bool draw_key_icon(Canvas *c, int g, int slot) {
     if (slot >= SLOT_LS_TILT) {  // a stick tilted: the mouse (the right one, with the mouse camera on) or its four keys
         float h = by1 - by0, w = bx1 - bx0, cx = (bx0 + bx1) / 2;
         // (the mouse camera: the right button held and the mouse moved)
-        if (slot == SLOT_RS_TILT && g_settings.mouse_camera && kenney_icon_named(c, g, "mouse_right_outline", false)) return true;
-        if (slot == SLOT_RS_TILT && g_settings.mouse_camera) mouse_button(c, cx - h / 2, by0, cx + h / 2, by1, 0);
+        if (slot == SLOT_RS_TILT && kenney_icon_named(c, g, "mouse_right_outline", false)) return true;
+        if (slot == SLOT_RS_TILT) mouse_button(c, cx - h / 2, by0, cx + h / 2, by1, 0);
         else {
             int base = slot == SLOT_LS_TILT ? BIND_LS_UP : BIND_RS_UP;  // (up, down, left, right)
             int up = g_bind_key[base], down = g_bind_key[base + 1], left = g_bind_key[base + 2], right = g_bind_key[base + 3];
@@ -1538,6 +1581,11 @@ static const struct { const char *arc, *name; int slot; bool kb_only; } k_pics[]
     {"GuideMessage", "NyIconNX^s", SLOT_CONSOLE_PIC},
     {"GuideMessage", "NyIconNXhand^s", SLOT_CONSOLE_PIC},
     {"GuideMessage", "NyIconGamePad02^s", -1},
+    // The title menu's VR page opens the options menu (owner 2026-12-09): its goggles become the word, the Labo logo
+    // and its X go.
+    {"CourseBookParts", "VRGoggleAssembled2^q", SLOT_OPTIONS_PIC},
+    {"CourseBookParts", "VRLABOlogo^t", SLOT_BLANK_PIC},
+    {"CourseBookParts", "VRLABOcollaboX^t", SLOT_BLANK_PIC},
 };
 #define NPICS (int)(sizeof k_pics / sizeof *k_pics)
 static struct {
@@ -1563,9 +1611,9 @@ static uint8_t *bntx_picture(const uint8_t *d, size_t n, const char *name, uint3
         uint64_t na = r64(t + 0x60), pa = r64(t + 0x70);
         if (na + 2 + len > n || r16(d + na) != len || memcmp(d + na + 2, name, len)) continue;
         uint32_t fmt = r32(t + 0x1C), w = r32(t + 0x24), h = r32(t + 0x28), bhl = r32(t + 0x34);
-        if ((fmt >> 8 != 0x1E && fmt >> 8 != 0x1D) || bhl > 5 || pa + 8 > n) return NULL;
+        if ((fmt >> 8 != 0x1E && fmt >> 8 != 0x1D && fmt >> 8 != 0x1C) || bhl > 5 || pa + 8 > n) return NULL;
         uint64_t mip0 = r64(d + pa);
-        *wb = (w + 3) / 4, *hb = (h + 3) / 4, *bpb = fmt >> 8 == 0x1E ? 16 : 8;
+        *wb = (w + 3) / 4, *hb = (h + 3) / 4, *bpb = fmt >> 8 == 0x1D ? 8 : 16;  // (BC5 / BC3: 16 bytes a block, BC4 8)
         size_t need = (size_t)(((*wb * *bpb + 63) / 64) * 64) * (((*hb + (8u << bhl) - 1) / (8u << bhl)) * (8u << bhl));
         if (mip0 > n || need > n - mip0) return NULL;
         uint8_t *lin = malloc((size_t)*wb * *hb * *bpb);
@@ -1797,7 +1845,116 @@ static void console_pic(int style, uint8_t *blocks, uint32_t wb, uint32_t hb) {
 static struct { int which; uint32_t gen; uint8_t *blocks; } g_pic_cache[16];
 static unsigned g_pic_next;
 
+// ---------------------------------------------------------------- the title menu's words, in the game's font
+// The VR page's word (owner 2026-12-09: in the game's own letters): the title menu's buttons' font as the game
+// uploaded it (TitleFont32's sheet, kept by kbprompts_identify), else its text font (MessageFont38's: cur, g_orig) - a
+// font's sheet in its file couldn't be decoded the same way (no block height matched its cells). Our own words (never
+// the game's text), in capitals; a letter the font hasn't: the English word; no sheet yet: Roboto, redrawn when it
+// comes (kbprompts_generation).
+typedef struct { FontRef f; uint8_t *px; int state; } SheetFont;  // (px: the sheet's texels, stored orientation)
+static uint32_t utf8_next(const char **p) {
+    const uint8_t *s = (const uint8_t *)*p;
+    uint32_t c = s[0];
+    int n = c < 0x80 ? 1 : c >> 5 == 6 ? 2 : c >> 4 == 14 ? 3 : 4;
+    if (n > 1) { c &= 0x3F >> (n - 1); for (int i = 1; i < n && s[i]; i++) c = c << 6 | (s[i] & 0x3F); }
+    *p += n;
+    return c;
+}
+// The word in the sheet font's letters (as text(): the letters' dark part, capitals level), centred; false: a letter
+// it hasn't. Under g_build_lock: orig_at reads cur / g_orig, set to this font meanwhile.
+static bool word_in_font(SheetFont *sf, Canvas *c, const char *s, float cx, float cy, float maxw, float maxh, float lv) {
+    if (sf->state != 1) return false;
+    const FontRef *keep_cur = cur;
+    uint8_t *keep_orig = g_orig;
+    uint32_t keep_w = g_W, keep_h = g_H;
+    cur = &sf->f, g_orig = sf->px, g_W = sf->f.w, g_H = sf->f.h;
+    int g[16], bx0[16], by0[16], bx1[16], by1[16], top = 1 << 30, bot = -1, n = 0;
+    bool ok = true;
+    for (const char *p = s; *p && ok; n++) {
+        if (n == 16) { ok = false; break; }
+        g[n] = glyph_of(cur, utf8_next(&p));
+        if (g[n] < 0) { ok = false; break; }
+        letter_box(g[n], &bx0[n], &by0[n], &bx1[n], &by1[n]);
+        if (bx1[n] < 0) { ok = false; break; }
+        if (by0[n] < top) top = by0[n];
+        if (by1[n] > bot) bot = by1[n];
+    }
+    if (ok && n) {
+        float tall = (float)(bot - top + 1), gap = tall * 0.12f, width = 0;
+        for (int i = 0; i < n; i++) width += (float)(bx1[i] - bx0[i] + 1) + (i + 1 < n ? gap : 0);
+        float k = fminf(maxh / tall, maxw / width), pen = cx - width * k / 2, y0 = cy - tall * k / 2;
+        for (int i = 0; i < n; i++) {
+            float w = (float)(bx1[i] - bx0[i] + 1) * k;
+            for (int y = (int)floorf(y0); y <= (int)ceilf(y0 + tall * k); y++)
+                for (int x = (int)floorf(pen); x <= (int)ceilf(pen + w); x++) {
+                    float cov = 0;  // (3x3 samples per pixel)
+                    for (int j = 0; j < 3; j++)
+                        for (int ii = 0; ii < 3; ii++) {
+                            float sx = bx0[i] + (x + (ii + 0.5f) / 3 - pen) / k, sy = top + (y + (j + 0.5f) / 3 - y0) / k;
+                            if (sx >= bx0[i] - 1 && sx <= bx1[i] + 1) cov += letter_cov(g[i], sx - 0.5f, sy - 0.5f);
+                        }
+                    put(c, x, y, cov / 9, lv);
+                }
+            pen += w + gap * k;
+        }
+    }
+    cur = keep_cur, g_orig = keep_orig, g_W = keep_w, g_H = keep_h;
+    return ok && n;
+}
+
+// The VR page's word picture (BC3, the colour block one colour: its goggles' picture), in the title menu's buttons'
+// font and their dark red (owner 2026-12-09)
+static void word_pic(uint8_t *blocks, uint32_t wb, uint32_t hb) {
+    const char *lang = settings_language();
+    static const struct { const char *lang, *word; } words[] = {
+        {"es", "OPCIONES"}, {"fr", "OPTIONS"}, {"de", "OPTIONEN"}, {"it", "OPZIONI"}, {"nl", "OPTIES"},
+        {"ja", "\xe3\x82\xaa\xe3\x83\x97\xe3\x82\xb7\xe3\x83\xa7\xe3\x83\xb3"},  // (オプション)
+    };
+    const char *word = "OPTIONS", *english = word;
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++)
+        if (!strncmp(lang, words[i].lang, 2)) word = words[i].word;
+    int W = (int)wb * 4, H = (int)hb * 4;
+    float *a = calloc((size_t)W * H, sizeof *a);
+    if (!a) return;
+    Canvas c = {a, W, H};
+    float maxw = W * 0.85f, maxh = H * 0.28f;
+    pthread_mutex_lock(&g_build_lock);  // (the font rasterizer's state, and cur / g_orig)
+    SheetFont game = {{0}, NULL, 0}, title = {{0}, NULL, 0};
+    if (cur && g_orig) game.f = *cur, game.px = g_orig, game.state = 1;
+    if (g_title_px) title.f = g_title_font, title.px = g_title_px, title.state = 1;
+    const char *how = "the buttons' font";
+    if (!word_in_font(&title, &c, word, W / 2.0f, H / 2.0f, maxw, maxh, 1) &&
+        !(title.state == 1 && word_in_font(&title, &c, english, W / 2.0f, H / 2.0f, maxw, maxh, 1) && (word = english)) &&
+        (how = "the text font") &&
+        !word_in_font(&game, &c, word, W / 2.0f, H / 2.0f, maxw, maxh, 1) &&
+        !(game.state == 1 && word_in_font(&game, &c, english, W / 2.0f, H / 2.0f, maxw, maxh, 1) && (word = english))) {
+        how = "Roboto";  // (until the sheet comes: kbprompts_generation then redraws it; ASCII only)
+        for (const char *p = word; *p; p++) if ((unsigned char)*p >= 0x80) { word = english; break; }
+        text_roboto(&c, word, W / 2.0f, H / 2.0f, maxw, maxh, 1);
+    }
+    pthread_mutex_unlock(&g_build_lock);
+    for (uint32_t by = 0; by < hb; by++)
+        for (uint32_t bx = 0; bx < wb; bx++) {
+            uint8_t v[16], *b = blocks + ((size_t)by * wb + bx) * 16;
+            for (int i = 0; i < 16; i++)
+                v[i] = (uint8_t)lroundf(fminf(fmaxf(a[(by * 4 + i / 4) * W + bx * 4 + i % 4], 0), 1) * 255);
+            bc4_encode(v, b);
+            b[8] = b[10] = 0x00, b[9] = b[11] = 0x78;  // (colour 0 and 1: #7B0000, the buttons' dark red, as RGB565 0x7800)
+            memset(b + 12, 0, 4);                      // (every texel colour 0)
+        }
+    free(a);
+    static int nlog;
+    if (nlog++ < 4) LOG("[prompts] the VR page's picture drawn as \"%s\" (%s)\n", word, how);
+}
+
 static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
+    if (k >= 0 && k < NPICS && (k_pics[k].slot == SLOT_OPTIONS_PIC || k_pics[k].slot == SLOT_BLANK_PIC)) {
+        // (with any icons, the game's too)
+        if (wb != pics.wb[k] || hb != pics.hb[k]) return;
+        if (k_pics[k].slot == SLOT_BLANK_PIC) memset(blocks, 0, (size_t)wb * hb * pics.bpb[k]);
+        else word_pic(blocks, wb, hb);
+        return;
+    }
     if (k < 0 || k >= NPICS || wb != pics.wb[k] || hb != pics.hb[k] || !kbprompts_active()) return;
     uint32_t gen = kbprompts_generation();
     int style = (int)(gen & 3);
@@ -1876,7 +2033,7 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
     } else if (pic_frame(&c, cover, &in)) {
         char name[64];
         // the guide balloons' ZR (point and touch) with the mouse camera: the left click, as the tutorials say
-        bool click = style == STYLE_KEYBOARD && g_settings.mouse_camera && !strcmp(k_pics[k].name, "SKPBalloonIcon_ZR^t");
+        bool click = style == STYLE_KEYBOARD && !strcmp(k_pics[k].name, "SKPBalloonIcon_ZR^t");
         if (click && pic_kenney(&c, cover, "mouse_left_outline")) drawn = kenney = true;
         else if (style == STYLE_KEYBOARD) {
             if (g_bind_key[slot] && pic_kenney(&c, cover, kenney_key_name(g_bind_key[slot], name, sizeof name)))

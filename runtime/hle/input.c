@@ -289,7 +289,7 @@ bool input_ct_stick_cursor(float *dx, float *dy) {
     return true;
 }
 
-// Mouse camera (Controls tab "Mouse camera", `mouse_camera` in settings.ini): while the game has the window and no
+// Mouse camera: while the game has the window and no
 // menu is up, the pointer is held in the window (SDL relative mode, input_mouse_window) and its movement turns the
 // camera: the speed of the movement, sampled every ~12 ms (the game reads it several times a frame), is a stick's
 // tilt. MOUSE_FULL counts a second make a full tilt at 100% sensitivity; any movement tilts at least MOUSE_MIN, past
@@ -341,7 +341,7 @@ static bool in_game_menu(void) {
 }
 // Captain Toad with the mouse camera on: the left button touches the touch screen at the pointer (input_ct_touch) and
 // dragging with the right button turns the camera (input_mouse_window); the pointer is shown while playing.
-static bool ct_touch_mode(void) { return game_is_captain_toad() && g_settings.mouse_camera; }
+static bool ct_touch_mode(void) { return game_is_captain_toad(); }
 // Captain Toad in first person (the minecart: captain_toad.c subjective_update marks each update of that camera): the
 // mouse is held without a button and turns the view, as in a shooter (input_mouse_window); its cursor is at the middle
 // of the picture, where the view looks (input_ct_mouse_cursor), and the left button is ZR - the game's touch at that
@@ -664,7 +664,7 @@ _Atomic uint64_t g_mouse_direct_ns;  // the follow camera last took the mouse
 bool input_mouse_direct(float *dh, float *dv) {
     *dh = *dv = 0;
     extern bool menu_input_captured(void);
-    if (!(atomic_load(&mouse_held) || (host_test && g_settings.mouse_camera)) || menu_input_captured()) return false;
+    if (!(atomic_load(&mouse_held) || host_test) || menu_input_captured()) return false;
     if (host_test && ct_touch_mode() && !test_keys[BIND_MOUSE_RIGHT]) {  // (a test drags with "key:Mouse Right")
         mouse_forget();
         return false;
@@ -692,15 +692,15 @@ bool input_mouse_direct(float *dh, float *dv) {
 // The mouse is turning the camera (held in the window, playing) and nothing else is: the right stick and its keys rest
 bool input_mouse_has_camera(void) {
     extern bool menu_input_captured(void);
-    if (!(atomic_load(&mouse_held) || (host_test && g_settings.mouse_camera)) || menu_input_captured()) return false;
+    if (!(atomic_load(&mouse_held) || host_test) || menu_input_captured()) return false;
     return abs(pad_rx) < 2000 && abs(pad_ry) < 2000 && !key_rx && !key_ry;
 }
 // Main thread, every pass of the window's event loop: the pointer is held while the game has it (the window in front,
-// no menu / name entry / installer up, the setting on); otherwise it is free and shown as usual.
+// no menu / name entry / installer up); otherwise it is free and shown as usual.
 extern bool menu_input_captured(void);  // runtime/ui/menu.mm: overlay menu or name entry up (it has the keys / pad)
 void input_mouse_window(SDL_Window *w) {
     input_p2_service(input_primary_id());
-    bool want = w && g_settings.mouse_camera && !host_test && !menu_input_captured() && SDL_GetKeyboardFocus() == w &&
+    bool want = w && !host_test && !menu_input_captured() && SDL_GetKeyboardFocus() == w &&
                 !in_game_menu();  // (in the game's menus the pointer is free: it points at their items)
     // (Captain Toad: the pointer is free to touch with, and held - turning the camera - only while the right button is;
     // in first person always: ct_first_person)
@@ -789,14 +789,11 @@ static void note_style(void) {
         const char *e = getenv("CTOAD_PAD_STYLE");
         env = !e ? -1 : !strcmp(e, "dual") ? 4 : 1;
     }
-    // (Controls > Controller type, #145: Two Joy-Cons for the down throw and the Joy-Con pictures with any controller)
-    uint32_t st = env >= 0 ? (uint32_t)env : g_settings.controller_style == 2 ? 4u : g_settings.controller_style == 1 ? 1u
-                : pad && SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR ? 4u : 1u;
+    uint32_t st = env >= 0 ? (uint32_t)env : pad && SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR ? 4u : 1u;
     if (st == atomic_exchange(&pad_style, st)) return;
     LOG("[input] the game sees %s\n", st == 4 ? "a pair of Joy-Cons" : "a Pro Controller");
     input_p2_style_changed();
 }
-void input_controller_style_changed(void) { note_style(); }  // (the menu, Controller type)
 static void note_family(void) {
     int f = input_controller_family(pad);
     if (f != pad_family) LOG("[input] button prompts: %s controller\n", f == 1 ? "Xbox" : f == 2 ? "PlayStation" : "Nintendo / other");

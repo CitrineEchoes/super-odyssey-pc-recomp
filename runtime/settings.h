@@ -49,8 +49,9 @@ static const double ASPECT_K[ASPECT_COUNT] = {1.0, 0.0, (16.0 / 10.0) / (16.0 / 
 // Low builds each at its first draw; Auto is Low on a PC with less than 12 GB of RAM
 enum { MEMORY_AUTO = 0, MEMORY_NORMAL, MEMORY_LOW, MEMORY_COUNT };
 bool settings_low_memory(void);
-// (Controller: the connected controller's own - Xbox, PlayStation, or the game's; the others always those)
-enum { PROMPTS_AUTO = 0, PROMPTS_CONTROLLER = 1, PROMPTS_KEYBOARD = 2, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION,
+// (Auto: the keyboard's after the keyboard or mouse is used, the connected controller's own - Xbox, PlayStation, or the
+// game's - after a controller is; the others always those. 1 was "the connected controller's" only: read as Auto.)
+enum { PROMPTS_AUTO = 0, PROMPTS_KEYBOARD = 2, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION,
        PROMPTS_COUNT };
 // Language preference (runtime/services/am.c GetDesiredLanguage, services/hid_set.c GetLanguageCode):
 // the game picks its text language from it, as it would from the Switch's own system setting. LANG_AUTO follows the
@@ -118,7 +119,6 @@ typedef struct {
     // also presses the game button it is bound to.
     int up_pad, up_key;
     int down_pad, down_key;  // the down throw (#145): a downward flick - the game takes it from two Joy-Cons only
-    int controller_style;    // what the game is told player 1 holds: 0 auto, 1 a Pro Controller, 2 two Joy-Cons (#145)      // the up throw (#145): an upward flick of the controller (hle/input.c)
     int spin_pad, spin_key;  // the spin throw: the left stick turned a full circle and the throw pressed (hle/input.c)
     int shot_pad, shot_key;  // a screenshot of the window, saved as a PNG in the screenshots folder (platform)
     int amiibo;              // the virtual amiibo figure (runtime/hle/nfp.c k_figures; 0: none - no NFC reader)
@@ -141,7 +141,6 @@ typedef struct {
     char dsu_host[64];   // its address (default 127.0.0.1)
     int dsu_port, dsu_slot;  // its port (26760) and the controller slot read (0-3)
     int motion_shake_threshold;  // tenths of a G, 0..20: smaller jolts than this are not passed on (rumble, #107)
-    bool mouse_camera;   // the mouse turns the camera (the right stick; the pointer is held in the window while playing)
     bool touchpad_cursor;  // Captain Toad: a PlayStation controller's touchpad moves the gyro cursor, pressing it in touches (hle/input.c)
     int cursor_aim;        // Captain Toad, player 1: what moves the cursor - 0 the gyro, 1 the right stick with ZL held, 2 the touchpad (hle/input.c input_ct_aim)
     bool mouse_menus;    // in the game's menus, the mouse buttons are A / B (bound or not) and an unbound wheel the D-pad (hle/input.c, #64)

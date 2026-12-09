@@ -29,6 +29,12 @@ typedef struct { uint64_t off, size; char *path; uint32_t meta; } RomFile;
 static RomFile *rom_files;
 static int rom_nfiles;
 static uint64_t rom_data_off;
+// A file of the image served with other contents (romfs_override): its entry in the file table (its data offset and
+// size, 16 bytes at meta_at) changed on the way to the game, its new bytes past the image's end (at img_off)
+typedef struct { uint64_t meta_at, img_off; uint8_t *data; size_t n; } RomOverride;
+static RomOverride rom_ovr[8];
+static int rom_novr;
+static uint64_t rom_fmeta_off, rom_img_size, rom_end;  // (rom_end: the image's size as the game sees it)
 
 // (objects and their host handles, below: closes the IFile / IDirectory handles a reboot would otherwise leak)
 static void hostobjs_close_all(void);
@@ -39,6 +45,8 @@ RT_ON_RESET(fs_reset) {
     for (int i = 0; i < rom_nfiles; i++) free(rom_files[i].path);
     free(rom_files);
     rom_files = NULL, rom_nfiles = 0, rom_data_off = 0;
+    for (int i = 0; i < rom_novr; i++) free(rom_ovr[i].data);
+    rom_novr = 0, rom_fmeta_off = rom_img_size = rom_end = 0;
     if (romfs_fd >= 0) close(romfs_fd);
     romfs_fd = -1;
     g_save_dir = "save";
@@ -66,12 +74,17 @@ static void rom_dir_path(const uint8_t *dmeta, uint32_t dsize, uint32_t dir, cha
     for (int i = n - 1; i >= 0; i--) { strlcat(out, parts[i], cap); strlcat(out, "/", cap); }
 }
 
+static uint8_t *romfs_index_read(const char *path, size_t *n);
+static bool romfs_override(const char *path, uint8_t *data, size_t n);
 static void rom_index(int fd) {
     uint64_t h[10];
     if (pread(fd, h, sizeof h, 0) != (ssize_t)sizeof h) return;
     // header: size, dir hash (off,size), dir meta (off,size), file hash (off,size), file meta (off,size), data off
     uint64_t doff = h[3], dsz = h[4], foff = h[7], fsz = h[8];
     rom_data_off = h[9];
+    rom_fmeta_off = foff;
+    struct stat sb;
+    rom_img_size = rom_end = fstat(fd, &sb) ? 0 : (uint64_t)sb.st_size;
     uint8_t *dmeta = malloc(dsz), *fmeta = malloc(fsz);
     if (pread(fd, dmeta, dsz, (off_t)doff) != (ssize_t)dsz || pread(fd, fmeta, fsz, (off_t)foff) != (ssize_t)fsz) return;
     int cap = 4096;
@@ -99,10 +112,67 @@ static void rom_index(int fd) {
     free(dmeta);
     free(fmeta);
     LOG("[fs] romfs index: %d files\n", rom_nfiles);
+    if (game_is_captain_toad()) {  // (the title menu's eShop button: a text button, hle/ct_layout.c)
+        extern uint8_t *ct_title_layout(const uint8_t *szs, size_t n, size_t *out_n);
+        size_t n = 0, out_n = 0;
+        uint8_t *orig = romfs_index_read("LayoutData/SeasonSelect.szs", &n), *ours = orig ? ct_title_layout(orig, n, &out_n) : NULL;
+        if (ours) romfs_override("LayoutData/SeasonSelect.szs", ours, out_n);
+        free(orig);
+    }
 }
 
-// RomFS image read: the image's own bytes.
-static ssize_t romfs_read(int fd, uint8_t *dst, uint64_t size, uint64_t off) { return pread(fd, dst, size, (off_t)off); }
+// RomFS image read: the image's own bytes, with the overridden files' entries and contents (romfs_override)
+static ssize_t romfs_read(int fd, uint8_t *dst, uint64_t size, uint64_t off) {
+    if (!rom_novr) return pread(fd, dst, size, (off_t)off);
+    if (off >= rom_end) return 0;
+    if (size > rom_end - off) size = rom_end - off;
+    uint64_t real = off < rom_img_size ? (rom_img_size - off < size ? rom_img_size - off : size) : 0;
+    ssize_t n = real ? pread(fd, dst, real, (off_t)off) : 0;
+    if (n < 0) return n;
+    if ((uint64_t)n < size) memset(dst + n, 0, size - (uint64_t)n);
+    for (int i = 0; i < rom_novr; i++) {
+        const RomOverride *v = &rom_ovr[i];
+        uint8_t ent[16];
+        uint64_t data = v->img_off - rom_data_off, len = v->n;
+        memcpy(ent, &data, 8), memcpy(ent + 8, &len, 8);
+        const struct { uint64_t at, n; const uint8_t *src; } part[2] = {{v->meta_at, 16, ent}, {v->img_off, v->n, v->data}};
+        for (int k = 0; k < 2; k++) {
+            uint64_t lo = part[k].at > off ? part[k].at : off, hi = part[k].at + part[k].n < off + size ? part[k].at + part[k].n : off + size;
+            if (lo < hi) memcpy(dst + (lo - off), part[k].src + (lo - part[k].at), hi - lo);
+        }
+    }
+    return (ssize_t)size;
+}
+
+// The game's file path (as "LayoutData/SeasonSelect.szs") read whole from the image; NULL: not there
+static uint8_t *romfs_index_read(const char *path, size_t *n) {
+    for (int i = 0; i < rom_nfiles; i++) {
+        if (strcmp(rom_files[i].path, path)) continue;
+        uint8_t *d = malloc(rom_files[i].size ? rom_files[i].size : 1);
+        if (d && pread(romfs_fd, d, rom_files[i].size, (off_t)rom_files[i].off) == (ssize_t)rom_files[i].size) {
+            *n = rom_files[i].size;
+            return d;
+        }
+        free(d);
+        return NULL;
+    }
+    return NULL;
+}
+
+// The game's file path served with data instead (n bytes, taken over: freed at a reboot). Before the game reads the
+// image's tables: from rom_index.
+static bool romfs_override(const char *path, uint8_t *data, size_t n) {
+    for (int i = 0; i < rom_nfiles && rom_novr < 8; i++) {
+        if (strcmp(rom_files[i].path, path)) continue;
+        uint64_t at = (rom_end + 15) & ~15ull;
+        rom_ovr[rom_novr++] = (RomOverride){rom_fmeta_off + rom_files[i].meta + 8, at, data, n};
+        rom_end = at + n;
+        LOG("[fs] %s: our own version (%zu bytes)\n", path, n);
+        return true;
+    }
+    free(data);
+    return false;
+}
 
 // Path of the RomFS file containing image offset `off` (NULL if none).
 const char *romfs_file_at(uint64_t off) {
@@ -258,8 +328,7 @@ static Service *open_romfs_storage(void) {
     Storage *st = calloc(1, sizeof *st);
     st->fd = romfs_fd;
     struct stat sb;
-    fstat(romfs_fd, &sb);
-    st->size = sb.st_size;
+    st->size = rom_end ? rom_end : fstat(romfs_fd, &sb) ? 0 : (uint64_t)sb.st_size;  // (with the overridden files' bytes)
     Service *svc = service_new("IStorage(romfs)", storage, st);
     svc->on_close = storage_close;
     return svc;

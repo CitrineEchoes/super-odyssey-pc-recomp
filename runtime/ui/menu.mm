@@ -7,7 +7,6 @@
 #endif
 #include <string>
 #include "../hle/dsu.h"
-extern "C" void input_controller_style_changed(void);  // (hle/input.c: Controls > Controller type)
 #include <SDL3/SDL.h>
 #include <ctype.h>
 #include <math.h>
@@ -285,6 +284,9 @@ extern "C" void menu_test_open(void) {
     set_open(true);
     if (getenv("CTOAD_MENU_TAB")) { extern int g_tab_request_ext; g_tab_request_ext = atoi(getenv("CTOAD_MENU_TAB")); }
 }
+
+// The menu opened as Esc opens it - the title menu's VR button (runtime/hle/captain_toad.c vr_to_menu)
+extern "C" void menu_open(void) { set_open(true); }
 
 // The menu opened on a tab (its id: 14 Layout) - the pause menu's (?) button with other icons than the Switch's
 // (runtime/hle/captain_toad.c pause_guide)
@@ -1998,19 +2000,6 @@ static void tab_about(void) {
                    "controllers): slide a finger on it, like a laptop's. A controller without the one chosen uses the "
                    "right stick. Pressing or tapping the touchpad touches, except with the right stick (R2 / ZR touches).");
     }
-    {   // Controller type (#145): what the game is told player 1 holds
-        static const char *const names[] = {"Auto", "Pro Controller", "Two Joy-Cons"};
-        int i = g_settings.controller_style;
-        opt_next_dropdown();
-        if (opt_choice("Controller type", &i, names, 3, 0,
-                       "What the game is told you hold. Auto: two Joy-Cons when a Joy-Con pair is connected, otherwise a Pro "
-                       "Controller. Two Joy-Cons, with any controller: the game's Joy-Con-only moves work - the down throw "
-                       "(flick downward, or the Down throw button) - and its hints show Joy-Cons.", false)) {
-            g_settings.controller_style = i;
-            input_controller_style_changed();
-            settings_save();
-        }
-    }
     {   // DSU motion (runtime/hle/dsu.c, #156)
         int st = dsu_status();
         opt_toggle("Motion from a DSU server", &g_settings.dsu, false,
@@ -2070,9 +2059,6 @@ static void tab_about(void) {
 
 
     opt_section("Mouse");
-    opt_toggle("Mouse camera", &g_settings.mouse_camera, true,
-               "Moving the mouse turns the camera. While you play, the pointer stays in the window; it is free again in "
-               "this menu (Esc) or when you switch to another window.");
     opt_int_slider("Mouse horizontal speed", &g_settings.mouse_sensitivity, 25, 400, 5, 100, "%d%%",
                    "How far the camera turns left and right for a mouse movement. The camera turns as far as the mouse "
                    "moves, at once - no easing as with a stick.");
@@ -2089,15 +2075,17 @@ static void tab_about(void) {
                "In the game's own menus (title, file select, pause menu, shops, dialogue): left click confirms (A), "
                "right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you "
                "bound to something else keep that binding. Not while you play.");
-    {   // (owner 2026-12-08) Auto shows as the icons in use now
-        static const int vals[] = {PROMPTS_CONTROLLER, PROMPTS_KEYBOARD, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION};
-        static const char *const names[] = {"Connected controller", "Keyboard and mouse", "Switch", "Xbox", "PlayStation"};
+    {   // (owner 2026-12-09: Auto, switching as you play, in place of "Connected controller")
+        static const int vals[] = {PROMPTS_AUTO, PROMPTS_KEYBOARD, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION};
+        static const char *const names[] = {"Auto", "Keyboard and mouse", "Switch", "Xbox", "PlayStation"};
+        int i = 0;
+        for (int k = 0; k < 5; k++) if (vals[k] == g_settings.prompts) i = k;
         opt_next_dropdown();
-        opt_choice_resolved("Button prompts", &g_settings.prompts, PROMPTS_AUTO, vals, names, 5, kbprompts_resolved(),
-                            "The game's button icons. Until you pick one they switch as you play: the keys you bound "
-                            "after you use the keyboard or mouse, the controller's own buttons after you use a "
-                            "controller. Connected controller always shows the connected controller's; Switch, Xbox "
-                            "and PlayStation always those.");
+        if (opt_choice("Button prompts", &i, names, 5, 0,
+                       "The game's button icons. Auto switches them as you play: the keys you bound after you use the "
+                       "keyboard or mouse, the controller's own buttons after you use a controller. Keyboard and mouse, "
+                       "Switch, Xbox and PlayStation always show those.", false))
+            g_settings.prompts = vals[i];
     }
 
     // (owner 2026-12-06: the bindings table has its own tab now, Controls - tab_controls; this one is Accessibility)

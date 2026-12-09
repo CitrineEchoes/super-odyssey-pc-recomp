@@ -73,10 +73,9 @@ Settings g_settings = {
     .motion_shake_pad = -1,
     .motion_shake_key = 514,  // (BIND_MOUSE_MIDDLE: the middle mouse button - nothing else uses it by default)
     .up_pad = -1, .up_key = 0,
-    .down_pad = -1, .down_key = 0, .controller_style = 0,      // (no key by default)
+    .down_pad = -1, .down_key = 0,      // (no key by default)
     .spin_pad = -1, .spin_key = 21,   // (SDL_SCANCODE_R: free in the default keyboard layout)
     .shot_pad = -1, .shot_key = 69,   // (SDL_SCANCODE_F12)
-    .mouse_camera = true,
     .mouse_menus = true,
     .touchpad_cursor = true,
     .cursor_aim = 0,  // (owner 2026-12-07: one way at a time, chosen in Accessibility; the gyro first)
@@ -374,7 +373,6 @@ void settings_load(void) {
         else if (!strcmp(key, "motion_gyro_sensitivity")) g_settings.motion_gyro_sens = atoi(val) < 25 ? 25 : atoi(val) > 400 ? 400 : atoi(val);
         else if (!strcmp(key, "down_pad")) { int v = atoi(val); g_settings.down_pad = v >= -1 && v < 64 ? v : -1; }
         else if (!strcmp(key, "down_key")) { int v = atoi(val); g_settings.down_key = v >= 0 && v < 1024 ? v : 0; }
-        else if (!strcmp(key, "controller_style")) { int v = atoi(val); g_settings.controller_style = v >= 0 && v <= 2 ? v : 0; }
         else if (!strcmp(key, "up_pad")) { int v = atoi(val); g_settings.up_pad = v >= -1 && v < 64 ? v : -1; }
         else if (!strcmp(key, "up_key")) { int v = atoi(val); g_settings.up_key = v >= 0 && v < 1024 ? v : 0; }
         else if (!strcmp(key, "spin_pad")) { int v = atoi(val); g_settings.spin_pad = v >= -1 && v < 64 ? v : -1; }
@@ -502,7 +500,6 @@ void settings_load(void) {
         else if (!strcmp(key, "online")) g_settings.online = atoi(val) != 0;
         else if (!strcmp(key, "check_updates")) g_settings.check_updates = atoi(val) != 0;
         else if (!strcmp(key, "config_at_start")) g_settings.config_at_start = atoi(val) != 0;
-        else if (!strcmp(key, "mouse_camera")) g_settings.mouse_camera = atoi(val) != 0;
         else if (!strcmp(key, "mouse_menus")) g_settings.mouse_menus = atoi(val) != 0;
         else if (!strcmp(key, "touchpad_cursor")) g_settings.touchpad_cursor = atoi(val) != 0;
         else if (!strcmp(key, "cursor_aim")) { int v = atoi(val); g_settings.cursor_aim = v >= 0 && v <= 2 ? v : 0; }
@@ -517,7 +514,7 @@ void settings_load(void) {
         else if (!strcmp(key, "mouse_invert_x")) g_settings.mouse_invert_x = atoi(val) != 0;
         else if (!strcmp(key, "mouse_invert_y")) g_settings.mouse_invert_y = atoi(val) != 0;
         else if (!strcmp(key, "button_icons"))  // (not "button_prompts": Captain Toad saved "switch" there, forced, before it could be chosen)
-            g_settings.prompts = !strcmp(val, "controller") ? PROMPTS_CONTROLLER : !strcmp(val, "keyboard") ? PROMPTS_KEYBOARD :
+            g_settings.prompts = !strcmp(val, "keyboard") ? PROMPTS_KEYBOARD :  // ("controller", the old choice: Auto)
                                  !strcmp(val, "switch") ? PROMPTS_SWITCH : !strcmp(val, "xbox") ? PROMPTS_XBOX :
                                  !strcmp(val, "playstation") ? PROMPTS_PLAYSTATION : PROMPTS_AUTO;
         else if (!strcmp(key, "language")) {  // ("auto" or one of the game's codes; anything else: auto)
@@ -582,8 +579,7 @@ void settings_save(void) {
     fprintf(f, "spin_pad = %d\nspin_key = %d\nshot_pad = %d\nshot_key = %d\n", g_settings.spin_pad, g_settings.spin_key,
             g_settings.shot_pad, g_settings.shot_key);
     fprintf(f, "up_pad = %d\nup_key = %d\n", g_settings.up_pad, g_settings.up_key);
-    fprintf(f, "down_pad = %d\ndown_key = %d\ncontroller_style = %d\n", g_settings.down_pad, g_settings.down_key,
-            g_settings.controller_style);
+    fprintf(f, "down_pad = %d\ndown_key = %d\n", g_settings.down_pad, g_settings.down_key);
     fprintf(f, "mouse_smoothing = %d\n", g_settings.mouse_smoothing);
     fprintf(f, "amiibo = %d\n", g_settings.amiibo);
     fprintf(f, "motion_blur = %d\n", g_settings.motion_blur);
@@ -665,7 +661,6 @@ void settings_save(void) {
     fprintf(f, "online = %d\n", g_settings.online);
     fprintf(f, "check_updates = %d\n", g_settings.check_updates);
     fprintf(f, "config_at_start = %d\n", g_settings.config_at_start);
-    fprintf(f, "mouse_camera = %d\n", g_settings.mouse_camera);
     fprintf(f, "mouse_menus = %d\n", g_settings.mouse_menus);
     fprintf(f, "touchpad_cursor = %d\n", g_settings.touchpad_cursor);
     fprintf(f, "cursor_aim = %d\n", g_settings.cursor_aim);
@@ -673,8 +668,7 @@ void settings_save(void) {
     fprintf(f, "mouse_sensitivity_y = %d\n", g_settings.mouse_sensitivity_y);
     fprintf(f, "mouse_invert_x = %d\n", g_settings.mouse_invert_x);
     fprintf(f, "mouse_invert_y = %d\n", g_settings.mouse_invert_y);
-    fprintf(f, "button_icons = %s\n", g_settings.prompts == PROMPTS_CONTROLLER ? "controller" :
-                                        g_settings.prompts == PROMPTS_KEYBOARD ? "keyboard" :
+    fprintf(f, "button_icons = %s\n", g_settings.prompts == PROMPTS_KEYBOARD ? "keyboard" :
                                         g_settings.prompts == PROMPTS_SWITCH ? "switch" :
                                         g_settings.prompts == PROMPTS_XBOX ? "xbox" :
                                         g_settings.prompts == PROMPTS_PLAYSTATION ? "playstation" : "auto");
@@ -746,10 +740,10 @@ void settings_restore_controls(void) {
     const Settings *d = &g_first_start;
 #define DEF(f) g_settings.f = d->f
     DEF(motion); DEF(touchpad_cursor); DEF(cursor_aim); DEF(motion_invert_x); DEF(motion_invert_y); DEF(motion_gyro_sens); DEF(motion_shake_threshold);
-    DEF(controller_style); DEF(dsu); DEF(rumble); DEF(rumble_strength); DEF(switch2);
+    DEF(dsu); DEF(rumble); DEF(rumble_strength); DEF(switch2);
     DEF(stick_deadzone_l); DEF(stick_deadzone_r); DEF(stick_range_l); DEF(stick_range_r);
     DEF(amiibo);
-    DEF(mouse_camera); DEF(mouse_menus); DEF(mouse_sensitivity); DEF(mouse_sensitivity_y); DEF(mouse_smoothing);
+    DEF(mouse_menus); DEF(mouse_sensitivity); DEF(mouse_sensitivity_y); DEF(mouse_smoothing);
     DEF(mouse_invert_x); DEF(mouse_invert_y); DEF(prompts);
 #undef DEF
     settings_save();
@@ -793,12 +787,12 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     KEEP(motion); KEEP(touchpad_cursor); KEEP(cursor_aim); KEEP(motion_shake_pad); KEEP(motion_invert_x); KEEP(motion_invert_y); KEEP(motion_shake_key);
     memcpy(g_settings.motion_gyro_bias, keep.motion_gyro_bias, sizeof keep.motion_gyro_bias);
     KEEP(spin_pad); KEEP(spin_key); KEEP(shot_pad); KEEP(shot_key); KEEP(amiibo);
-    KEEP(up_pad); KEEP(up_key); KEEP(down_pad); KEEP(down_key); KEEP(controller_style);
+    KEEP(up_pad); KEEP(up_key); KEEP(down_pad); KEEP(down_key);
     KEEP(mouse_smoothing); KEEP(rumble); KEEP(rumble_strength); KEEP(switch2);
     KEEP(stick_deadzone_l); KEEP(stick_deadzone_r); KEEP(stick_range_l); KEEP(stick_range_r); KEEP(motion_gyro_sens);
     KEEP(dsu); KEEP(dsu_port); KEEP(dsu_slot);
     memcpy(g_settings.dsu_host, keep.dsu_host, sizeof keep.dsu_host);
-    KEEP(motion_shake_threshold); KEEP(mouse_camera); KEEP(mouse_menus); KEEP(mouse_sensitivity);
+    KEEP(motion_shake_threshold); KEEP(mouse_menus); KEEP(mouse_sensitivity);
     KEEP(mouse_sensitivity_y); KEEP(mouse_invert_x); KEEP(mouse_invert_y);
     KEEP(prompts); KEEP(language); KEEP(menu_language);
     KEEP(monitor); KEEP(volume); KEEP(mute_unfocused); KEEP(config_at_start); KEEP(check_updates); KEEP(discord_presence);

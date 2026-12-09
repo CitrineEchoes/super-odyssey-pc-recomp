@@ -118,8 +118,6 @@ Stick vertical speed ||| 스틱 세로 속도
 Invert stick horizontal ||| 스틱 가로 반전
 Invert stick vertical ||| 스틱 세로 반전
 Mouse ||| 마우스
-Mouse camera ||| 마우스 카메라
-Moving the mouse turns the camera. While you play, the pointer stays in the window; it is free again in this menu (Esc) or when you switch to another window. ||| 마우스를 움직이면 카메라가 돌아갑니다. 플레이하는 동안 포인터는 창 안에 머물며, 이 메뉴 (Esc)에서나 다른 창으로 전환하면 다시 자유로워집니다.
 Mouse horizontal speed ||| 마우스 가로 속도
 Mouse vertical speed ||| 마우스 세로 속도
 Invert mouse left / right ||| 마우스 좌우 반전
@@ -381,7 +379,6 @@ Shake ||| 흔들기
 Spin throw ||| 회전 던지기
 Up throw ||| 위로 던지기
 Down throw ||| 아래로 던지기
-Controller type ||| 컨트롤러 종류
 Hold to walk (the default). ||| 누르면 걷기(기본값).
 30% (the default): a slow walk. Higher for a brisker one. ||| 30%(기본값): 천천히 걷기. 더 빠르게 걷고 싶으면 더 높게.
 Screenshot ||| 스크린샷
@@ -486,7 +483,6 @@ Starts the game again so every restored setting applies (some only take effect a
 Restore defaults? ||| 기본값으로 복원할까요?
 This menu's own language, and the configuration screen's. Korean and Brazilian Portuguese have a translation; the others show the menu in English. Until you pick one: the game's language when the menu has a translation for it, else English. Applies the next time the game starts. The game's own text language is in Controls > System language. ||| 이 메뉴와 설정 화면의 언어입니다. 한국어와 브라질 포르투갈어는 번역이 있고, 그 밖의 언어는 메뉴를 영어로 표시합니다. 직접 고르기 전까지: 메뉴에 번역이 있으면 게임의 언어, 없으면 영어. 다음에 게임을 시작할 때 적용됩니다. 게임 자체의 텍스트 언어는 조작 > 시스템 언어에 있습니다.
 The game's text language. Until you pick one it follows your system's language. Applies the next time the game starts. ||| 게임의 텍스트 언어입니다. 직접 고르기 전까지는 시스템 언어를 따릅니다. 다음에 게임을 시작할 때 적용됩니다.
-What the game is told you hold. Auto: two Joy-Cons when a Joy-Con pair is connected, otherwise a Pro Controller. Two Joy-Cons, with any controller: the game's Joy-Con-only moves work - the down throw (flick downward, or the Down throw button) - and its hints show Joy-Cons. ||| 게임에 어떤 컨트롤러를 쥐고 있다고 알릴지입니다. 자동: Joy-Con 한 쌍이 연결되어 있으면 Joy-Con 2개, 아니면 Pro 컨트롤러. Joy-Con 2개(어떤 컨트롤러든): 게임의 Joy-Con 전용 동작이 됩니다 - 아래로 던지기(아래로 휘두르기 또는 아래로 던지기 버튼) - 그리고 게임의 안내가 Joy-Con으로 표시됩니다.
 Motion from a DSU server ||| DSU 서버의 모션
 Receiving motion from the DSU server. ||| DSU 서버에서 모션을 받는 중입니다.
 Waiting for a DSU server on this PC (127.0.0.1, port 26760; settings.ini dsu_host, dsu_port, dsu_slot change it). ||| 이 PC의 DSU 서버를 기다리는 중입니다(127.0.0.1, 포트 26760; settings.ini의 dsu_host, dsu_port, dsu_slot로 바꿀 수 있습니다).
