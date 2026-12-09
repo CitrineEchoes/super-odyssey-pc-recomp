@@ -51,6 +51,22 @@ static void test_frame(void) {
     static SDL_VirtualJoystickDesc desc;
     static int enabled = -1;
     if (enabled < 0) enabled = getenv("CTOAD_P2_TEST") != NULL;
+    // CTOAD_P2_VIRTUAL=1 (tests by hand, owner 2026-12-08): a virtual player 2, held still, for the game's two-player
+    // modes - player 1 stays the player's own keyboard, mouse or controller
+    static bool virtual_done;
+    if (!enabled && !virtual_done && getenv("CTOAD_P2_VIRTUAL") && atoi(getenv("CTOAD_P2_VIRTUAL"))) {
+        virtual_done = true;
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        desc.vendor_id = 0x1209; desc.product_id = 3;
+        desc.naxes = 6; desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        desc.axis_mask = 0x3f; desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
+        desc.name = "Virtual player 2";
+        test_ids[1] = SDL_AttachVirtualJoystick(&desc);
+        joystick = test_ids[1] ? SDL_OpenJoystick(test_ids[1]) : NULL;
+        if (test_ids[1]) input_p2_assign(test_ids[1]);
+        LOG("[p2-test] virtual player 2: %u\n", (unsigned)test_ids[1]);
+    }
     if (!enabled) return;
     if (!initialized) {
         initialized = true;
