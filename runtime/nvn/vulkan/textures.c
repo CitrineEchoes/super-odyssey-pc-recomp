@@ -336,6 +336,7 @@ static void create_image(NvnTexture *t, TexBackend *b) {
         if (tw < 1) tw = 1;
         if (th < 1) th = 1;
     }
+    if (b->kbp_scale > 1) tw *= b->kbp_scale, th *= b->kbp_scale;  // (a tutorial's picture of the controller: upload_texture)
     VkImageType type = VK_IMAGE_TYPE_2D;
     uint32_t layers = 1, depth = 1;
     switch (t->target) {
@@ -355,7 +356,7 @@ static void create_image(NvnTexture *t, TexBackend *b) {
         if (levels > m) levels = m;
     }
     uint32_t samples = t->samples > 1 ? t->samples : 1;
-    if (samples > 1) levels = 1;
+    if (samples > 1 || b->kbp_scale > 1) levels = 1;
     VkFormat vf = mf.vf;
     VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
     b->astc_bw = b->astc_bh = 0;
@@ -937,7 +938,8 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
     bool kb = kbprompts_active();
     bool look = kb && !b->kbp && b->uploaded && t->layout.fmt && t->layout.layers <= 1 &&
                 kbprompts_candidate(t->width, t->height, t->layout.fmt->bw, t->layout.fmt->bh, t->layout.fmt->bpb);
-    bool repatch = look || (b->kbp > 0 && b->kbp_gen != kbprompts_generation());
+    bool repatch = look || (b->kbp > 0 && b->kbp_gen != kbprompts_generation()) ||
+                   (b->kbp >= 10 && (b->kbp_scale ? b->kbp_scale : 1) != kbprompts_scale(b->kbp - 10, g_vk.sc_extent.height));
     if (b->uploaded && b->checked_frame == frame && !repatch) return;
     // (one uploaded ahead is looked at again at its first use: the game may have written it since)
     if (b->uploaded && !b->dynamic && ((frame + ((uintptr_t)b >> 6)) & 7) && !repatch && !(b->prefetched && !t_prefetch)) return;
@@ -1087,6 +1089,32 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
                 int id = cpu && !known ? kbprompts_identify(cpu, l.wb, l.hb, fi->bpb) : 0;
                 b->kbp = id > 0 ? (int8_t)(10 + id) : -1;  // (10 + which: the font's sheet or a layout's button picture)
                 if (b->kbp < 0 && !known) not_sheet[n_not++ % 128] = h;
+            }
+            if (lv == 0 && layer == 0 && (cpu || b->kbp_scale > 1)) {
+                // the tutorials' pictures of the controller, drawn at the window's resolution: the image made again that
+                // many times larger (and at the game's size again when they are the game's own)
+                uint32_t f = cpu && b->kbp >= 10 && !b->scalable ? kbprompts_scale(b->kbp - 10, g_vk.sc_extent.height) : 1;
+                VkSpan big = {0};
+                uint8_t *px = f > 1 ? malloc(sz * f * f) : NULL;
+                if (px && kbprompts_draw_scaled(b->kbp - 10, cpu, l.wb, l.hb, f, px)) {
+                    big = vk_transient(sz * f * f, 16);
+                    memcpy(big.ptr, px, sz * f * f);
+                }
+                free(px);
+                uint32_t now = b->kbp_scale ? b->kbp_scale : 1, to = big.ptr ? f : 1;
+                if (to != now) {
+                    b->kbp_scale = (uint8_t)to;
+                    destroy_image(b);
+                    create_image(t, b);
+                    levels = t->layout.levels < b->levels ? t->layout.levels : b->levels;
+                }
+                if (big.ptr) {
+                    VkBufferImageCopy rg = {.bufferOffset = big.off, .bufferRowLength = l.wb * f * fi->bw, .bufferImageHeight = l.hb * f * fi->bh,
+                                            .imageSubresource = {b->aspect, 0, 0, 1}, .imageExtent = {b->width, b->height, 1}};
+                    vk_copy_buffer_to_image(cb, b, big.buf, &rg);
+                    free(cpu);
+                    continue;
+                }
             }
             if (b->kbp >= 10 && cpu) kbprompts_apply(b->kbp - 10, lv, cpu, l.wb, l.hb);  // (the controller's / keyboard's icons)
             if (cpu) {

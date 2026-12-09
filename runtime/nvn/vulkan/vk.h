@@ -152,6 +152,7 @@ typedef struct TexBackend {
     int reg;  // slot in textures.c's live list + 1 (a reboot destroys them all)
     int8_t kbp;        // the game's button icons (nvn/kbprompts.c): 10 + which, 2 to look at, -1 no, 0 not looked at
     uint32_t kbp_gen;  // what its icons showed at its last upload (kbprompts_generation)
+    uint8_t kbp_scale;  // its picture drawn larger: the image this many times the game's size (kbprompts_scale; 0, 1: the game's)
 } TexBackend;
 
 TexBackend *vk_tex(NvnTexture *t, bool for_render);  // backend image (uploads CPU contents unless for_render)

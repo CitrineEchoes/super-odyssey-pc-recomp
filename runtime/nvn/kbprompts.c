@@ -8,13 +8,11 @@
 // textures.c). That texture then gets, while the player is on an Xbox or PlayStation controller or the keyboard / mouse
 // (Auto follows the device used last), other icons in those cells:
 // - a controller: the button that plays each Switch button (by the Controls tab's bindings: Switch A is the east
-//   button, Xbox B, PlayStation circle), drawn in the game's own icon - its ring kept, what was inside it replaced by
-//   the Xbox letter (in the font's own letters), the PlayStation shape, LB / RT / L1 / R2..., Menu / View or Options /
-//   Create;
+//   button, Xbox B, PlayStation circle), Kenney's outlined picture of it in the game's icon's place. A button Kenney
+//   has no picture of is drawn in the game's own icon: its ring kept, its name in place of what was inside;
 // - the keyboard / mouse: key caps with the bound keys, in the icons' style (dark outline, light face).
-// The sticks: Xbox LS / RS, the keyboard's four keys (or the mouse, for the camera); PlayStation's are the game's own.
-// The tutorials' pictures of the Joy-Con and the console: Kenney's mouse / DualSense / Xbox controller. The d-pad (on a controller) and the buttons by
-// their place in the diamond stay the game's own. The glyph sheet's levels: 0 nothing, ~128 the light part (the text's border colour on screen),
+// The sticks: Kenney's, the keyboard's four keys (or the mouse, for the camera). The tutorials' pictures of the Joy-Con
+// and the console: Kenney's mouse / DualSense / Xbox controller. The glyph sheet's levels: 0 nothing, ~128 the light part (the text's border colour on screen),
 // 255 the dark part (the text's colour).
 #include <pthread.h>
 #include <stdatomic.h>
@@ -836,7 +834,7 @@ static bool stick_letter(Canvas *c, int g, Inner *in) {
     return true;
 }
 
-// ---- the DualSense's icons: Kenney's Input Prompts 1.5 (CC0, runtime/ui/prompts, the 128 px "Double" set; owner
+// ---- the DualSense's and the Xbox controller's icons: Kenney's Input Prompts 1.5 (CC0, runtime/ui/prompts, the 128 px "Double" set; owner
 // 2026-12-08), drawn as the font's own: what is opaque dark (INK), what it encloses light (MID), the light border
 // round it (outline). Always Kenney's _outline picture, whatever the game's icon was - a ring (U+E0A0..), a solid disc
 // (U+E0E0..) or a guide balloon's (owner 2026-12-09). The exceptions are named where they are: a button with one
@@ -876,8 +874,41 @@ static const KPic *kenney_pic(const char *name) {
     return k->a ? k : NULL;
 }
 
-// Kenney's picture for the DualSense's button `host` (NULL: none, the drawn icon stays)
-static const char *kenney_name(int host, char *buf, size_t n) {
+// Kenney's picture for the Xbox controller's button `host`, the outlined one (NULL: none)
+static const char *kenney_xbox_name(int host, char *buf, size_t n) {
+    const char *base;
+    switch (host) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: base = "button_a"; break;
+    case SDL_GAMEPAD_BUTTON_EAST: base = "button_b"; break;
+    case SDL_GAMEPAD_BUTTON_WEST: base = "button_x"; break;
+    case SDL_GAMEPAD_BUTTON_NORTH: base = "button_y"; break;
+    case SDL_GAMEPAD_BUTTON_BACK: base = "button_view"; break;
+    case SDL_GAMEPAD_BUTTON_START: base = "button_menu"; break;
+    case SDL_GAMEPAD_BUTTON_GUIDE: base = "guide"; break;
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK: base = "ls"; break;
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK: base = "rs"; break;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: base = "lb"; break;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: base = "rb"; break;
+    case PADB_LTRIGGER: base = "lt"; break;
+    case PADB_RTRIGGER: base = "rt"; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: base = "dpad_up"; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: base = "dpad_down"; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: base = "dpad_left"; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: base = "dpad_right"; break;
+    case SDL_GAMEPAD_BUTTON_MISC1: base = "button_share"; break;
+    case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: base = "elite_paddle_top_right"; break;  // (the Elite's paddles, as controls_ui.mm)
+    case SDL_GAMEPAD_BUTTON_LEFT_PADDLE1: base = "elite_paddle_top_left"; break;
+    case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2: base = "elite_paddle_bottom_right"; break;
+    case SDL_GAMEPAD_BUTTON_LEFT_PADDLE2: base = "elite_paddle_bottom_left"; break;
+    default: return NULL;
+    }
+    snprintf(buf, n, "xbox_%s_outline", base);
+    return buf;
+}
+
+// Kenney's picture for the controller's button `host` (NULL: none, the drawn icon stays)
+static const char *kenney_name(int host, int style, char *buf, size_t n) {
+    if (style == STYLE_XBOX) return kenney_xbox_name(host, buf, n);
     bool outline = true;
     const char *base;
     switch (host) {
@@ -938,7 +969,7 @@ static bool kenney_layers(const KPic *k, int w, int h, float x0, float y0, float
     // distance to the shape (chamfer 5-7-11, in fifths of a pixel): the border is what lies within rb of it
     for (int i = 0; i < N; i++) dist[i] = out[i] ? 1e9f : 0;
     static const int off[8][3] = {{-1, 0, 5}, {0, -1, 5}, {-1, -1, 7}, {1, -1, 7}, {-2, -1, 11}, {-1, -2, 11}, {1, -2, 11}, {2, -1, 11}};
-    for (int pass = 0; pass < 2; pass++)
+    for (int pass = 0; pass < 2 && rb > 0; pass++)
         for (int n = 0; n < N; n++) {
             int i = pass ? N - 1 - n : n, x = i % W, y = i / W;
             for (int d = 0; d < 8; d++) {
@@ -989,32 +1020,28 @@ static bool kenney_icon_named(Canvas *c, int g, const char *name, bool whole_wid
     free(L);
     return ok;
 }
-static bool kenney_icon(Canvas *c, int g, int host) {
+static bool kenney_icon(Canvas *c, int g, int host, int style) {
     char name[64];
-    return kenney_name(host, name, sizeof name) && kenney_icon_named(c, g, name, false);
+    return kenney_name(host, style, name, sizeof name) && kenney_icon_named(c, g, name, false);
 }
 
 // The controller's icon for Switch button `slot` in glyph g's cell: false where the game's own stays
 static bool draw_pad_icon(Canvas *c, int g, int slot, int style) {
     Inner in;
-    if (style == STYLE_PLAYSTATION && slot >= SLOT_LS_TILT) {  // (Kenney's sticks, the DualSense, its L1 / R1)
+    bool xbox = style == STYLE_XBOX;
+    if (slot >= SLOT_LS_TILT) {  // (Kenney's sticks, the controller, its L1 / R1)
         if (slot == SLOT_LS_TILT || slot == SLOT_RS_TILT)
-            return kenney_icon_named(c, g, slot == SLOT_LS_TILT ? "playstation_stick_l" : "playstation_stick_r", false);
-        if (slot == SLOT_CONSOLE_PIC && ds_touchpad())  // (outlined, as the tutorials' icons below; no finger: "slide on it")
+            return kenney_icon_named(c, g, slot == SLOT_LS_TILT ? (xbox ? "xbox_stick_l" : "playstation_stick_l")
+                                                                : (xbox ? "xbox_stick_r" : "playstation_stick_r"), false);
+        if (slot == SLOT_CONSOLE_PIC && !xbox && ds_touchpad())  // (outlined, as the tutorials' icons below; no finger: "slide on it")
             return kenney_icon_named(c, g, "playstation5_touchpad_outline", true);
-        if (slot == SLOT_PAD_PIC || slot == SLOT_CONSOLE_PIC) return kenney_icon_named(c, g, "controller_playstation5", true);
-        return kenney_icon(c, g, slot == SLOT_SL ? SDL_GAMEPAD_BUTTON_LEFT_SHOULDER : SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-    }
-    if (slot > SLOT_RS_TILT) return false;
-    if (slot >= SLOT_LS_TILT) {  // a stick: Xbox LS / RS in the ring
-        if (style != STYLE_XBOX || !frame_of(c, g, &in)) return false;
-        float cx = (in.x0 + in.x1) / 2, cy = (in.y0 + in.y1) / 2, w = in.x1 - in.x0, h = in.y1 - in.y0;
-        text(c, slot == SLOT_LS_TILT ? "LS" : "RS", cx, cy, w * 0.86f, fminf(h * 0.62f, w * 0.5f), in.lv);
-        return true;
+        if (slot == SLOT_PAD_PIC || slot == SLOT_CONSOLE_PIC)
+            return kenney_icon_named(c, g, xbox ? "controller_xboxseries" : "controller_playstation5", true);
+        return kenney_icon(c, g, slot == SLOT_SL ? SDL_GAMEPAD_BUTTON_LEFT_SHOULDER : SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, style);
     }
     int host = bind_prompt_host(slot);
     if (host < 0) return false;
-    if (style == STYLE_PLAYSTATION && kenney_icon(c, g, host)) return true;
+    if (kenney_icon(c, g, host, style)) return true;
     if ((slot == BIND_LSTICK || slot == BIND_RSTICK) && stick_letter(c, g, &in)) {
         pad_mark(c, in, host, style);
         return true;
@@ -1320,7 +1347,7 @@ static void font_widths(int style) {
                 if (g_nwp == 8) continue;
                 g_wp[g_nwp].at = e, memcpy(g_wp[g_nwp].orig, e, 3), g_nwp++;
             }
-            memcpy(e, style == STYLE_PLAYSTATION || style == STYLE_KEYBOARD ? con : g_wp[w].orig, 3);
+            memcpy(e, style != STYLE_GAME ? con : g_wp[w].orig, 3);
             static int nlog;
             if (nlog++ < 2) LOG("[prompts] U+%X's width %d (the game's %d)\n", code, e[1], g_wp[w].orig[1]);
         }
@@ -1347,9 +1374,8 @@ static void build(uint32_t gen, uint32_t wb, uint32_t hb, uint8_t *out) {
     int drawn = 0;
     for (uint32_t m = 0; style != STYLE_GAME && m < cur->nmap; m++) {
         int slot = slot_of_code(cur->map[m].code), g = (int)cur->map[m].glyph;
-        if (slot < 0 && (style == STYLE_PLAYSTATION || style == STYLE_KEYBOARD)) slot = ds_slot_of_code(cur->map[m].code);
+        if (slot < 0) slot = ds_slot_of_code(cur->map[m].code);
         if (slot < 0 || (uint32_t)g >= cur->cols * cur->rows) continue;
-        if (slot >= BIND_LEFT && slot <= BIND_DOWN && style == STYLE_XBOX) continue;  // (the d-pad: the game's with Xbox icons)
         uint32_t x0 = (uint32_t)g % cur->cols * sw, y0 = (uint32_t)g / cur->cols * sh;  // (y from the top)
         if (x0 + sw > W || y0 + sh > H) continue;
         bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style);
@@ -1517,7 +1543,6 @@ static void nx_apply(uint8_t *blocks, uint32_t wb, uint32_t hb) {
     for (uint32_t m = 0; c.a && m < nx.ref.nmap; m++) {
         int slot = nx_slot(nx.ref.map[m].code), g = (int)nx.ref.map[m].glyph;
         if (slot < 0 || (uint32_t)g >= nx.ref.cols * nx.ref.rows) continue;
-        if (style == STYLE_XBOX && slot >= BIND_LEFT && slot <= BIND_DOWN) continue;  // (Xbox's d-pad: the game's; the DualSense's a cross)
         uint32_t x0 = (uint32_t)g % nx.ref.cols * sw, y0 = (uint32_t)g / nx.ref.cols * sh;  // (y from the top)
         if (x0 + sw > W || y0 + sh > H) continue;
         bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style);
@@ -1568,16 +1593,16 @@ static void nx_apply(uint8_t *blocks, uint32_t wb, uint32_t hb) {
 // __Combined.bntx), BC5: red the shade (white / black, the pane's two colours), green the coverage. Each is recognized
 // at its upload by its bytes, compared with the same picture read from the player's files, and gets the same change
 // as the font's icons: its ring (or the rim joined to its edge) kept, what was inside it black, the new mark white.
-// Not changed: SL / SR, the pause menu's pictures of the Joy-Con; the buttons by their place (the guide balloons'
-// diamond, its right one filled) only with the keyboard, made A's key (kb_only).
-static const struct { const char *arc, *name; int slot; bool kb_only; } k_pics[] = {
+// Not changed: SL / SR, the pause menu's pictures of the Joy-Con. The buttons by their place (the guide balloons'
+// diamond, its right one filled) are made A's.
+static const struct { const char *arc, *name; int slot; } k_pics[] = {
     {"IconAParts", "SKP_BtnIcnA2^t", BIND_A},           // (the message windows' A)
     {"ButtonBackParts", "SKP_BtnIcnB1^t", BIND_B},      // (the back button)
     {"AmiiboButtonParts", "SKP_BtnIcnPlus^t", BIND_PLUS},
     {"ButtonPixelToadParts", "SKP_BtnIcnZR^t", BIND_ZR},
     {"GuideBalloon", "SKPBalloonIcon_ZR^t", BIND_ZR},  // (the guide balloons)
     {"GuideBalloon", "balloonIcon_A^t", BIND_A},
-    {"GuideBalloon", "SKPBalloonIcon_GenericABtn^t", BIND_A, true},  // (the levels' balloons: the diamond; keyboard, DualSense)
+    {"GuideBalloon", "SKPBalloonIcon_GenericABtn^t", BIND_A},  // (the levels' balloons: the diamond)
     // The tutorials' pictures of the Switch (GuideMessage), with other icons: the Joy-Con become Kenney's picture of
     // the mouse, the DualSense or the Xbox controller (SLOT_PAD_PIC; owner 2026-12-08): the pair's, and the right
     // one's in the pair's place; the left one's empty (pic_apply). The console (the touch screen's tutorials, BC4:
@@ -1801,7 +1826,7 @@ static void key_mark(Canvas *c, Inner in, int sc) {
     else text(c, name, cx, cy, w * 0.92f, h * (strlen(name) > 1 ? 0.42f : 0.62f), in.lv);
 }
 
-// The DualSense's button in a picture: Kenney's (the outlined one), white on black as the ring was, with the dark
+// The controller's button in a picture: Kenney's (the outlined one), white on black as the ring was, with the dark
 // rim the ring had outside it (as thick as across the middle row); the coverage made its silhouette and rim
 static bool pic_kenney(Canvas *c, float *a, const char *name) {
     const KPic *k = name ? kenney_pic(name) : NULL;
@@ -1829,25 +1854,102 @@ static bool pic_kenney(Canvas *c, float *a, const char *name) {
     return ok;
 }
 
+// The tutorials' pictures of the controller or the mouse, drawn `f` times the size of the game's (200x128: on a 1440p
+// screen twice enlarged, soft and stepped; owner 2026-12-09). textures.c makes the texture that much larger. From
+// Kenney's vector art at 512 px (<name>_hd.png: its 128 px ones are too small for it, and its vector art's circles had
+// cut corners, made round). blocks: the game's; out: wb * f x hb * f blocks.
+static const KPic *console_kpic(int style, bool click) {
+    const char *name = style == STYLE_KEYBOARD ? (click ? "mouse_left_hd" : "mouse_hd") :  // (owner 2026-12-08: the mouse in all of them)
+                       style == STYLE_XBOX ? "controller_xboxseries_hd" : "controller_playstation5_hd";
+    return kenney_pic(name);
+}
 // The console's picture (BC4, its shape): Kenney's mouse (its left button) or controller, as tall as the picture
-static void console_pic(int style, uint8_t *blocks, uint32_t wb, uint32_t hb) {
-    int W = (int)wb * 4, H = (int)hb * 4, n = W * H;
+static bool console_pic(int style, uint32_t wb, uint32_t hb, uint32_t f, uint8_t *out) {
+    int W = (int)(wb * f) * 4, H = (int)(hb * f) * 4, n = W * H;
     float *A = malloc((size_t)n * sizeof *A), *L = malloc((size_t)n * sizeof *L), ww = fminf((float)W, H * 1.45f);
     pthread_mutex_lock(&g_build_lock);  // (Kenney's pictures' list)
-    const KPic *kp = kenney_pic(style == STYLE_KEYBOARD ? "mouse_left" :
-                                style == STYLE_XBOX ? "controller_xboxseries" : "controller_playstation5");
+    const KPic *kp = console_kpic(style, true);
     bool ok = A && L && kp && kenney_layers(kp, W, H, W / 2.0f - ww / 2, 0, W / 2.0f + ww / 2, (float)H, 0, A, L);
     pthread_mutex_unlock(&g_build_lock);
     if (ok)
-        for (uint32_t by = 0; by < hb; by++)
-            for (uint32_t bx = 0; bx < wb; bx++) {
+        for (uint32_t by = 0; by < hb * f; by++)
+            for (uint32_t bx = 0; bx < wb * f; bx++) {
                 uint8_t v[16];
                 for (int i = 0; i < 16; i++)
                     v[i] = (uint8_t)lroundf(fminf(fmaxf(A[(by * 4 + i / 4) * W + bx * 4 + i % 4], 0), 1) * 255);
-                bc4_encode(v, blocks + ((size_t)by * wb + bx) * 8);
+                bc4_encode(v, out + ((size_t)by * wb * f + bx) * 8);
             }
     free(A);
     free(L);
+    return ok;
+}
+// The Joy-Con's (BC5: white silhouettes, the coverage the shape - Kenney's the same way). As the pair's: as tall as the
+// Joy-Con, as wide as a controller is, in the middle. The left one's and the right one's pictures (one Joy-Con in the
+// middle of each) are shown with the pair's, or together as the pair (the left one dimmed: the pointer's tutorial),
+// each moved to its Joy-Con's place in the pair: the right one's has the whole picture, moved by as much, where the
+// pair's has it; the left one's nothing (owner 2026-12-08: one picture, of one colour). The pair's right Joy-Con begins
+// at x 111 (the game's MDT_Icon_joycon_both).
+static bool pad_pic(const char *pn, int style, const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t f, uint8_t *out) {
+    int x0 = (int)wb * 4, y0 = (int)hb * 4, x1 = -1, y1 = -1;
+    for (uint32_t by = 0; by < hb; by++)
+        for (uint32_t bx = 0; bx < wb; bx++) {
+            uint8_t g[16];
+            bc4_decode(blocks + ((size_t)by * wb + bx) * 16 + 8, g);
+            for (int i = 0; i < 16; i++)
+                if (g[i] >= 128) {
+                    int x = (int)bx * 4 + i % 4, y = (int)by * 4 + i / 4;
+                    if (x < x0) x0 = x;
+                    if (x > x1) x1 = x;
+                    if (y < y0) y0 = y;
+                    if (y > y1) y1 = y;
+                }
+        }
+    if (x1 < 0) return false;
+    int part = strstr(pn, "_left") ? 1 : strstr(pn, "_right") ? 2 : 0, dx = part == 2 ? (x0 - 111) * (int)f : 0;
+    int W = (int)(wb * f) * 4, H = (int)(hb * f) * 4;
+    size_t n = (size_t)W * H;
+    float *A = NULL, *L = NULL;
+    if (part != 1) {
+        // (no wider than the pair, 36..163: the right one's picture, moved, holds from the pair's x 37 on)
+        float hh = (float)(y1 + 1 - y0), ww = fminf(128.0f, hh * 1.45f) * f, cx = W / 2.0f;
+        A = malloc(n * sizeof *A), L = malloc(n * sizeof *L);
+        pthread_mutex_lock(&g_build_lock);  // (Kenney's pictures' list)
+        const KPic *kp = console_kpic(style, false);
+        bool ok = A && L && kp && kenney_layers(kp, W, H, cx - ww / 2, (float)y0 * f, cx + ww / 2, (float)(y1 + 1) * f, 0, A, L);
+        pthread_mutex_unlock(&g_build_lock);
+        free(L);
+        if (!ok) { free(A); return false; }
+    }
+    uint8_t white[16];
+    memset(white, 255, sizeof white);
+    for (uint32_t by = 0; by < hb * f; by++)
+        for (uint32_t bx = 0; bx < wb * f; bx++) {
+            uint8_t v[16], *o = out + ((size_t)by * wb * f + bx) * 16;
+            for (int i = 0; i < 16; i++) {
+                int sx = (int)bx * 4 + i % 4 - dx;  // (in the pair's picture)
+                v[i] = A && sx >= 0 && sx < W ? (uint8_t)lroundf(fminf(fmaxf(A[(size_t)(by * 4 + i / 4) * W + sx], 0), 1) * 255) : 0;
+            }
+            bc4_encode(white, o);
+            bc4_encode(v, o + 8);
+        }
+    free(A);
+    return true;
+}
+uint32_t kbprompts_scale(int which, uint32_t window_h) {
+    int k = which - 2;
+    if (which < 2 || k >= NPICS || (k_pics[k].slot != SLOT_PAD_PIC && k_pics[k].slot != SLOT_CONSOLE_PIC)) return 1;
+    if (!kbprompts_active() || (kbprompts_generation() & 3) == STYLE_GAME) return 1;
+    uint32_t f = (window_h + 719) / 720;  // (the game's layouts are 720 lines tall, these pictures a texel a line)
+    return f < 1 ? 1 : f > 4 ? 4 : f;
+}
+bool kbprompts_draw_scaled(int which, const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t f, uint8_t *out) {
+    int k = which - 2, style = (int)(kbprompts_generation() & 3);
+    if (k < 0 || k >= NPICS || wb != pics.wb[k] || hb != pics.hb[k] || style == STYLE_GAME) return false;
+    bool ok = k_pics[k].slot == SLOT_PAD_PIC && pics.bpb[k] == 16 ? pad_pic(k_pics[k].name, style, blocks, wb, hb, f, out) :
+              k_pics[k].slot == SLOT_CONSOLE_PIC && pics.bpb[k] == 8 ? console_pic(style, wb, hb, f, out) : false;
+    if (ok) LOG("[prompts] %s: %s icon drawn (%ux)\n", k_pics[k].name, style == STYLE_KEYBOARD ? "keyboard" :
+                style == STYLE_XBOX ? "Xbox" : "PlayStation", f);
+    return ok;
 }
 
 static struct { int which; uint32_t gen; uint8_t *blocks; } g_pic_cache[16];
@@ -1966,13 +2068,16 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
     if (k < 0 || k >= NPICS || wb != pics.wb[k] || hb != pics.hb[k] || !kbprompts_active()) return;
     uint32_t gen = kbprompts_generation();
     int style = (int)(gen & 3);
-    if (style == STYLE_GAME || (k_pics[k].kb_only && style != STYLE_KEYBOARD && style != STYLE_PLAYSTATION)) return;  // (the game's bytes, as uploaded)
+    if (style == STYLE_GAME) return;  // (the game's bytes, as uploaded)
     if (k_pics[k].slot < 0) {  // (hidden: all of it 0, the coverage too)
         memset(blocks, 0, (size_t)wb * hb * pics.bpb[k]);
         return;
     }
-    if (k_pics[k].slot == SLOT_CONSOLE_PIC) {
-        if (pics.bpb[k] == 8) console_pic(style, blocks, wb, hb);
+    if (k_pics[k].slot == SLOT_CONSOLE_PIC || k_pics[k].slot == SLOT_PAD_PIC) {  // (at the game's size: a 720p window)
+        size_t size = (size_t)wb * hb * pics.bpb[k];
+        uint8_t *out = malloc(size);
+        if (out && kbprompts_draw_scaled(k + 2, blocks, wb, hb, 1, out)) memcpy(blocks, out, size);
+        free(out);
         return;
     }
     size_t size = (size_t)wb * hb * 16;
@@ -2005,40 +2110,7 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
     int slot = k_pics[k].slot;
     pthread_mutex_lock(&g_build_lock);  // (the font rasterizer's state)
     g_roboto = true;
-    if (slot == SLOT_PAD_PIC) {  // (the Joy-Con: white silhouettes, the coverage the shape - Kenney's the same way)
-        int x0 = (int)W, y0 = (int)H, x1 = -1, y1 = -1, n = (int)(W * H);
-        for (int i = 0; i < n; i++)
-            if (cover[i] >= 0.5f) {
-                int x = i % (int)W, y = i / (int)W;
-                if (x < x0) x0 = x;
-                if (x > x1) x1 = x;
-                if (y < y0) y0 = y;
-                if (y > y1) y1 = y;
-            }
-        // The picture as the pair's: as tall as the Joy-Con, as wide as a controller is, in the middle. The left
-        // one's and the right one's pictures (one Joy-Con in the middle of each) are shown with the pair's, or
-        // together as the pair (the left one dimmed: the pointer's tutorial), each moved to its Joy-Con's place in
-        // the pair: the right one's has the whole picture, moved by as much, where the pair's has it; the left
-        // one's nothing (owner 2026-12-08: one picture, of one colour). The pair's right Joy-Con begins at x 111
-        // (the game's MDT_Icon_joycon_both).
-        const char *pn = k_pics[k].name;
-        int part = strstr(pn, "_left") ? 1 : strstr(pn, "_right") ? 2 : 0, dx = part == 2 ? x0 - 111 : 0;
-        // (no wider than the pair, 36..163: the right one's picture, moved, holds from the pair's x 37 on)
-        float hh = (float)(y1 + 1 - y0), cx = W / 2.0f, ww = fminf(128.0f, hh * 1.45f);
-        const KPic *kp = kenney_pic(style == STYLE_KEYBOARD ? "mouse" :  // (owner 2026-12-08: the mouse in all of them)
-                                    style == STYLE_XBOX ? "controller_xboxseries" : "controller_playstation5");
-        float *A = x1 >= 0 && kp ? malloc((size_t)n * sizeof *A) : NULL, *L = A ? malloc((size_t)n * sizeof *L) : NULL;
-        if (L && kenney_layers(kp, (int)W, (int)H, cx - ww / 2, (float)y0, cx + ww / 2, (float)(y1 + 1), 0, A, L)) {
-            for (int i = 0; i < n; i++) {
-                int x = i % (int)W, sx = x - dx;  // (sx: in the pair's picture)
-                bool mine = sx >= 0 && sx < (int)W && part != 1;
-                shade[i] = 1, cover[i] = mine ? A[i - x + sx] : 0;
-            }
-            drawn = kenney = true;
-        }
-        free(A);
-        free(L);
-    } else if (pic_frame(&c, cover, &in)) {
+    if (pic_frame(&c, cover, &in)) {
         char name[64];
         // the guide balloons' ZR (point and touch) with the mouse camera: the left click, as the tutorials say
         bool click = style == STYLE_KEYBOARD && !strcmp(k_pics[k].name, "SKPBalloonIcon_ZR^t");
@@ -2054,7 +2126,7 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
             else if (g_bind_key[slot]) square_frame(&c, cover), key_mark(&c, in, g_bind_key[slot]), drawn = true;
         } else {
             int host = bind_prompt_host(slot);
-            if (host >= 0 && style == STYLE_PLAYSTATION && pic_kenney(&c, cover, kenney_name(host, name, sizeof name)))
+            if (host >= 0 && pic_kenney(&c, cover, kenney_name(host, style, name, sizeof name)))
                 drawn = kenney = true;
             else if (host >= 0) pad_mark(&c, in, host, style), drawn = true;
         }

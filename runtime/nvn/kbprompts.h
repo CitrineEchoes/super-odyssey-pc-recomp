@@ -24,6 +24,11 @@ int kbprompts_resolved(void);
 uint32_t kbprompts_generation(void);
 // Level lv of texture `which` (kbprompts_identify), deswizzled to rows of blocks (wb x hb): the icons due drawn in
 void kbprompts_apply(int which, uint32_t lv, uint8_t *blocks, uint32_t wb, uint32_t hb);
+// How many times larger than the game's texture `which`'s picture is drawn in a window window_h pixels tall (1: its own
+// size, by kbprompts_apply): the tutorials' pictures of the controller. Then kbprompts_draw_scaled draws its level 0,
+// from the game's (blocks, wb x hb), into out (wb * f x hb * f blocks); false: not drawn
+uint32_t kbprompts_scale(int which, uint32_t window_h);
+bool kbprompts_draw_scaled(int which, const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t f, uint8_t *out);
 // The input device the player used last (runtime/hle/input.c): true keyboard / mouse, false controller
 void kbprompts_note_device(bool keyboard);
 
