@@ -21,6 +21,9 @@
 
 #define CLICK u""
 #define RDRAG u""
+// A page break: the messages' own tag (0x0E, group 0, type 4, no parameters), as the game's texts split their pages -
+// a box shows one page at a time (owner 2026-12-08: the book's Pixel Toad text overflowed in one page)
+#define PAGE u"\x0e" u"\x00" u"\x04" u"\x00"
 
 typedef struct { const char *arc, *msbt, *label; const char16_t *es, *en; } Ours;  // (es / en NULL: hidden)
 static const Ours k_ours[] = {
@@ -51,9 +54,9 @@ static const Ours k_ours[] = {
     {"SystemMessage", "GuideMessage", "TouchHandheld", u"Haz " CLICK u" sobre los objetos para moverlos.",
      CLICK u" on objects to move them."},
     {"SystemMessage", "Amiibo", "AmiiboHideAndSeekTutorial",
-     u"Toad pixelado está escondido en este nivel.\nBúscalo y haz " CLICK u" sobre él para atraparlo.\n"
+     u"Toad pixelado está escondido en este nivel.\nBúscalo y haz " CLICK u" sobre él para atraparlo." PAGE
      u"En esta búsqueda no se guardan los objetos\nni las monedas que consigas.",
-     u"Pixel Toad is hiding somewhere in this level.\nFind him and " CLICK u" on him to catch him.\n"
+     u"Pixel Toad is hiding somewhere in this level.\nFind him and " CLICK u" on him to catch him." PAGE
      u"Items and coins you collect here aren't saved."},
     {"SystemMessage", "WindowMessage", "ShowTouchPage",
      u"Haz " CLICK u" sobre una página para pasarla,\no sobre su borde para ir directo a ella.",
@@ -83,9 +86,15 @@ static Known *g_known;
 static int g_nknown, g_state;  // (0 not read yet, 1 read)
 
 static void load(void);
+// (to the end: a 0 outside a tag. A tag - 0x0E, group, type, its parameters' size in bytes, the parameters - holds
+// 0s: stopping at the first one, every text beginning with a tag (a colour) had the same hash - the book's challenge
+// line took the Pixel Toad text, owner 2026-12-08)
 static uint64_t hash16(const uint16_t *s, size_t n) {
     uint64_t h = 1469598103934665603ull;
-    for (size_t i = 0; i < n && s[i]; i++) h = (h ^ s[i]) * 1099511628211ull;
+    for (size_t i = 0; i < n && s[i];) {
+        size_t k = s[i] == 0x0E && i + 3 < n ? 4 + s[i + 3] / 2u : 1;
+        for (size_t j = 0; j < k && i < n; j++, i++) h = (h ^ s[i]) * 1099511628211ull;
+    }
     return h;
 }
 static uint16_t r16(const uint8_t *p, bool le) { return le ? (uint16_t)(p[0] | p[1] << 8) : (uint16_t)(p[0] << 8 | p[1]); }
@@ -219,7 +228,7 @@ bool ct_text_for_keyboard(const uint16_t *s, size_t n, const uint16_t **out, siz
         }
         if (!t) return false;
         size_t len = 0;
-        while (t[len]) len++;
+        while (t[len]) len += t[len] == 0x0E ? 4 + t[len + 3] / 2 : 1;  // (a tag: its 0s are not the end - PAGE)
         *out = (const uint16_t *)t, *out_n = len;
         return true;
     }
