@@ -797,7 +797,8 @@ void ct_touch_trig(Cpu *c, GuestFn original) {
 //   the pointer runs no state and R2 felt nothing. Each shake - their state's nerve just set by the message (al::
 //   NerveKeeper +0x18, its step, -1 until it runs) - knocks R2, as a thing pressed.
 // - the items that answer "touched" and do nothing with it (their receiveMsgScreenPoint is only that answer): the double
-//   cherry (DoubleMario), the mushrooms, the pickaxe; the dragon boss too (BossFire, BossFireDown). The pointer strokes them, R2 felt an enemy: nothing now
+//   cherry (DoubleMario), the mushrooms, the pickaxe; the dragon boss too (BossFire, BossFireDown), the
+//   lava's fish (MagmaFish). The pointer strokes them, R2 felt an enemy: nothing now
 //   (only_answers, pointer_state). The controller's own short rumble there ("CursorTouchTrigger", on lava too) is the
 //   game's and stays: only the triggers are ours (owner 2026-12-09).
 static struct { _Atomic uint64_t host, ns; } on_now[2][8];
@@ -828,7 +829,7 @@ static bool cursor_on_class(int player, const char *name) {
 static _Atomic uint64_t answer_item_ns[2], answer_other_ns[2];
 static bool only_answers(uint64_t host) {
     static const char *const items[] = {"DoubleMario", "KinokoBig", "KinokoOneUp", "KinokoSuper", "KinokoTreasure", "PickaxeItem",
-                                        "BossFire", "BossFireDown"};
+                                        "BossFire", "BossFireDown", "MagmaFish"};
     static _Atomic uint64_t cache[64];  // (the vtable, bit 0: one of them)
     uint64_t vt = guest_ptr(host, 8) ? *(uint64_t *)(uintptr_t)host : 0;
     if (!vt) return false;
