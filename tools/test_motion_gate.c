@@ -49,18 +49,31 @@ int main(void) {
     MotionBias b = {0};
     const float accel[3] = {0, 0.13f, -1.03f};
     float gyro[3];
-    for (int i = 0; i < 500; i++) {
-        gyro[0] = -0.001f; gyro[1] = 0.006f; gyro[2] = 0;
-        motion_bias_sample(&b, accel, gyro, true, 6000000000ull + i * 5000000ull);
+    uint64_t t = 6000000000ull;
+    // Held in the hands, turning slowly and unevenly: not an offset.
+    for (int i = 0; i < 500; i++, t += 4000000) {
+        gyro[0] = -0.004f + (i % 2 ? 0.001f : -0.001f); gyro[1] = gyro[2] = 0;
+        motion_bias_sample(&b, accel, gyro, true, t);
     }
-    assert(fabsf(gyro[1]) < 0.00001f);
-    float saved_bias = b.bias[1];
-    gyro[0] = 0; gyro[1] = 0.25f; gyro[2] = 0;
-    motion_bias_sample(&b, accel, gyro, true, 8500000000ull);
+    near(b.bias[0], 0);
+    // Lying still: its offset is learned from the first half second, and taken off.
+    for (int i = 0; i < 500; i++, t += 4000000) {
+        gyro[0] = 0.0002f; gyro[1] = -0.0017f + (i % 2 ? 0.0002f : -0.0002f); gyro[2] = 0.0005f;
+        motion_bias_sample(&b, accel, gyro, true, t);
+    }
+    assert(b.learned > 0 && fabsf(b.bias[1] + 0.0017f) < 0.00002f);
+    // A real turn changes nothing and passes; nor is anything learned when told not to.
+    const float saved_bias = b.bias[1];
+    for (int i = 0; i < 500; i++, t += 4000000) {
+        gyro[0] = 0; gyro[1] = 0.25f; gyro[2] = 0;
+        motion_bias_sample(&b, accel, gyro, true, t);
+    }
     near(b.bias[1], saved_bias); near(gyro[1], 0.25f - saved_bias);
-    gyro[0] = 0; gyro[1] = 0.01f; gyro[2] = 0;
-    motion_bias_sample(&b, accel, gyro, false, 8600000000ull);
-    near(b.bias[1], saved_bias); near(gyro[1], 0.01f - saved_bias);
+    for (int i = 0; i < 500; i++, t += 4000000) {
+        gyro[0] = 0; gyro[1] = 0.003f; gyro[2] = 0;
+        motion_bias_sample(&b, accel, gyro, false, t);
+    }
+    near(b.bias[1], saved_bias); near(gyro[1], 0.003f - saved_bias);
     puts("motion gate: menu/load settling, gyro bias and intentional motion passed");
     return 0;
 }

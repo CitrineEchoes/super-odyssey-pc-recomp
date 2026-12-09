@@ -5,28 +5,45 @@
 #include <string.h>
 
 typedef struct {
-    float bias[3], last_accel[3];
-    uint64_t last_ns;
+    float bias[3];           // the gyro's reading at rest (turns/s)
+    double sum[3], sq[3];    // (the window being measured)
+    unsigned n, learned;     // (its samples; the windows learned from)
+    uint64_t start_ns, last_ns;
 } MotionBias;
 
-// Learn only small, stationary gyro offsets during a settling window. Real
-// turns/shakes do not update the calibration; their values pass through.
-static inline void motion_bias_sample(MotionBias *b, const float accel[3], float gyro[3], bool settling, uint64_t now) {
-    float gravity = 0, rotation = 0, change = 0;
-    for (int i = 0; i < 3; i++) {
-        gravity += accel[i] * accel[i];
-        rotation += gyro[i] * gyro[i];
-        float d = accel[i] - b->last_accel[i];
-        change += d * d;
+// The gyro's offset at rest, learned only from a controller lying still: half a second whose readings vary by under
+// 0.2 degrees a second on each axis (a DualSense on a table: 0.07 .. 0.14; held in the hands, as still as can be: 0.25
+// and more) around a small offset (3 degrees a second). It was learned for 1 s as the controller was taken and as a
+// menu closed, from any reading under 7 degrees a second: in the hands, their slow turn was taken for the offset (1.7
+// degrees a second, another each time), and Captain Toad's gyro cursor drifted by it as soon as anything took it over
+// the rest threshold (owner 2026-12-09). gyro: the reading, less the offset after.
+static inline void motion_bias_sample(MotionBias *b, const float accel[3], float gyro[3], bool learn, uint64_t now) {
+    float gravity = 0;
+    for (int i = 0; i < 3; i++) gravity += accel[i] * accel[i];
+    bool still = learn && gravity > 0.8f * 0.8f && gravity < 1.2f * 1.2f;
+    if (!still || !b->n || now < b->last_ns || now - b->last_ns > 100000000ull) {  // (a new window)
+        memset(b->sum, 0, sizeof b->sum), memset(b->sq, 0, sizeof b->sq);
+        b->n = 0, b->start_ns = now;
     }
-    if (settling && b->last_ns && gravity > 0.8f * 0.8f && gravity < 1.2f * 1.2f &&
-        rotation < 0.02f * 0.02f && change < 0.02f * 0.02f) {
-        float dt = now > b->last_ns && now - b->last_ns < 50000000ull ? (float)(now - b->last_ns) / 1e9f : 0.005f;
-        float alpha = dt / (0.15f + dt);
-        for (int i = 0; i < 3; i++) b->bias[i] += alpha * (gyro[i] - b->bias[i]);
-    }
-    memcpy(b->last_accel, accel, sizeof b->last_accel);
     b->last_ns = now;
+    if (still) {
+        for (int i = 0; i < 3; i++) b->sum[i] += gyro[i], b->sq[i] += (double)gyro[i] * gyro[i];
+        b->n++;
+        if (now - b->start_ns >= 500000000ull && b->n >= 50) {
+            const double spread = 0.2 / 360, most = 3.0 / 360;
+            bool rest = true;
+            double mean[3];
+            for (int i = 0; i < 3; i++) {
+                mean[i] = b->sum[i] / b->n;
+                if (b->sq[i] / b->n - mean[i] * mean[i] > spread * spread || mean[i] > most || mean[i] < -most) rest = false;
+            }
+            if (rest) {
+                const float alpha = b->learned++ ? 0.25f : 1.0f;
+                for (int i = 0; i < 3; i++) b->bias[i] += alpha * ((float)mean[i] - b->bias[i]);
+            }
+            b->n = 0;  // (the next sample begins another)
+        }
+    }
     for (int i = 0; i < 3; i++) gyro[i] -= b->bias[i];
 }
 

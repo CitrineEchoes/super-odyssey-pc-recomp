@@ -183,7 +183,6 @@ static const struct { const char *name; uint8_t preset; float level; bool shot; 
     [RH_TP_GRAB] = {"carry", RENHDRUM_TRIG_HEAVY_LOAD, 0.35f, false},
     [RH_TP_THROW] = {"throw", RENHDRUM_TRIG_IMPACT_PULSE, 0.7f, true},
     [RH_TP_TOUCH] = {"touch", RENHDRUM_TRIG_KNOCK, 0.8f, true},  // (ZR pressed on something: knocks, as the pointer's own)
-    [RH_TP_SCENERY] = {"scenery", RENHDRUM_TRIG_ENGINE_ROUGH, 0.3f, false},  // (fixed scenery held: subtle, no resistance)
     [RH_TP_SPIN] = {"spin", RENHDRUM_TRIG_OFF, 0, false},  // (a coin spinning: a steady vibration of its own, triggers_frame)
 };
 static int triggers_on = -1;
@@ -208,6 +207,19 @@ void renhdrum_ct_pointer(int state) {
     atomic_store(&tp_ns, now);
 }
 
+// (the gyro's measurement, input.c gyro_log) what R2 answers now: the pointer's state (RH_TP_*), 0 none
+int renhdrum_ct_state(void) {
+    return plat_now_ns() - atomic_load(&tp_ns) < 100000000ull ? atomic_load(&tp_state) : 0;
+}
+
+// R2 vibrates now without a pause (a coin spinning, a Shy Guy held, a burn): its shaking reaches the
+// controller's gyro (input.c gyro_steady)
+bool renhdrum_ct_vibrates(void) {
+    if (!atomic_load(&driven_id) || triggers_on <= 0 || !g_settings.rumble) return false;
+    int st = renhdrum_ct_state();
+    return st == RH_TP_SPIN || st == RH_TP_STROKE || st == RH_TP_BURN;
+}
+
 static void triggers_release(SDL_Gamepad *p) {
     if (tri) { rh.preset_destroy(tri); tri = NULL; }
     if (!tri_sent) return;
@@ -224,11 +236,19 @@ static void triggers_frame(SDL_Gamepad *p) {
         if (triggers_on) LOG("[rumble] RenHDrum: the R2 trigger answers the touch pointer (CTOAD_CT_TRIGGERS=0: off)\n");
     }
     if (!triggers_on || !g_settings.rumble) { triggers_release(p); atomic_store(&tp_shot, 0); return; }
+    int st = atomic_load(&tp_state);
+    bool now_in = plat_now_ns() - atomic_load(&tp_ns) < 100000000ull;
+    static uint8_t vib[11], sent[11];  // (the preset's last effect; the last one sent)
+    // An enemy or a burn no longer held: its vibration off at once. The preset's own release went on for 0.7 s, at full
+    // strength for most of it (owner 2026-12-09: R2 went on vibrating after the cursor left the enemy)
+    static bool rumbled;
+    bool rumble_now = now_in && (st == RH_TP_STROKE || st == RH_TP_BURN), ended = rumbled && !rumble_now;
+    rumbled = rumble_now;
+    if (ended && tri) rh.preset_destroy(tri), tri = NULL, memset(vib, 0, sizeof vib);
     if (!tri && !(tri = rh.preset_create())) return;
     rh.preset_strength(tri, volume);
     uint32_t ms = (uint32_t)SDL_GetTicks();
-    int shot = atomic_exchange(&tp_shot, 0), st = atomic_load(&tp_state);
-    bool now_in = plat_now_ns() - atomic_load(&tp_ns) < 100000000ull;
+    int shot = atomic_exchange(&tp_shot, 0);
     if (shot) rh.preset_set(tri, tp_fx[shot].preset, tp_fx[shot].level, ms);
     if (now_in && !tp_fx[st].shot) rh.preset_set(tri, tp_fx[st].preset, tp_fx[st].level, ms);  // (sustained: renewed)
     if (log_on > 0 && (shot || (now_in && !tp_fx[st].shot))) {
@@ -237,15 +257,27 @@ static void triggers_frame(SDL_Gamepad *p) {
         logged = shot ? 0 : st;
     }
     uint8_t fx[11], block[RENHDRUM_DS5_EFFECTS_SIZE];
-    static uint8_t vib[11], sent[11];  // (the preset's last effect; the last one sent)
     bool fresh = rh.preset_tick(tri, ms, fx) == 1;
     if (fresh) memcpy(vib, fx, sizeof fx);
     // A held Shy Guy (stroke): the trigger can't resist and vibrate at once - so it alternates, 100 ms of the preset's
     // vibration, 50 ms of resistance (the library's heavy-load bytes at 0.5: feedback strength 3 over zones 1-9; owner:
     // the vibration as it was, more resistance)
+    // The vibration at its first strength for as long as it is held: the preset weakens after 10 s, counted on through
+    // short gaps, so the next enemies held felt weak too (owner 2026-12-09: "sometimes it works, sometimes not")
+    static uint8_t stroke[11];
+    static int stroke_volume = -1;
+    if (now_in && st == RH_TP_STROKE && stroke_volume != volume) {
+        RenHdcTriggerPreset *one = rh.preset_create();
+        if (one) {
+            rh.preset_strength(one, volume);
+            rh.preset_set(one, tp_fx[st].preset, tp_fx[st].level, ms);
+            if (rh.preset_tick(one, ms, stroke) == 1 && stroke[0] == 0x26) stroke_volume = volume;
+            rh.preset_destroy(one);
+        }
+    }
     if (now_in && st == RH_TP_STROKE && vib[0] == 0x26) {
         static const uint8_t resist[11] = {0x21, 0xfe, 0x03, 0x90, 0x24, 0x49, 0x12, 0, 0, 0, 0};
-        memcpy(fx, ms % 150 >= 100 ? resist : vib, sizeof fx);
+        memcpy(fx, ms % 150 >= 100 ? resist : stroke_volume == volume ? stroke : vib, sizeof fx);
         fresh = memcmp(fx, sent, sizeof fx) != 0;
     }
     // A coin spinning (owner 2026-12-07): a steady vibration for as long as one spins, a new coin held going on with it -
@@ -257,11 +289,16 @@ static void triggers_frame(SDL_Gamepad *p) {
         static const uint8_t spin[11] = {0x26, 0xfc, 0x03, 0xc0, 0xb6, 0x6d, 0x1b, 0, 0, 0x20, 0};
         memcpy(fx, spin, sizeof fx);
         fresh = memcmp(fx, sent, sizeof fx) != 0;
-    } else if (spun && !fresh) {
+    } else if ((spun || ended) && !fresh) {
         memset(fx, 0, sizeof fx), fx[0] = 0x05;  // (off)
         fresh = true;
     }
     spun = spin_now;
+    // (an enemy's vibration to a coin's, or back: off for one frame between them, as when each starts by itself - straight
+    // from one to the other, the coin's felt too fast, owner 2026-12-09. The next frame sends it: it isn't `sent`.)
+    if (fresh && fx[0] == 0x26 && memcmp(fx, sent, sizeof fx) &&
+        ((spin_now && (sent[0] == 0x26 || sent[0] == 0x21)) || (now_in && st == RH_TP_STROKE && sent[0] == 0x26)))
+        memset(fx, 0, sizeof fx), fx[0] = 0x05;
     if (fresh) memcpy(sent, fx, sizeof fx);
     if (fresh && rh.trigger_block(1, fx, block) == 0) {
         SDL_SendGamepadEffect(p, block, sizeof block);

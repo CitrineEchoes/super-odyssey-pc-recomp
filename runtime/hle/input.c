@@ -829,6 +829,7 @@ int input_pad_family(void) {
 // turned into the Switch's axes and units (as Switch emulators do: acceleration in G, rotation in turns a second,
 // the angle and orientation integrated from it). Controls tab "Motion controls" (`motion` in settings.ini).
 static pthread_mutex_t motion_lock = PTHREAD_MUTEX_INITIALIZER;
+#define GRAVITY_ALIGN 250  // (samples, 1 s of the DualSense's: gravity_correct)
 static struct {
     bool on;              // the active pad has a gyro or an accelerometer
     float accel[3], gyro[3], angle[3], dir[9];
@@ -840,6 +841,7 @@ static struct {
     uint64_t calibrate_until_ns;  // (Calibrate gyro: learning the offset at rest until then)
     bool calibrated;
     bool has_gyro;
+    int align;            // (gravity_correct)
     // The Switch's sensor history: the hid service samples the controller every 5 ms (200 Hz) and the game reads
     // the last 16 states each frame (Odyssey asks for 16), each with its sampling number - a flick between two frames
     // is in it. Filled at the sensor's own clock while it sends (motion_event), else at the game's (hid_sixaxis_states).
@@ -1033,6 +1035,7 @@ static void motion_open(void) {
     memset(mot.angle, 0, sizeof mot.angle);
     static const float id[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     memcpy(mot.dir, id, sizeof id);
+    mot.align = GRAVITY_ALIGN;
     mot.gyro_ns = 0;
     motion_gate_init(&mot.gate);
     memset(&mot.bias, 0, sizeof mot.bias);
@@ -1042,6 +1045,35 @@ static void motion_open(void) {
     mot.tick_sensor_ns = 0;
     pthread_mutex_unlock(&motion_lock);
     if (pad) LOG("[input] motion: %s%s%s\n", a ? "accelerometer" : "", a && g ? " and " : "", g ? "gyro" : a ? "" : "none on this controller");
+}
+
+// Orientation drift corrected by gravity (a Mahony filter, proportional only): where the orientation says gravity is,
+// in the controller's axes (R^T (0, 0, -1): -the third row), against where the accelerometer feels it; their cross
+// product, added to the turn rates w (rad/s), turns the orientation towards it. Only while the controller is about still
+// (turning under 0.03 turns a second) and the accelerometer reads gravity alone (1 G within 10%): a turn's own
+// acceleration read as a tilt pulled Captain Toad's gyro cursor down while it moved, and the integral term (0.005,
+// unbounded while the error stayed over 0.05) kept turning it after the controller stopped.
+// At rest (the rates 0) none: it moved the cursor of a controller held still, up to a degree a second (owner
+// 2026-12-09, thought to be R2's vibration; CTOAD_LOG_GYRO: 2.3 degrees in 4 s with the gyro at 0). While turning, at
+// most a tenth of the turn. *align: the samples left of the first alignment, after the controller is taken (the
+// orientation begins flat): fast, whatever the rates.
+// CTOAD_MOTION_GRAVITY=<gain>: the gain (0.1; 0: none).
+static void gravity_correct(float w[3], const float *dir, const float accel[3], const float gyro[3], int *align) {
+    static float kp = -1;
+    if (kp < 0) {
+        const char *e = getenv("CTOAD_MOTION_GRAVITY");
+        kp = e ? (float)atof(e) : 0.1f;
+        if (kp < 0) kp = 0;
+    }
+    float an = sqrtf(accel[0] * accel[0] + accel[1] * accel[1] + accel[2] * accel[2]);
+    float wn = sqrtf(gyro[0] * gyro[0] + gyro[1] * gyro[1] + gyro[2] * gyro[2]);
+    if (kp <= 0 || an <= 0.9f || an >= 1.1f || wn >= 0.03f || (wn == 0 && *align <= 0)) return;
+    float a[3] = {accel[0] / an, accel[1] / an, accel[2] / an}, v[3] = {-dir[6], -dir[7], -dir[8]};
+    float err[3] = {a[1] * v[2] - a[2] * v[1], a[2] * v[0] - a[0] * v[2], a[0] * v[1] - a[1] * v[0]};
+    float k = kp, en = sqrtf(err[0] * err[0] + err[1] * err[1] + err[2] * err[2]);
+    if (*align > 0) --*align, k = 5;
+    else if (k * en > 0.1f * wn * 6.28318531f) k = 0.1f * wn * 6.28318531f / en;
+    for (int i = 0; i < 3; i++) w[i] += k * err[i];
 }
 
 // A rotation of the orientation by w (radians) about each axis: R' = R * exp([w]x) (Rodrigues), kept orthonormal
@@ -1084,6 +1116,7 @@ static void motion_use_dsu(void) {
     memset(mot.angle, 0, sizeof mot.angle);
     static const float id[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     memcpy(mot.dir, id, sizeof id);
+    mot.align = GRAVITY_ALIGN;
     mot.gyro_ns = 0;
     motion_gate_init(&mot.gate);
     memset(&mot.bias, 0, sizeof mot.bias);
@@ -1093,6 +1126,66 @@ static void motion_use_dsu(void) {
     mot.tick_sensor_ns = 0;
     pthread_mutex_unlock(&motion_lock);
     LOG("[input] motion: from the DSU server\n");
+}
+
+// Captain Toad's gyro cursor crept while R2 vibrated (owner 2026-12-09: a coin held spinning): the shaking went over the
+// rest threshold (2.5 degrees a second, motion_event) on one side more than on the other, and what passed added up.
+// While R2 vibrates, and 0.15 s after, the rates are the mean of the last 64 ms - two turns of the spin's 32 Hz, which
+// cancel out - and count as a turn from 2 degrees a second until they fall under 1.2. Measured on the owner's DualSense
+// (CTOAD_LOG_GYRO), this run over it: 0.7 and 0.6 degrees of creep in 4 s became under 0.1. The rest of the time the gyro is as it was.
+// True: g set (mean, or 0 at rest). CTOAD_GYRO_STEADY=0: off. Under motion_lock.
+static bool gyro_steady(float g[3], uint64_t sensor_ns, uint64_t now) {
+    extern bool renhdrum_ct_vibrates(void);
+    static struct { uint64_t ns; float g[3]; } last[128];  // (64 ms at up to 1000 samples a second and over)
+    static unsigned n;
+    static uint64_t until;
+    static bool turning;
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("CTOAD_GYRO_STEADY"); on = !e || atoi(e) != 0; }
+    last[n % 128].ns = sensor_ns;  // (its own clock: the samples reach here several at once)
+    memcpy(last[n++ % 128].g, g, sizeof last[0].g);
+    if (renhdrum_ct_vibrates()) until = now + 150000000ull;
+    if (!on || now >= until) { turning = false; return false; }
+    float sum[3] = {0}, rate = 0;
+    unsigned k = 0;
+    for (; k < 128 && k < n; k++) {
+        const unsigned i = (n - 1 - k) % 128;
+        if (sensor_ns < last[i].ns || sensor_ns - last[i].ns >= 64000000ull) break;  // (under: another controller's)
+        for (int a = 0; a < 3; a++) sum[a] += last[i].g[a];
+    }
+    for (int a = 0; a < 3; a++) g[a] = sum[a] / (float)k, rate += g[a] * g[a];
+    turning = sqrtf(rate) * 360.0f >= (turning ? 1.2f : 2.0f);
+    if (!turning) g[0] = g[1] = g[2] = 0;
+    return true;
+}
+
+// CTOAD_LOG_GYRO=<file>: every gyro sample, as CSV - the sensor's time, the turn rates as read (turns/s, the Switch's
+// axes, before the offset at rest), the offset, the rates given to the game, the acceleration (G), the orientation,
+// what R2 answers (renhdrum_ct_state) and how far R2 is pressed. For the cursor's drift while R2 vibrates (owner
+// 2026-12-09). Under motion_lock.
+static void gyro_log(uint64_t t, const float raw[3]) {
+    static FILE *f;
+    static int on = -1;
+    static unsigned n;
+    if (on < 0) {
+        const char *e = getenv("CTOAD_LOG_GYRO");
+        on = e && *e && (f = fopen(e, "w")) != NULL;
+        if (on) {
+            fprintf(f, "t_ns,raw_x,raw_y,raw_z,bias_x,bias_y,bias_z,out_x,out_y,out_z,acc_x,acc_y,acc_z");
+            for (int i = 0; i < 9; i++) fprintf(f, ",dir%d", i);
+            fprintf(f, ",r2_state,r2_axis,sens\n");
+            LOG("[input] motion: every gyro sample written to %s\n", e);
+        }
+    }
+    if (!on) return;
+    extern int renhdrum_ct_state(void);
+    fprintf(f, "%llu,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.4f,%.4f,%.4f", (unsigned long long)t, raw[0], raw[1], raw[2],
+            mot.bias.bias[0], mot.bias.bias[1], mot.bias.bias[2], mot.gyro[0], mot.gyro[1], mot.gyro[2], mot.accel[0], mot.accel[1],
+            mot.accel[2]);
+    for (int i = 0; i < 9; i++) fprintf(f, ",%.6f", mot.dir[i]);
+    fprintf(f, ",%d,%d,%d\n", renhdrum_ct_state(), pad ? SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) : 0,
+            g_settings.motion_gyro_sens);
+    if (++n % 100 == 0) fflush(f);
 }
 
 static void motion_event(const SDL_GamepadSensorEvent *e) {
@@ -1112,19 +1205,25 @@ static void motion_event(const SDL_GamepadSensorEvent *e) {
         float g[3] = {e->data[0], -e->data[2], e->data[1]};  // rad/s
         for (int i = 0; i < 3; i++) mot.gyro[i] = fmaxf(-5.0f, fminf(5.0f, g[i] / TURN));
         uint64_t host_now = plat_now_ns();
-        motion_bias_sample(&mot.bias, mot.accel, mot.gyro, host_now < mot.gate.settle_until_ns, host_now);
+        const float raw[3] = {mot.gyro[0], mot.gyro[1], mot.gyro[2]};
+        motion_bias_sample(&mot.bias, mot.accel, mot.gyro, true, host_now);
         if (mot.calibrate_until_ns && host_now >= mot.calibrate_until_ns) {  // (Calibrate gyro: the learned offset kept)
             mot.calibrate_until_ns = 0;
-            memcpy(g_settings.motion_gyro_bias, mot.bias.bias, sizeof mot.bias.bias);
-            mot.calibrated = true;
+            mot.calibrated = mot.bias.learned > 0;
+            if (mot.calibrated) memcpy(g_settings.motion_gyro_bias, mot.bias.bias, sizeof mot.bias.bias);
+            else {  // (it wasn't lying still: the offset kept before stays)
+                memcpy(mot.bias.bias, g_settings.motion_gyro_bias, sizeof mot.bias.bias);
+                LOG("[input] motion: calibration: the controller wasn't still\n");
+            }
             LOG("[input] motion: gyro calibrated, offset %.4f %.4f %.4f turns/s\n", mot.bias.bias[0], mot.bias.bias[1],
                 mot.bias.bias[2]);
         }
+        bool steady = gyro_steady(mot.gyro, e->sensor_timestamp, host_now);
         // (#53) Invert gyro X / Y: pitch (tilting forward / back: the Switch's x) and yaw (turning: its z) the other way
         if (g_settings.motion_invert_x) mot.gyro[0] = -mot.gyro[0];
         if (g_settings.motion_invert_y) mot.gyro[2] = -mot.gyro[2];
         // a controller at rest reports 0 (the noise left after the offset, under 0.007 turns/s: as Switch emulators)
-        if (mot.gyro[0] * mot.gyro[0] + mot.gyro[1] * mot.gyro[1] + mot.gyro[2] * mot.gyro[2] < 0.007f * 0.007f)
+        if (!steady && mot.gyro[0] * mot.gyro[0] + mot.gyro[1] * mot.gyro[1] + mot.gyro[2] * mot.gyro[2] < 0.007f * 0.007f)
             memset(mot.gyro, 0, sizeof mot.gyro);
         // Gyro sensitivity (Controls, #107): the turn rates the game gets, so aiming with motion turns more or less
         if (g_settings.motion_gyro_sens != 100)
@@ -1136,31 +1235,12 @@ static void motion_event(const SDL_GamepadSensorEvent *e) {
             float dt = (float)(t - mot.gyro_ns) / 1e9f;
             float w[3] = {mot.gyro[0] * TURN, mot.gyro[1] * TURN, mot.gyro[2] * TURN};  // rad/s
             for (int i = 0; i < 3; i++) mot.angle[i] += mot.gyro[i] * dt;
-            // Orientation drift corrected by gravity (a Mahony filter, proportional only): where the orientation says
-            // gravity is, in the controller's axes (R^T (0, 0, -1): -the third row), against where the accelerometer
-            // feels it; their cross product turns the orientation towards it. Only while the controller is about still
-            // (turning under 0.03 turns a second) and the accelerometer reads gravity alone (1 G within 10%): a turn's own
-            // acceleration read as a tilt pulled Captain Toad's gyro cursor down while it moved, and the integral term
-            // (0.005, unbounded while the error stayed over 0.05) kept turning it after the controller stopped.
-            // CTOAD_MOTION_GRAVITY=<gain>: the gain (0.1; 0: none).
-            static float kp = -1;
-            if (kp < 0) {
-                const char *e = getenv("CTOAD_MOTION_GRAVITY");
-                kp = e ? (float)atof(e) : 0.1f;
-                if (kp < 0) kp = 0;
-            }
-            float an = sqrtf(mot.accel[0] * mot.accel[0] + mot.accel[1] * mot.accel[1] + mot.accel[2] * mot.accel[2]);
-            float wn = mot.gyro[0] * mot.gyro[0] + mot.gyro[1] * mot.gyro[1] + mot.gyro[2] * mot.gyro[2];
-            if (kp > 0 && an > 0.9f && an < 1.1f && wn < 0.03f * 0.03f) {
-                float a[3] = {mot.accel[0] / an, mot.accel[1] / an, mot.accel[2] / an};
-                float v[3] = {-mot.dir[6], -mot.dir[7], -mot.dir[8]};
-                float err[3] = {a[1] * v[2] - a[2] * v[1], a[2] * v[0] - a[0] * v[2], a[0] * v[1] - a[1] * v[0]};
-                for (int i = 0; i < 3; i++) w[i] += kp * err[i];
-            }
+            gravity_correct(w, mot.dir, mot.accel, mot.gyro, &mot.align);
             for (int i = 0; i < 3; i++) w[i] *= dt;
             rotate_dir(mot.dir, w);
         }
         mot.gyro_ns = t;
+        gyro_log(t, raw);
         // the 200 Hz history at the sensor's clock: the states due up to this sample, with what it reads
         if (!mot.tick_sensor_ns || t < mot.tick_sensor_ns - MOTION_TICK_NS || t - mot.tick_sensor_ns > 100000000ull)
             mot.tick_sensor_ns = t;
@@ -1192,6 +1272,7 @@ static void motion_event(const SDL_GamepadSensorEvent *e) {
 static struct {
     pthread_mutex_t lock;
     bool on, has_gyro;
+    int align;  // (gravity_correct)
     float accel[3], gyro[3], angle[3], dir[9];
     uint64_t gyro_ns;
     int64_t sampling;
@@ -1204,6 +1285,7 @@ void input_p2_motion_reset(bool accel, bool gyro) {
     memset(mot2.gyro, 0, sizeof mot2.gyro), memset(mot2.angle, 0, sizeof mot2.angle);
     static const float id[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     memcpy(mot2.dir, id, sizeof id);
+    mot2.align = GRAVITY_ALIGN;
     mot2.gyro_ns = 0;
     memset(&mot2.bias, 0, sizeof mot2.bias);
     pthread_mutex_unlock(&mot2.lock);
@@ -1237,15 +1319,7 @@ void input_p2_motion_event(const SDL_GamepadSensorEvent *e) {
             float dt = (float)(t - mot2.gyro_ns) / 1e9f;
             float w[3] = {mot2.gyro[0] * TURN, mot2.gyro[1] * TURN, mot2.gyro[2] * TURN};
             for (int i = 0; i < 3; i++) mot2.angle[i] += mot2.gyro[i] * dt;
-            // (the gravity correction of motion_event, while about still)
-            float an = sqrtf(mot2.accel[0] * mot2.accel[0] + mot2.accel[1] * mot2.accel[1] + mot2.accel[2] * mot2.accel[2]);
-            float wn = mot2.gyro[0] * mot2.gyro[0] + mot2.gyro[1] * mot2.gyro[1] + mot2.gyro[2] * mot2.gyro[2];
-            if (an > 0.9f && an < 1.1f && wn < 0.03f * 0.03f) {
-                float a[3] = {mot2.accel[0] / an, mot2.accel[1] / an, mot2.accel[2] / an};
-                float v[3] = {-mot2.dir[6], -mot2.dir[7], -mot2.dir[8]};
-                float err[3] = {a[1] * v[2] - a[2] * v[1], a[2] * v[0] - a[0] * v[2], a[0] * v[1] - a[1] * v[0]};
-                for (int i = 0; i < 3; i++) w[i] += 0.1f * err[i];
-            }
+            gravity_correct(w, mot2.dir, mot2.accel, mot2.gyro, &mot2.align);
             for (int i = 0; i < 3; i++) w[i] *= dt;
             rotate_dir(mot2.dir, w);
         }
