@@ -76,7 +76,6 @@ Settings g_settings = {
     .down_pad = -1, .down_key = 0, .controller_style = 0,      // (no key by default)
     .spin_pad = -1, .spin_key = 21,   // (SDL_SCANCODE_R: free in the default keyboard layout)
     .shot_pad = -1, .shot_key = 69,   // (SDL_SCANCODE_F12)
-    .walk_pad = -1, .walk_key = 225, .walk_speed = 30,  // (SDL_SCANCODE_LSHIFT: as emulators do; settings_load drops it if the player's own keys use it)
     .mouse_camera = true,
     .mouse_menus = true,
     .touchpad_cursor = true,
@@ -298,7 +297,6 @@ void settings_load(void) {
     if (!f) return;
     char line[700];
     bool mouse_vertical_set = false;
-    bool walk_key_saved = false;  // (the file has the walk modifier's key: the player has been through its binding)
     while (fgets(line, sizeof line, f)) {
         char key[64];
         char val[600];  // (a mod's folder can be long)
@@ -383,10 +381,6 @@ void settings_load(void) {
         else if (!strcmp(key, "spin_key")) { int v = atoi(val); g_settings.spin_key = v >= 0 && v < 1024 ? v : 0; }
         else if (!strcmp(key, "shot_pad")) { int v = atoi(val); g_settings.shot_pad = v >= -1 && v < 64 ? v : -1; }
         else if (!strcmp(key, "shot_key")) { int v = atoi(val); g_settings.shot_key = v >= 0 && v < 1024 ? v : 0; }
-        else if (!strcmp(key, "walk_pad")) { int v = atoi(val); g_settings.walk_pad = v >= -1 && v < 64 ? v : -1; }
-        else if (!strcmp(key, "walk_key")) { int v = atoi(val); g_settings.walk_key = v >= 0 && v < 1024 ? v : 0; walk_key_saved = true; }
-        else if (!strcmp(key, "walk_mode")) g_settings.walk_mode = atoi(val) != 0;
-        else if (!strcmp(key, "walk_speed")) g_settings.walk_speed = atoi(val) < 15 ? 15 : atoi(val) > 90 ? 90 : atoi(val);
         else if (!strcmp(key, "amiibo")) g_settings.amiibo = atoi(val) < 0 ? 0 : atoi(val);
         else if (!strcmp(key, "mouse_smoothing")) g_settings.mouse_smoothing = atoi(val) < 0 ? 0 : atoi(val) > 90 ? 90 : atoi(val);
         else if (!strcmp(key, "motion_shake_threshold")) g_settings.motion_shake_threshold = atoi(val) < 0 ? 0 : atoi(val) > 20 ? 20 : atoi(val);
@@ -541,11 +535,6 @@ void settings_load(void) {
         else bind_settings_load(key, val);  // bind_pad_* / bind_key_*: runtime/hle/bindings.c (others: ignored)
     }
     fclose(f);
-    // A settings file from before the walk modifier: its default key (Left Shift) must not take the key from a game
-    // input the player bound to it - an extra action's key no longer presses its game button (bind_action_owns_key).
-    if (!walk_key_saved)
-        for (int i = 0; i < BIND_KEY_COUNT; i++)
-            if (g_bind_key[i] == g_settings.walk_key) g_settings.walk_key = 0;
     if (g_settings.volume < 0) g_settings.volume = 0;
     if (g_settings.volume > 2) g_settings.volume = 2;
     settings_aniso_at_start();  // (latched now: the menu's changes apply at the next start)
@@ -595,8 +584,6 @@ void settings_save(void) {
     fprintf(f, "up_pad = %d\nup_key = %d\n", g_settings.up_pad, g_settings.up_key);
     fprintf(f, "down_pad = %d\ndown_key = %d\ncontroller_style = %d\n", g_settings.down_pad, g_settings.down_key,
             g_settings.controller_style);
-    fprintf(f, "walk_pad = %d\nwalk_key = %d\nwalk_mode = %d\nwalk_speed = %d\n", g_settings.walk_pad, g_settings.walk_key,
-            g_settings.walk_mode, g_settings.walk_speed);
     fprintf(f, "mouse_smoothing = %d\n", g_settings.mouse_smoothing);
     fprintf(f, "amiibo = %d\n", g_settings.amiibo);
     fprintf(f, "motion_blur = %d\n", g_settings.motion_blur);
@@ -761,7 +748,6 @@ void settings_restore_controls(void) {
     DEF(motion); DEF(touchpad_cursor); DEF(cursor_aim); DEF(motion_invert_x); DEF(motion_invert_y); DEF(motion_gyro_sens); DEF(motion_shake_threshold);
     DEF(controller_style); DEF(dsu); DEF(rumble); DEF(rumble_strength); DEF(switch2);
     DEF(stick_deadzone_l); DEF(stick_deadzone_r); DEF(stick_range_l); DEF(stick_range_r);
-    DEF(walk_mode); DEF(walk_speed);
     DEF(amiibo);
     DEF(mouse_camera); DEF(mouse_menus); DEF(mouse_sensitivity); DEF(mouse_sensitivity_y); DEF(mouse_smoothing);
     DEF(mouse_invert_x); DEF(mouse_invert_y); DEF(prompts);
@@ -808,7 +794,6 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     memcpy(g_settings.motion_gyro_bias, keep.motion_gyro_bias, sizeof keep.motion_gyro_bias);
     KEEP(spin_pad); KEEP(spin_key); KEEP(shot_pad); KEEP(shot_key); KEEP(amiibo);
     KEEP(up_pad); KEEP(up_key); KEEP(down_pad); KEEP(down_key); KEEP(controller_style);
-    KEEP(walk_pad); KEEP(walk_key); KEEP(walk_mode); KEEP(walk_speed);
     KEEP(mouse_smoothing); KEEP(rumble); KEEP(rumble_strength); KEEP(switch2);
     KEEP(stick_deadzone_l); KEEP(stick_deadzone_r); KEEP(stick_range_l); KEEP(stick_range_r); KEEP(motion_gyro_sens);
     KEEP(dsu); KEEP(dsu_port); KEEP(dsu_slot);

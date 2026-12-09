@@ -491,10 +491,12 @@ ORIGINAL_WRAPPERS_BY_BUILD = {
     # and kp::isMultiPlayerMode - the minecart aimed with the cursor in one-player games (ct_is_multi); al::sendMsgTouchAssistTrig
     # - ZR pressed on something, for the R2 trigger (ct_touch_trig); al::GraphicsStressDirector::setQualityControlEnable - the
     # levels at the game's full resolution (ct_quality_control); GuideMessage::startAppear / startRestore - the tutorials'
-    # Joy-Con-and-ZR panel not shown with other icons than the Switch's (ct_guide_type)
+    # Joy-Con-and-ZR panel not shown with other icons than the Switch's (ct_guide_type); kp::isPadTriggerPlus - the cursor
+    # not re-centred on Plus while the mouse aims it (ct_plus_trig)
     '8f75c9b8b7ff69d9': {0x7000128bd0: 'ct_drc_diff_angle', 0x700027dfb0: 'ct_is_multi',
                          0x7000324f10: 'ct_touch_trig', 0x70002d73c0: 'ct_quality_control',
-                         0x70000cbfb0: 'ct_guide_type', 0x70000cbea0: 'ct_guide_type'},
+                         0x70000cbfb0: 'ct_guide_type', 0x70000cbea0: 'ct_guide_type',
+                         0x7000274f80: 'ct_plus_trig'},
 }
 
 

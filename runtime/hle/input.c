@@ -37,7 +37,6 @@ static _Atomic uint64_t key_buttons, pad_buttons;
 static _Atomic int32_t key_lx, key_ly, key_rx, key_ry, pad_lx, pad_ly, pad_rx, pad_ry;
 static uint8_t keys_down[BIND_KEY_CODE_COUNT];  // (keys, then the mouse buttons: input_bind.h)
 static _Atomic bool shake_pad_down;  // (the shake button: event thread -> hid_sixaxis_states)
-static _Atomic bool walk_pad_down;   // (the walk modifier's controller button, held: event thread -> fill_state)
 static _Atomic bool shot_pad_pressed, shot_key_pressed;  // (the screenshot's button / key pressed: -> fill_state)
 static SDL_Gamepad *pad;
 // ---- The Steam Deck's gyro with Steam Input on (#68, #89, #100). Steam gives the game its virtual controller
@@ -1559,16 +1558,6 @@ void input_handle_event(const SDL_Event *e) {
             }
             atomic_store(&shake_pad_down, down);
         }
-        {   // the walk modifier's button (Controls: "Walk (hold)"), the same way: a trigger counts past a half pull
-            int b = g_settings.walk_pad;
-            bool down = false;
-            if (pad && b >= 0) {
-                if (b == PADB_LTRIGGER) down = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000;
-                else if (b == PADB_RTRIGGER) down = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000;
-                else if (b < SDL_GAMEPAD_BUTTON_COUNT) down = SDL_GetGamepadButton(pad, (SDL_GamepadButton)b);
-            }
-            atomic_store(&walk_pad_down, down);
-        }
         break;
     case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN: case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION: case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
         touchpad_event(e);
@@ -1939,24 +1928,18 @@ extern bool menu_input_captured(void);  // runtime/ui/menu.mm: overlay menu or n
 // under the mouse) - the game re-centres it with the right stick's click (DrcAssistDirector::update:
 // kp::isPadTriggerRightStick, the cursor always shown), so that click doesn't reach the game while the mouse aims it
 // (the keyboard and mouse in use, or the cursor still where the mouse left it). Not in first person (the minecart).
-static uint64_t ct_no_recentre(uint64_t b) {
+// Plus re-centres it as well, but Plus also pauses: captain_toad.c ct_plus_trig answers no to that one check instead.
+bool input_ct_no_recentre(void) {
     extern bool ct_cursor_mouse_placed(void);
-    if (ct_touch_mode() && !ct_first_person() && (atomic_load(&kbm_last) || ct_cursor_mouse_placed())) b &= ~(1ull << BIND_RSTICK);
+    return ct_touch_mode() && !ct_first_person() && (atomic_load(&kbm_last) || ct_cursor_mouse_placed());
+}
+static uint64_t ct_no_recentre(uint64_t b) {
+    if (input_ct_no_recentre()) b &= ~(1ull << BIND_RSTICK);
     return b;
 }
 uint64_t input_buttons_now(void) { return ct_no_recentre((menu_input_captured() ? 0 : key_buttons | pad_buttons | ct_pointer_buttons()) | script_buttons); }
 
 static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }
-
-// The walk modifier (#196, Controls "Walk (hold)"): while its key or button is held the left stick may reach only
-// walk_speed percent of a full tilt - a key is all or nothing, so without it the character can only run. The cap is on the
-// stick's length, not on each axis: a keyboard's diagonal (both axes at full tilt, length 1.41) then walks as slowly as
-// a straight line, and a controller's stick keeps its direction and its finer steps below the cap.
-static void walk_cap(int32_t *x, int32_t *y) {
-    float cap = (float)g_settings.walk_speed / 100.0f * 32767.0f, len = hypotf((float)*x, (float)*y);
-    if (len <= cap) return;
-    *x = (int32_t)lroundf((float)*x * cap / len), *y = (int32_t)lroundf((float)*y * cap / len);
-}
 
 // Screenshot (Controls: "Screenshot"): the window's next picture (game, HUD and anything over it) saved as
 // screenshots/Captain Toad <date> <time>.png in the game's folder. The present saves it (nvn/vulkan/device.c).
@@ -2057,16 +2040,7 @@ static void fill_state_raw(Cpu *c) {
     // The screenshot (Controls: "Screenshot", #123): the window's next picture as a PNG.
     if (atomic_exchange(&shot_pad_pressed, false) | atomic_exchange(&shot_key_pressed, false)) input_screenshot();
     int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx) + script_lx), ly = clamp_axis((menu ? 0 : key_ly + pad_ly) + script_ly);
-    // The walk modifier (Controls, "Walk modifier"). Hold to walk: the limit applies while its key or button is held. Hold
-    // to run: it applies unless that is held - and only once a key or button is set, or nothing could lift it. The
-    // stick-direction buttons below (the game's menus read them) still see the stick as it was pushed, so a limit never
-    // locks the menus.
-    int32_t dir_lx = lx, dir_ly = ly;
-    {
-        bool held = bound_key(g_settings.walk_key) || atomic_load(&walk_pad_down);
-        bool set = g_settings.walk_key > 0 || g_settings.walk_pad >= 0;
-        if (!menu && (g_settings.walk_mode ? set && !held : held)) walk_cap(&lx, &ly);
-    }
+    int32_t dir_lx = lx, dir_ly = ly;  // (the stick-direction buttons below: the game's menus read them)
     int32_t mrx = 0, mry = 0;
     mouse_stick(&mrx, &mry);  // (sampled even under a menu: its movement there is dropped, not saved up)
     {   // CTOAD_LOG_MOUSE=1: the mouse's right stick as the game reads it

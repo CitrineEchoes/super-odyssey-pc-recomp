@@ -481,6 +481,22 @@ void ct_is_multi(Cpu *c, GuestFn original) {
             return;
         }
 }
+// The cursor's re-centre on Plus (DrcAssistDirector::update: kp::isPadTriggerPlus while the cursor is always shown) not
+// done while the mouse aims player 1's cursor (owner 2026-12-09: Enter, the keyboard's Plus, tried to centre it). Plus
+// still pauses: StageScene::exePlay's own check is left alone. Wrapped by the generator (direct calls).
+void ct_plus_trig(Cpu *c, GuestFn original) {
+    extern bool input_ct_no_recentre(void);
+    uint64_t ret = c->x[30];
+    int32_t port = (int32_t)c->x[0];
+    original(c);
+    if (!(c->x[0] & 1) || !ct_main_base || ret - ct_main_base != 0x127cc8 || !input_ct_no_recentre()) return;
+    if (fn_main_port) {
+        guest_call(c, fn_main_port);  // (only player 1's cursor)
+        c->x[30] = ret;
+        if ((int32_t)c->x[0] != port) { c->x[0] = 1; return; }
+    }
+    c->x[0] = 0;
+}
 void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     extern bool input_ct_mouse_cursor(float *u, float *v);
     extern bool input_ct_touchpad(float *dx, float *dy);

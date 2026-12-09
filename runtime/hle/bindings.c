@@ -136,15 +136,15 @@ static void result(int kind, int dev, int slot, int other) {
 // ------------------------------------------------------------------ extra actions (shake, spin throw, screenshot)
 int *bind_action_pad(int act) {
     return act == BIND_ACT_SHAKE ? &g_settings.motion_shake_pad : act == BIND_ACT_SPIN ? &g_settings.spin_pad
-         : act == BIND_ACT_SHOT ? &g_settings.shot_pad : act == BIND_ACT_WALK ? &g_settings.walk_pad : act == BIND_ACT_UP ? &g_settings.up_pad : act == BIND_ACT_DOWN ? &g_settings.down_pad : NULL;
+         : act == BIND_ACT_SHOT ? &g_settings.shot_pad : act == BIND_ACT_UP ? &g_settings.up_pad : act == BIND_ACT_DOWN ? &g_settings.down_pad : NULL;
 }
 int *bind_action_key(int act) {
     return act == BIND_ACT_SHAKE ? &g_settings.motion_shake_key : act == BIND_ACT_SPIN ? &g_settings.spin_key
-         : act == BIND_ACT_SHOT ? &g_settings.shot_key : act == BIND_ACT_WALK ? &g_settings.walk_key : act == BIND_ACT_UP ? &g_settings.up_key : act == BIND_ACT_DOWN ? &g_settings.down_key : NULL;
+         : act == BIND_ACT_SHOT ? &g_settings.shot_key : act == BIND_ACT_UP ? &g_settings.up_key : act == BIND_ACT_DOWN ? &g_settings.down_key : NULL;
 }
 const char *bind_action_name(int act) {
     return act == BIND_ACT_SHAKE ? "Shake" : act == BIND_ACT_SPIN ? "Spin throw" : act == BIND_ACT_SHOT ? "Screenshot"
-         : act == BIND_ACT_WALK ? "Walk modifier" : act == BIND_ACT_UP ? "Up throw" : act == BIND_ACT_DOWN ? "Down throw" : "?";
+         : act == BIND_ACT_UP ? "Up throw" : act == BIND_ACT_DOWN ? "Down throw" : "?";
 }
 bool bind_action_owns_pad(int host) {
     for (int a = 0; a < BIND_ACT_COUNT; a++) if (host >= 0 && *bind_action_pad(a) == host) return true;
@@ -201,6 +201,16 @@ static void assign(int dev, int slot, int host) {
     int n = dev == BIND_DEV_PAD ? BIND_PAD_COUNT : BIND_KEY_COUNT, other = -1;
     for (int i = 0; i < n; i++)
         if (i != slot && t[i] == host) { other = i; t[i] = dev == BIND_DEV_PAD ? -1 : 0; }
+    // (an extra action on it loses it too: an action's key or button doesn't reach the game, so the input just bound
+    // did nothing)
+    for (int a = 0; a < BIND_ACT_COUNT; a++) {
+        int *h = dev == BIND_DEV_PAD ? bind_action_pad(a) : bind_action_key(a);
+        if (*h == host && host > (dev == BIND_DEV_PAD ? -1 : 0)) {
+            *h = dev == BIND_DEV_PAD ? -1 : 0;
+            LOG("[input] %s %s taken from %s, now unassigned\n", dev == BIND_DEV_PAD ? "button" : "key",
+                dev == BIND_DEV_PAD ? k_pad_ini[host] : bind_key_label(host), bind_action_name(a));
+        }
+    }
     t[slot] = (int16_t)host;
     LOG("[input] %s %s -> %s%s%s%s\n", dev == BIND_DEV_PAD ? "controller" : "keyboard", k_names[slot],
         dev == BIND_DEV_PAD ? k_pad_ini[host] : bind_key_label(host), other >= 0 ? " (taken from " : "",
