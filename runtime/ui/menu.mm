@@ -725,7 +725,15 @@ void menu_apply_window_requests(void *win) {
             int lines = height ? height : desktop->h;
             float hz = g_settings.refresh_rate > 0 ? (float)g_settings.refresh_rate : desktop->refresh_rate;
             if (g_settings.refresh_rate == 0) hz = smooth_rate(display, width, lines, desktop->refresh_rate);
-            if (SDL_GetClosestFullscreenDisplayMode(display, width, lines, hz, true, &selected)) exclusive = &selected;
+            // Desktop: the monitor's own pixels. With display scaling (Wayland 166%: desktop 1536 x 960 at density 1.67)
+            // the closest to the desktop's size in points was the scaled mode, and the game rendered at 1536 x 864 under
+            // a label of 2560 x 1600 (owner 2026-12-08); the mode of the desktop's pixel size at density 1 instead
+            float dpd = desktop->pixel_density > 0 ? desktop->pixel_density : 1;
+            if (!height && dpd != 1 &&
+                SDL_GetClosestFullscreenDisplayMode(display, (int)lroundf(desktop->w * dpd), (int)lroundf(desktop->h * dpd), hz,
+                                                    false, &selected))
+                exclusive = &selected;
+            else if (SDL_GetClosestFullscreenDisplayMode(display, width, lines, hz, true, &selected)) exclusive = &selected;
         }
         applied = (mode != EXCLUSIVE_FULLSCREEN || exclusive) &&
                   SDL_SetWindowFullscreenMode(w, exclusive) && SDL_SetWindowFullscreen(w, true);
