@@ -214,6 +214,63 @@ static void drawer(Cpu *c, int i) {
 D(0) D(1) D(2) D(3) D(4) D(5) D(6) D(7) D(8)
 static const HostFn drawer_hooks[DRAWERS] = {drawer_0, drawer_1, drawer_2, drawer_3, drawer_4, drawer_5, drawer_6, drawer_7, drawer_8};
 
+// ---- the transitions' masks (the circle, crown and star a level opens and closes with): 2D windows drawn 3 times their
+// size (the game over's 2 x 1) whose size the animation changes at each tick, by up to 7% of the picture's width at the
+// end - steps, next to a camera that moves at every image (owner 2026-12-09). Each image gets the size in between; the
+// other layouts stay at the ticks. nn::ui2d::Window::Calculate(window, ...), for every image: +0x48 scale, +0x50 size.
+#define MASK_JUMP 250.0f  // changed by more than this in a tick: another animation began (theirs: up to ~150)
+static struct { uint64_t pane; uint32_t tick; float prev[2], curr[2]; } masks[32];
+static GuestFn original_window;
+static void window_between(Cpu *c) {
+    uint64_t self = c->x[0];
+    if (!active || !ptr_ok(self, 0x58)) { original_window(c); return; }
+    float *scale = GF(self + 0x48), *size = GF(self + 0x50);
+    if (!(scale[0] >= 2.5f && scale[1] >= 2.5f) && !(scale[0] == 2 && scale[1] == 1)) { original_window(c); return; }
+    int i = 0, old = 0;
+    for (; i < 32 && masks[i].pane != self; i++)
+        if (masks[i].tick < masks[old].tick) old = i;
+    if (i == 32) i = old, masks[i].pane = self, masks[i].tick = 0;
+    if (masks[i].tick != tick_no) {  // the first image since the tick
+        bool next = masks[i].tick && masks[i].tick + 1 == tick_no && fabsf(size[0] - masks[i].curr[0]) < MASK_JUMP &&
+                    fabsf(size[1] - masks[i].curr[1]) < 2 * MASK_JUMP;
+        for (int k = 0; k < 2; k++) masks[i].prev[k] = next ? masks[i].curr[k] : size[k], masks[i].curr[k] = size[k];
+        masks[i].tick = tick_no;
+    }
+    float keep[2] = {size[0], size[1]};
+    for (int k = 0; k < 2; k++) size[k] = masks[i].prev[k] + (masks[i].curr[k] - masks[i].prev[k]) * alpha;
+    original_window(c);
+    size[0] = keep[0], size[1] = keep[1];
+}
+
+// ---- the title's book: the layout SeasonSelect's pane "Book", parked at x 1080 - just out of a 16:9 picture - until the
+// animation AppearBoot slides it to 0 in 12 ticks. In a wider picture it stood in plain sight, still, all through the
+// logo: its place is moved out with the picture's edge, and it slides in from there, at every image (owner 2026-12-09).
+// nn::ui2d::Pane::Calculate(pane, ...): +0x30 translation, +0x58 flags (0x10: its matrix to be made again), +0xB0 name.
+static GuestFn original_pane;
+static void book_calculate(Cpu *c) {
+    extern float ct_wide_shape(void);
+    static struct { uint64_t pane; uint32_t tick; float prev, curr; } book;  // (pane: 0 until one is seen parked)
+    uint64_t self = c->x[0];
+    if (!ptr_ok(self, 0xC8) || memcmp((void *)(uintptr_t)(self + 0xB0), "Book", 5)) { original_pane(c); return; }
+    float *x = GF(self + 0x30), keep = *x, at = keep, k = ct_wide_shape();
+    // (only this one is ever at 1080: other layouts have a "Book" too, WipeOpening's at 204. Let go of once it is in place)
+    if (fabsf(keep - 1080) < 0.5f && book.pane != self) book.pane = self, book.tick = tick_no, book.prev = book.curr = keep;
+    if (book.pane != self) { original_pane(c); return; }
+    if (active) {
+        if (book.tick != tick_no) {
+            bool next = book.tick + 1 == tick_no && fabsf(keep - book.curr) < 300;
+            book.prev = next ? book.curr : keep, book.curr = keep, book.tick = tick_no;
+        }
+        at = book.prev + (book.curr - book.prev) * alpha;
+    }
+    if (k > 1 && at > 0) at *= 1 + 640 * (k - 1) / 1080;
+    *(uint8_t *)(uintptr_t)(self + 0x58) |= 0x10;
+    *x = at;
+    original_pane(c);
+    *x = keep;
+    if (keep == 0 && at == 0) book.pane = 0;
+}
+
 // ---- the frame
 static GuestFn original_frame, original_movement, original_controllers;
 static uint64_t st_ns, st_frames, st_ticks, st_wait;
@@ -304,6 +361,7 @@ static void movement(Cpu *c) {
 void ct_fps_boot(void) {
     active = false, tick = true, last_ns = last_scene = last_kit = 0, nplaced = 0;
     memset(cams, 0, sizeof cams);
+    memset(masks, 0, sizeof masks);
     models_forget();
     fn_pre_draw = loader_find_symbol("_ZN2al12LiveActorKit15preDrawGraphicsEv");
     fn_skeleton = loader_find_symbol("_ZN2nn3g3d8ModelObj17CalculateSkeletonEi");
@@ -319,6 +377,12 @@ void ct_fps_boot(void) {
         hle_override(k, controllers, "Captain Toad frame rate: the controllers once a tick");
         for (int i = 0; i < DRAWERS; i++) hle_override(d[i], drawer_hooks[i], "Captain Toad frame rate: models between ticks");
     }
+    uint64_t w = loader_find_symbol("_ZN2nn4ui2d6Window9CalculateERNS0_8DrawInfoERNS0_4Pane16CalculateContextEb");
+    if (ok && w && (original_window = dispatch_lookup(w)))
+        hle_override(w, window_between, "Captain Toad frame rate: the transitions' masks between ticks");
+    else LOG("[ct] frame rate: the transitions' masks stay at 60 a second\n");
+    uint64_t b = loader_find_symbol("_ZN2nn4ui2d4Pane9CalculateERNS0_8DrawInfoERNS1_16CalculateContextEb");
+    if (b && (original_pane = dispatch_lookup(b))) hle_override(b, book_calculate, "Captain Toad picture shape: the title's book");
     hooks_ok = ok;
     LOG("[ct] hooks: frame rates above 60 %s\n", ok ? "on" : "off (a function is missing)");
 }

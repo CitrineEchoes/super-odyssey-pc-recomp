@@ -9452,15 +9452,17 @@ static uint64_t prof_tp_;
 // (wide screen, draw_) A layout pane that covers the screen: its ui2d vertex uniforms (560 bytes: the projection in
 // floats 0-15, the pane's model-view rows 16-27, its rect 132-135: width, height, left, top; y up) put it across all
 // of the 16:9 screen's -640..640 (a background band, a dimmer, a fade, a captured image), or magnify it 2.5 times or
-// more: the scene transitions' masks (a hole and the black around it, 5 panes scaled about 3 times: stretched
-// together, each alone wouldn't cover the sides; the HUD itself is never above 1).
+// more: the scene transitions' masks (a hole and the black around it, 5 panes scaled about 3 times: each alone
+// wouldn't cover the sides; the HUD itself is never above 1) - those ui2d_mask_scale's, not stretched: the hole is round.
 // tall (optional): it also covers the 16:9 screen's whole height (-360..360) - a background, not a band across it
 static float ui2d_ylo, ui2d_yhi;  // (the last pane ui2d_covers_screen found across the screen: its bottom and top, -360..360)
+static bool ui2d_is_pane(const float *u, uint64_t size) {
+    return u && size == 560 && u[0] > 0 && u[1] == 0 && u[2] == 0 && u[14] == -1 && u[12] == 0 && u[13] == 0;  // (layouts' perspective)
+}
 static bool ui2d_covers_screen(const float *u, uint64_t size, bool *tall) {
     if (tall) *tall = false;
     ui2d_ylo = ui2d_yhi = 0;
-    if (!u || size != 560) return false;
-    if (!(u[0] > 0) || u[1] != 0 || u[2] != 0 || u[14] != -1 || u[12] != 0 || u[13] != 0) return false;  // (layouts' perspective)
+    if (!ui2d_is_pane(u, size)) return false;
     float w = u[132], h = u[133], l = u[134], t = u[135];
     if (!(w > 0) || !(h > 0) || !(w < 1e5f) || !(h < 1e5f)) return false;
     if (hypotf(u[16], u[20]) >= 2.5f || hypotf(u[17], u[21]) >= 2.5f) { if (tall) *tall = true; return true; }
@@ -9472,6 +9474,63 @@ static bool ui2d_covers_screen(const float *u, uint64_t size, bool *tall) {
     if (tall) *tall = ylo <= -359.0f && yhi >= 359.0f;
     ui2d_ylo = ylo, ui2d_yhi = yhi;
     return lo <= -639.0f && hi >= 639.0f;
+}
+
+// (wide screen, draw_) A transition's mask in a picture of another shape (q: its aspect / 16:9): how much larger its
+// panes are drawn, the same across and down so that the hole keeps its shape (stretched, the circle was an oval), about
+// the pane's own centre (*fx, *fy: 0..1 of the picture), where the game put the hole. Just enough to cover the picture:
+// Captain Toad's masks are windows of 512 units or more (512: closed) times their scale, 3; the game over's (WipeMiss)
+// 800 x 1600 or more times 2 x 1, a scale no other pane of the game's layouts has. 0: the pane isn't one.
+static float ui2d_mask_scale(const float *u, float q, float *fx, float *fy) {
+    float sx = hypotf(u[16], u[20]), sy = hypotf(u[17], u[21]);
+    bool miss = fabsf(u[16] - 2) < 0.01f && fabsf(u[21] - 1) < 0.01f && fabsf(u[17]) < 0.01f && fabsf(u[20]) < 0.01f;
+    if (!miss && (!(sx >= 2.5f) || !(sy >= 2.5f))) return 0;
+    // (half of the outermost one, closed. A mask within it - the level's colour, 3 times 3 - is drawn larger by the same
+    // factor: it stops growing once out of a 16:9 picture, and in 32:9 stood still at 70% of the width, then went at once)
+    float hw = miss ? 800 : 256 * 3, hh = hw;
+    float lx = fmaxf(q, 1), ly = fmaxf(1 / q, 1);  // (the layouts' space: 1280 lx x 720 ly)
+    *fx = 0.5f + u[19] / (1280 * lx), *fy = 0.5f - u[23] / (720 * ly);
+    return fmaxf(1, fmaxf((640 * lx + fabsf(u[19])) / hw, (360 * ly + fabsf(u[23])) / hh));
+}
+
+// (a picture of another shape, draw_) The title's two pictures of the whole 16:9 screen with the logo's art in them
+// (Captain Toad's TitleLogo and WindowBoot: NyBGSky, NyWindowBoot): stretched as any background, the art was out of
+// shape, and didn't fit the logo's own pane over it. They are drawn in three slices: the middle, with all the art, in
+// its own shape; the sky on either side (above and below, in a narrower picture) stretched to the edge. No other layout
+// has an uncompressed 1280 x 720 texture (a captured picture has the target's scale, not 1).
+static bool ui2d_title_picture(const ShaderInfo *fi) {
+    for (int i = 0; i < fi->ntex && i < 64; i++) {
+        if (fi->tex[i].type != TEXTYPE_2D || tex_wh[1][i][0] != 1280 || tex_wh[1][i][1] != 720 || tex_sc[1][i][0] != 1 || tex_sc[1][i][1] != 1) continue;
+        NvnTexture *t = shader_texture_object(1, &fi->tex[i]);
+        if (t && (t->format == 0x25 || t->format == 0x37 || t->format == 0x38)) return true;
+    }
+    return false;
+}
+static struct { bool on; float x, y, w, h, zn, zf, q; } title_pic;  // (this draw's viewport, unstretched; the shape / 16:9)
+// Slice i (0..2) of it: the viewport and the scissor set. From layout fraction a..b to screen fraction A..B.
+static void title_picture_slice(int i) {
+    const float q = title_pic.q, l = q > 1 ? q : 1 / q, lo = q > 1 ? 0.31f : 0.02f, hi = q > 1 ? 0.74f : 0.965f;
+    float LO = 0.5f + (lo - 0.5f) / l, HI = 0.5f + (hi - 0.5f) / l;
+    float a = i == 0 ? 0 : i == 1 ? lo : hi, b = i == 0 ? lo : i == 1 ? hi : 1, A = i == 0 ? 0 : i == 1 ? LO : HI, B = i == 0 ? LO : i == 1 ? HI : 1;
+    // unstretched, fraction f of the picture is drawn at 0.5 + (f - 0.5) / l of the viewport: the viewport s times as large
+    float s = (B - A) / (b - a) * l, o = A - s * (0.5f + (a - 0.5f) / l);
+    float x = title_pic.x, y = title_pic.y, w = title_pic.w, h = title_pic.h;
+    VkRect2D r = scissor_rect();
+    int32_t c0, c1;
+    if (q > 1) {
+        c0 = (int32_t)lroundf(x + A * w), c1 = (int32_t)lroundf(x + B * w), x += o * w, w *= s;
+        int32_t e = r.offset.x + (int32_t)r.extent.width, n = r.offset.x > c0 ? r.offset.x : c0, m = e < c1 ? e : c1;
+        r.offset.x = n, r.extent.width = m > n ? (uint32_t)(m - n) : 0;
+    } else {
+        c0 = (int32_t)lroundf(y + A * h), c1 = (int32_t)lroundf(y + B * h), y += o * h, h *= s;
+        int32_t e = r.offset.y + (int32_t)r.extent.height, n = r.offset.y > c0 ? r.offset.y : c0, m = e < c1 ? e : c1;
+        r.offset.y = n, r.extent.height = m > n ? (uint32_t)(m - n) : 0;
+    }
+    if (!r.extent.width || !r.extent.height) r.offset = (VkOffset2D){0, 0}, r.extent = (VkExtent2D){0, 0};
+    set_viewport(x, y, w, h, title_pic.zn, title_pic.zf);
+    if (!ss_need(SS_SC, !memcmp(&r, &ss.sc, sizeof r))) return;
+    ss.sc = r;
+    D_scissor(dq_mode ? vk_cmd_raw() : vk_cmd(), &r);
 }
 
 // ---- repeated draws: copied instead of drawn again
@@ -10239,12 +10298,19 @@ have_pipe:
         // made shorter : a pane that covers the whole screen (a background) is stretched by the shape
         // vertically, covering the whole height again - not a band across it (the pause menu's footer: stretched, it
         // left its text above it).
-        float k = 1.0f, ky = 1.0f;
+        float k = 1.0f, ky = 1.0f, about_x = 0.5f, about_y = 0.5f;  // (stretched about this point of the picture)
+        title_pic.on = false;
         bool tall = false;
         int band = 0;
-        if ((pass_sx > pass_sy * 1.01f || pass_sy > pass_sx * 1.01f) &&
-            ui2d_covers_screen((const float *)(uintptr_t)st.ubuf[0][0].addr, st.ubuf[0][0].size, &tall)) {
-            if (pass_sx > pass_sy) k = pass_sx / pass_sy;
+        const float *pane = (const float *)(uintptr_t)st.ubuf[0][0].addr;
+        float mask = 0;
+        if ((pass_sx > pass_sy * 1.01f || pass_sy > pass_sx * 1.01f) && ui2d_is_pane(pane, st.ubuf[0][0].size) &&
+            (mask = ui2d_mask_scale(pane, pass_sx / pass_sy, &about_x, &about_y)) > 0) {
+            k = ky = mask;
+        } else if ((pass_sx > pass_sy * 1.01f || pass_sy > pass_sx * 1.01f) &&
+                   ui2d_covers_screen(pane, st.ubuf[0][0].size, &tall)) {
+            if (tall && ui2d_title_picture(pr->fi)) title_pic.on = true;
+            else if (pass_sx > pass_sy) k = pass_sx / pass_sy;
             else if (tall) ky = pass_sy / pass_sx;
             else if (ui2d_ylo <= -359.0f && ui2d_yhi < 200.0f) band = 1;   // (a band along the HUD's bottom edge)
             else if (ui2d_yhi >= 359.0f && ui2d_ylo > -200.0f) band = 2;   // (... its top edge)
@@ -10277,7 +10343,7 @@ have_pipe:
                 }
             }
         }
-        if (ui_mark && (pass_sx > pass_sy * 1.01f || pass_sy > pass_sx * 1.01f)) {  // (HUD position: Edges; a stretched pane stays)
+        if (ui_mark && !title_pic.on && (pass_sx > pass_sy * 1.01f || pass_sy > pass_sx * 1.01f)) {  // (HUD position: Edges; a stretched pane stays)
             float q = pass_sx / pass_sy, up = 0, shift = hud_edge_shift(q, &up);
             int pw, ph;
             pass_size(&pw, &ph);
@@ -10286,9 +10352,9 @@ have_pipe:
             if (up != 0 && ky <= 1.0f && !band) vp_oy -= up * ph * q / 720.0f;
         }
         float vx = vp[0] * vp_sx + vp_ox, vw = vp[2] * vp_sx;
-        if (k > 1.0f) { vx -= vw * (k - 1) / 2; vw *= k; }
+        if (k > 1.0f) { vx -= vw * (k - 1) * about_x; vw *= k; }
         float vy = vp[1] * vp_sy + vp_oy, vh = vp[3] * vp_sy;
-        if (ky > 1.0f) { vy -= vh * (ky - 1) / 2; vh *= ky; }
+        if (ky > 1.0f) { vy -= vh * (ky - 1) * about_y; vh *= ky; }
         // A band across the screen along the HUD's bottom or top edge (the button tutorials' dark strip, the pause menu's
         // footer) in a narrower target: the HUD is shorter than the screen there, and the band ended ~40 lines above the
         // bottom of a 1280x800 handheld's screen, the scene showing below it. Its inner edge stays where it is (next to its
@@ -10312,6 +10378,9 @@ have_pipe:
             vk_dlss_viewport_jitter(st.rt.depth->backend, renderer_present_count(), jitter);
 #endif
         set_viewport(vx + jitter[0], vy + jitter[1], vw, vh, zn, zf);
+        if (title_pic.on)
+            title_pic.x = vx, title_pic.y = vy, title_pic.w = vw, title_pic.h = vh, title_pic.zn = zn, title_pic.zf = zf,
+            title_pic.q = pass_sx / pass_sy;
         if (g_debug_frame) {
             VkRect2D sr = scissor_rect();
             LOG("[draw]   vp %.2f %.2f %.2f %.2f (stretch %.3f, fs hash %016llx) scissor %d %d %u %u | guest sc %d %d %d %d | pass %ux%u s %.4f %.4f\n",
@@ -10466,8 +10535,11 @@ have_pipe:
                       (unsigned long long)st.program->stages[0].code_addr, (unsigned long long)st.program->stages[1].code_addr,
                       use_index ? icount : count, inst, st.rt.ncolor, st.rt.ncolor && st.rt.color[0] ? st.rt.color[0]->width : 0,
                       st.rt.ncolor && st.rt.color[0] ? st.rt.color[0]->height : 0, st.rt.ncolor && st.rt.color[0] ? st.rt.color[0]->format : 0);
-    if (!use_index) D_draw(cb, count, inst, first, base_inst);
-    else D_draw_indexed(cb, icount, inst, 0, base_vertex, base_inst);
+    for (int i = 0; i < (title_pic.on ? 3 : 1); i++) {
+        if (title_pic.on) title_picture_slice(i);
+        if (!use_index) D_draw(cb, count, inst, first, base_inst);
+        else D_draw_indexed(cb, icount, inst, 0, base_vertex, base_inst);
+    }
     stat_draws++;
     if (k.write_mask[0]) pass_color_drawn = true;
     dbg_draws++;
