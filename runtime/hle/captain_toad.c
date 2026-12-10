@@ -398,13 +398,31 @@ static void stage_play(Cpu *c) {
 // executes: `ldr x0, [x1]; b exeX`, checked); the first one reached opens the menu and goes back to waiting as the
 // game does after its help (exeHelpEnd): the buttons' group (+0x148) reset with the same button selected, its cursor
 // reset and shown, the group valid, the Wait nerve (main + 0xfa7758).
+static bool vr_wait_ok;  // (the functions and the nerve below checked at boot)
 static uint64_t vr_group_fn[6], vr_set_nerve, vr_wait;  // (getSelectedButtonName, reset, select, cursor reset, showCursor, validate)
-static void vr_to_menu(Cpu *c) {
-    uint64_t self = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0, lr = c->x[30];
-    if (!guest_ptr(self, 0x150)) return;
-    extern void menu_open(void);
-    menu_open();
-    LOG("[ct] title menu: the VR button - the options menu instead\n");
+// The game presents its new buttons on a save that hasn't seen them: from its Wait state, by itself, it goes to the VR
+// one's nerve, then to the eShop one's (with the DLC, the DLC book's) - the two nerves taken over here, so a new save
+// opened the options menu and would have closed the game. No presentations (owner 2026-12-09): the save's "shown" flags
+// (VR; 2 players / eShop, DLC 1, DLC 2) are set as the title menu appears, as the game does after showing each.
+static uint64_t fn_data_holder, fn_vr_shown, fn_set_vr_shown, fn_msg_shown, fn_set_msg_shown;
+static bool welcomes_shown(Cpu *c, uint64_t self) {  // sets the flags; true: they were set already
+    if (!fn_data_holder) return true;
+    c->x[0] = self + 0x38;
+    guest_call(c, fn_data_holder);
+    uint64_t holder = c->x[0];
+    if (!guest_ptr(holder, 0x18)) return true;
+    c->x[0] = holder, guest_call(c, fn_vr_shown);
+    bool shown = c->x[0] & 1;
+    c->x[0] = holder, guest_call(c, fn_msg_shown);
+    shown &= c->x[0] & 1;
+    if (shown) return true;
+    c->x[0] = holder, guest_call(c, fn_set_vr_shown);
+    for (int k = 1; k <= 3; k++) c->x[0] = holder, c->x[1] = k, guest_call(c, fn_set_msg_shown);
+    LOG("[ct] title menu: a save that hasn't seen the new buttons' presentations - marked as seen\n");
+    return false;
+}
+static void season_back_to_wait(Cpu *c, uint64_t self) {
+    uint64_t lr = c->x[30];
     uint64_t group = *(uint64_t *)(uintptr_t)(self + 0x148);
     if (guest_ptr(group, 0x18)) {
         c->x[0] = group;
@@ -420,14 +438,30 @@ static void vr_to_menu(Cpu *c) {
     guest_call(c, vr_set_nerve);
     c->x[30] = lr;
 }
+static void vr_to_menu(Cpu *c) {
+    uint64_t self = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0, lr = c->x[30];
+    if (!guest_ptr(self, 0x150)) return;
+    if (welcomes_shown(c, self)) {  // (else the game came here by itself, the button not pressed)
+        extern void menu_open(void);
+        menu_open();
+        LOG("[ct] title menu: the VR button - the options menu instead\n");
+    }
+    season_back_to_wait(c, self);
+    c->x[30] = lr;
+}
 
 // The eShop button closes the game instead (owner 2026-12-09: at once, no question): its nerves - EShopWelcome the
 // first time, EShop after (the executes: main + 0xdc530 / 0xdc0a0, `ldr x0, [x1]; b exeX`; EShop opened the console's
 // shop applet and the game hung) - save the settings and ask the window to close.
 static void eshop_welcome(Cpu *c) {
-    (void)c;
     static bool sent;
     if (sent) return;
+    uint64_t self = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0, lr = c->x[30];
+    if (vr_wait_ok && guest_ptr(self, 0x150) && !welcomes_shown(c, self)) {  // (by itself, the button not pressed)
+        season_back_to_wait(c, self);
+        c->x[30] = lr;
+        return;
+    }
     sent = true;
     LOG("[ct] title menu: the eShop button - closing the game\n");
     settings_save();
@@ -444,6 +478,8 @@ static GuestFn original_season_appear;
 static uint64_t fn_get_button, season_base;  // (season_base: main's base)
 static void season_appear(Cpu *c) {
     uint64_t self = c->x[0], lr = c->x[30];
+    welcomes_shown(c, self);
+    c->x[0] = self, c->x[30] = lr;
     original_season_appear(c);
     uint64_t group = guest_ptr(self + 0x148, 8) ? *(uint64_t *)(uintptr_t)(self + 0x148) : 0;
     if (group) {
@@ -1385,8 +1421,15 @@ void ct_boot(void) {
                 wait_ok |= w && w[0] == 0xf9400020u && (w[1] >> 26) == 0x05 &&
                            a + 4 + (int64_t)((int32_t)(w[1] << 6) >> 6) * 4 == wexe;
             }
-            vr_ok &= wait_ok && vr_set_nerve && wexe;
+            vr_wait_ok = vr_ok &= wait_ok && vr_set_nerve && wexe;
         }
+        fn_vr_shown = loader_find_symbol("_ZN16GameDataFunction22isAlreadyShowVRWelcomeE22GameDataHolderAccessor");
+        fn_set_vr_shown = loader_find_symbol("_ZN16GameDataFunction16setShowVRWelcomeE20GameDataHolderWriter");
+        fn_msg_shown = loader_find_symbol("_ZN16GameDataFunction27isAlreadyShowWelcomeMessageE22GameDataHolderAccessor");
+        fn_set_msg_shown = loader_find_symbol("_ZN16GameDataFunction22setShownWelcomeMessageE20GameDataHolderWriterj");
+        if (fn_vr_shown && fn_set_vr_shown && fn_msg_shown && fn_set_msg_shown)
+            fn_data_holder = loader_find_symbol("_ZN16GameDataFunction20getGameDataHolderPtrEPKN2al18IUseSceneObjHolderE");
+        LOG("[ct] hooks: title menu presentations %s\n", fn_data_holder ? "off" : "as the game's");
         static const struct { uint32_t off; const char *exe; } vr_nerves[] = {
             {0xdc110, "_ZN12SeasonSelect12exeVRWelcomeEv"}, {0xdc5d0, "_ZN12SeasonSelect19exeVRWelcomeConfirmEv"},
             {0xdc270, "_ZN12SeasonSelect16exeConfirm2pToVREv"}, {0xdc440, "_ZN12SeasonSelect11exeVRUndockEv"},
