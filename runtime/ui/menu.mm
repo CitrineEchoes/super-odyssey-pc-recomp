@@ -1444,25 +1444,25 @@ static void tab_display(void) {
         }
     }
     {
-        static const int order[] = {ASPECT_16_9, ASPECT_FILL, ASPECT_16_10, ASPECT_21_9, ASPECT_32_9};
-        static const char *asp[] = {"16:9", "Match display", "16:10", "21:9", "32:9"};
-        int pos = 0;
+        static const int order[] = {ASPECT_FILL, ASPECT_16_9, ASPECT_16_10, ASPECT_21_9, ASPECT_32_9};  // (Match display first; 16:9 stays the default)
+        static const char *asp[] = {"Match display", "16:9", "16:10", "21:9", "32:9"};
+        int pos = 1;
         for (int i = 0; i < 5; i++) if (order[i] == g_settings.aspect) pos = i;
-        opt_choice("Aspect ratio", &pos, asp, 5, 0,
+        opt_choice("Aspect ratio", &pos, asp, 5, 1,
                    "The picture's shape. 16:9: the Switch's. Match display: your screen's own, without black bars. 16:10 shows more "
                    "above and below; 21:9 and 32:9 show more at the sides. Where your screen's shape is another, black bars fill the "
                    "rest. Changes at once.");
         g_settings.aspect = order[pos];
     }
     {   // (hle/ct_fps.c. Listed in order; the setting keeps its numbers: FPS_* in settings.h)
-        static const int order[] = {FPS_60, FPS_72, FPS_80, FPS_90, FPS_100, FPS_120, FPS_AUTO};
+        static const int order[] = {FPS_AUTO, FPS_60, FPS_72, FPS_80, FPS_90, FPS_100, FPS_120};  // (Match display first; 60 stays the default)
         static char autolab[48];
         snprintf(autolab, sizeof autolab, tr("Match display (%d FPS)"), settings_fps_hz(FPS_AUTO));
-        static const char *fps[] = {"60 FPS", "72 FPS", "80 FPS", "90 FPS", "100 FPS", "120 FPS", autolab};
-        int pos = 0;
+        static const char *fps[] = {autolab, "60 FPS", "72 FPS", "80 FPS", "90 FPS", "100 FPS", "120 FPS"};
+        int pos = 1;
         for (int i = 0; i < 7; i++) if (order[i] == g_settings.frame_rate) pos = i;
         opt_next_dropdown();
-        opt_choice("Frame rate", &pos, fps, 7, 0,
+        opt_choice("Frame rate", &pos, fps, 7, 1,
                    "How many images a second the game draws. Above 60, each one is drawn by the game with the camera and the "
                    "characters where they are in between; the game itself keeps its own speed. Your screen's refresh rate has "
                    "to be as high for you to see them all. Match display: the rate that suits your screen.");
