@@ -31,8 +31,8 @@ static inline int settings_display_height(int mode) {
 }
 // Anisotropic filtering of surface textures: ANISO_GAME keeps the level the game asks for, else 2x..16x
 enum { ANISO_GAME = 0 };
-// Frame rate: FPS_90 / FPS_120 draw 90 / 120 times a second with gameplay at its 60 (the Odyssey base's hooks, not ported); FPS_60
-// as on the Switch
+// Frame rate: the images a second, with gameplay at its 60 (hle/ct_fps.c); FPS_60 as on the Switch. The menu
+// offers 60 to 120 and the display's own (owner 2026-12-09)
 enum { FPS_60 = 0, FPS_90 = 1, FPS_120 = 2, FPS_72, FPS_100, FPS_144, FPS_165, FPS_180, FPS_240, FPS_80, FPS_AUTO, FPS_COUNT };  // (FPS_80: #239, a third of 240 Hz)
 int settings_fps_hz(int frame_rate);  // FPS_* -> frames per second (60, 90, 120, 72 ...; FPS_AUTO: from the display)
 int settings_game_hz(void);           // the chosen frame rate's frames per second

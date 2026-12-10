@@ -1442,6 +1442,20 @@ static void tab_display(void) {
             g_want_window_apply.store(true);
         }
     }
+    {   // (hle/ct_fps.c. Listed in order; the setting keeps its numbers: FPS_* in settings.h)
+        static const int order[] = {FPS_60, FPS_72, FPS_80, FPS_90, FPS_100, FPS_120, FPS_AUTO};
+        static char autolab[48];
+        snprintf(autolab, sizeof autolab, tr("Match display (%d FPS)"), settings_fps_hz(FPS_AUTO));
+        static const char *fps[] = {"60 FPS", "72 FPS", "80 FPS", "90 FPS", "100 FPS", "120 FPS", autolab};
+        int pos = 0;
+        for (int i = 0; i < 7; i++) if (order[i] == g_settings.frame_rate) pos = i;
+        opt_next_dropdown();
+        opt_choice("Frame rate", &pos, fps, 7, 0,
+                   "How many images a second the game draws. Above 60, each one is drawn by the game with the camera and the "
+                   "characters where they are in between; the game itself keeps its own speed. Your screen's refresh rate has "
+                   "to be as high for you to see them all. Match display: the rate that suits your screen.");
+        g_settings.frame_rate = order[pos];
+    }
 #ifndef __APPLE__
     {
         // (Savage Wind Recomp's names and order - owner 2026-11-16; the setting keeps its numbers: settings.h VSYNC_*)

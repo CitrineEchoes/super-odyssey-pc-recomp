@@ -13,8 +13,9 @@ volatile uint64_t g_vsync_count;  // vsyncs signalled so far (runtime/hle/framep
 uint64_t g_native_window;
 static pthread_mutex_t vsync_lock = PTHREAD_MUTEX_INITIALIZER;  // (host waiters: vi_wait_vsync)
 static pthread_cond_t vsync_cond = PTHREAD_COND_INITIALIZER;
+int ct_fps_hz(void);  // (ct_fps.c: the images a second)
 static uint64_t vsync_period_ns(void) {
-    return 1000000000ull / 60;
+    return 1000000000ull / (uint64_t)ct_fps_hz();
 }
 static uint64_t base_ns, base_count;  // (vsync_lock) vsync number base_count + k is due at base_ns + k periods
 

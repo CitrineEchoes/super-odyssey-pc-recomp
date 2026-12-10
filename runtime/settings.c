@@ -478,7 +478,7 @@ void settings_load(void) {
             int want = atoi(val), best = FPS_60;
             if (!strcmp(val, "display")) want = -1, best = FPS_AUTO;
             for (int i = 0; i < FPS_AUTO && want >= 0; i++)
-                if (abs(settings_fps_hz(i) - want) < abs(settings_fps_hz(best) - want)) best = i;
+                if (settings_fps_hz(i) <= 120 && abs(settings_fps_hz(i) - want) < abs(settings_fps_hz(best) - want)) best = i;
             g_settings.frame_rate = best;
         }
         else if (!strcmp(key, "warmup")) g_settings.warmup = named_option(val, warmups, WARMUP_COUNT);

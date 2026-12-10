@@ -1045,7 +1045,6 @@ void ct_settings(void) {  // (also after the menu's Restore defaults)
     g_settings.shadow_soft = 0;
     g_settings.hud_quality = 0;
     g_settings.fast_arrival = false;
-    g_settings.frame_rate = FPS_60;
     // (button icons: the Accessibility page's Button prompts, nvn/kbprompts.c.) CTOAD_PROMPTS=switch|xbox|playstation|
     // keyboard: one of them always, whatever the setting (tests)
     if (getenv("CTOAD_PROMPTS")) {
@@ -1361,8 +1360,10 @@ static void guide_appear_install(Module *m) {
     LOG("[ct] hooks: hidden tutorials %s\n", original_guide_appear ? "on" : "off (GuideMessage's nerves not found)");
 }
 
+void ct_fps_boot(void);  // (ct_fps.c)
 void ct_boot(void) {
     ct_settings();
+    ct_fps_boot();
     {   // (the names and the "VR" string checked: another build leaves the menu as it is)
         Module *mm = loader_module("main");
         static const char *const gfn[6] = {"_ZNK11ButtonGroup21getSelectedButtonNameEv", "_ZN11ButtonGroup5resetEv",
