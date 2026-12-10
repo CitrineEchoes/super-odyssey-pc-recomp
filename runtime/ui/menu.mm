@@ -837,7 +837,7 @@ static void theme_captain_toad(void) {
 }
 
 // The in-game menu (owner 2026-12-06: the HTML / CSS mockup "Options - Audio Menu-updated.html", theme.h g_ov):
-// black, grey text, the orange accent. The book of 2026-12-04 (dividers, pages, the page turn) is gone; the live
+// black, grey text, the gold accent. The book of 2026-12-04 (dividers, pages, the page turn) is gone; the live
 // picture and the zoom into it stay (owner: the picture at the bottom right).
 bool g_ov;
 static bool overlay_mode(void) { return game_is_captain_toad() && !g_setup.load(); }
@@ -847,15 +847,15 @@ static void theme_overlay(void) {
     t.Sidebar = THEME_RGB(18, 19, 21, 1);         // dropdown lists, cards
     t.Surface = THEME_RGB(29, 30, 33, 1);         // fields, buttons (.category-tab's dark)
     t.SurfaceHover = THEME_RGB(50, 52, 56, 1);
-    t.Accent = THEME_RGB(255, 122, 24, 1);        // --accent
+    t.Accent = THEME_RGB(245, 184, 28, 1);        // --accent
     t.AccentRest = THEME_RGB(90, 60, 40, 1);
     t.Box = THEME_RGB(29, 30, 33, 1);
     t.BoxHot = THEME_RGB(60, 40, 26, 1);
-    t.AccentHot = THEME_RGB(255, 154, 60, 1);     // --accent-bright
-    t.AccentTint = THEME_RGB(255, 122, 24, 0.22f);  // --accent-soft
+    t.AccentHot = THEME_RGB(255, 210, 77, 1);     // --accent-bright
+    t.AccentTint = THEME_RGB(245, 184, 28, 0.22f);  // --accent-soft
     t.AccentDeep = THEME_RGB(40, 41, 45, 1);
-    t.AccentSoft = THEME_RGB(255, 154, 60, 1);
-    t.Gold = THEME_RGB(255, 122, 24, 1);          // the cursor: the accent
+    t.AccentSoft = THEME_RGB(255, 210, 77, 1);
+    t.Gold = THEME_RGB(245, 184, 28, 1);          // the cursor: the accent
     t.Text = THEME_RGB(229, 229, 229, 1);         // --text-main
     t.TextDim = THEME_RGB(154, 156, 161, 1);      // --text-muted
     t.TextOff = THEME_RGB(110, 112, 117, 1);
@@ -2005,9 +2005,30 @@ static void tab_controls(void) {
 static void tab_about(void) {
     opt_begin("##controls", ImGui::GetFontSize() / 34);
     opt_section("Controller");
+    {   // (owner 2026-12-09: Auto, switching as you play, in place of "Connected controller")
+        static const int vals[] = {PROMPTS_AUTO, PROMPTS_KEYBOARD, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION};
+        static const char *const names[] = {"Auto", "Keyboard and mouse", "Switch", "Xbox", "PlayStation"};
+        int i = 0;
+        for (int k = 0; k < 5; k++) if (vals[k] == g_settings.prompts) i = k;
+        opt_next_dropdown();
+        if (opt_choice("Button prompts", &i, names, 5, 0,
+                       "The game's button icons. Auto switches them as you play: the keys you bound after you use the "
+                       "keyboard or mouse, the controller's own buttons after you use a controller. Keyboard and mouse, "
+                       "Switch, Xbox and PlayStation always show those.", false))
+            g_settings.prompts = vals[i];
+    }
     opt_toggle("Motion controls", &g_settings.motion, true,
                "The controller's gyro and accelerometer for the game's motion moves: tilt or shake it where the game "
                "asks. Needs a controller with motion sensors (PlayStation, Switch Pro).");
+    {   // runtime/hle/input.c input_ct_aim (owner 2026-12-07: one way at a time)
+        static const char *const names[] = {"Gyro", "Right stick", "Touchpad"};
+        opt_choice("Move the cursor with", &g_settings.cursor_aim, names, 3, 0,
+                   "What moves the game's cursor. Gyro: tilt the controller. Right stick: hold L2 / ZL and move the right "
+                   "stick - L2 / ZL no longer centres the camera then: press the left stick (L3) to line the camera up "
+                   "behind Toad. Touchpad (PlayStation "
+                   "controllers): slide a finger on it, like a laptop's. A controller without the one chosen uses the "
+                   "right stick. Pressing or tapping the touchpad touches, except with the right stick (R2 / ZR touches).");
+    }
     opt_toggle("Invert gyro X", &g_settings.motion_invert_x, false,
                "If a motion move goes the wrong way on your controller: X turns tilting forward / back the other way "
                "round.");
@@ -2026,15 +2047,6 @@ static void tab_about(void) {
                        "Lay the controller flat and still, then press it: its gyro's offset at rest is measured (2 "
                        "seconds) and saved. Use it if the game sees motion while the controller lies still."))
             input_motion_calibrate();
-    }
-    {   // runtime/hle/input.c input_ct_aim (owner 2026-12-07: one way at a time)
-        static const char *const names[] = {"Gyro", "Right stick", "Touchpad"};
-        opt_choice("Move the cursor with", &g_settings.cursor_aim, names, 3, 0,
-                   "What moves the game's cursor. Gyro: tilt the controller. Right stick: hold L2 / ZL and move the right "
-                   "stick - L2 / ZL no longer centres the camera then: press the left stick (L3) to line the camera up "
-                   "behind Toad. Touchpad (PlayStation "
-                   "controllers): slide a finger on it, like a laptop's. A controller without the one chosen uses the "
-                   "right stick. Pressing or tapping the touchpad touches, except with the right stick (R2 / ZR touches).");
     }
     {   // DSU motion (runtime/hle/dsu.c, #156)
         int st = dsu_status();
@@ -2059,12 +2071,6 @@ static void tab_about(void) {
         if (opt_choice("Vibration strength", &i, names, 4, 3, "How strong the controller's rumble is.", false))
             g_settings.rumble_strength = pct[i];
     }
-    // (owner 2026-12-09; when they work: hle/input.c input_ct_triggers)
-    if (!g_settings.rumble) opt_disable_next();
-    opt_toggle("Adaptive triggers", &g_settings.adaptive_triggers, true,
-               "DualSense controllers: R2 vibrates and resists with what the cursor touches - enemies, coins, switches. For "
-               "each player with a DualSense who moves the cursor with the gyro or the right stick: not with the touchpad, "
-               "the mouse or another controller. Needs Vibration on. Off: R2 stays loose.");
 #ifdef _WIN32
     {   // runtime/switch2*.c (settings.ini `switch2`; 2 also logs every Bluetooth device, kept as it is here)
         bool on = g_settings.switch2 != 0;
@@ -2076,6 +2082,14 @@ static void tab_about(void) {
             g_settings.switch2 = on;
     }
 #endif
+
+    opt_section("DualSense");
+    // (owner 2026-12-09; when they work: hle/input.c input_ct_triggers)
+    if (!g_settings.rumble) opt_disable_next();
+    opt_toggle("Adaptive triggers", &g_settings.adaptive_triggers, true,
+               "DualSense controllers: R2 vibrates and resists with what the cursor touches - enemies, coins, switches. For "
+               "each player with a DualSense who moves the cursor with the gyro or the right stick: not with the touchpad, "
+               "the mouse or another controller. Needs Vibration on. Off: R2 stays loose.");
 
     opt_section("Sticks");
     opt_int_slider("Left stick deadzone", &g_settings.stick_deadzone_l, 0, 50, 1, 5, "%d%%",
@@ -2114,21 +2128,9 @@ static void tab_about(void) {
     opt_toggle("Invert mouse up / down", &g_settings.mouse_invert_y, false,
                "Moving the mouse up turns the camera down instead.");
     opt_toggle("Mouse in menus", &g_settings.mouse_menus, true,
-               "In the game's own menus (title, file select, pause menu, shops, dialogue): left click confirms (A), "
-               "right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you "
-               "bound to something else keep that binding. Not while you play.");
-    {   // (owner 2026-12-09: Auto, switching as you play, in place of "Connected controller")
-        static const int vals[] = {PROMPTS_AUTO, PROMPTS_KEYBOARD, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION};
-        static const char *const names[] = {"Auto", "Keyboard and mouse", "Switch", "Xbox", "PlayStation"};
-        int i = 0;
-        for (int k = 0; k < 5; k++) if (vals[k] == g_settings.prompts) i = k;
-        opt_next_dropdown();
-        if (opt_choice("Button prompts", &i, names, 5, 0,
-                       "The game's button icons. Auto switches them as you play: the keys you bound after you use the "
-                       "keyboard or mouse, the controller's own buttons after you use a controller. Keyboard and mouse, "
-                       "Switch, Xbox and PlayStation always show those.", false))
-            g_settings.prompts = vals[i];
-    }
+               "In the game's own menus: right click or the mouse's Back button goes back (B), the wheel moves up and "
+               "down. Mouse buttons you bound to something else keep that binding. Not while you play. Left click "
+               "always touches the screen where the pointer is, with this on or off.");
 
     // (owner 2026-12-06: the bindings table has its own tab now, Controls - tab_controls; this one is Accessibility)
     opt_section("Defaults");
@@ -2150,12 +2152,6 @@ static void tab_about(void) {
             } else asked_at = now;
         }
     }
-    opt_section("Menu");
-    ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", tr("Open / close this menu:  F1, Esc, or both together on the controller: Create + Options, View + Menu, - and +"));
-    ImGui::TextDisabled("%s", tr("Select:  A / Cross  (Enter)        Back:  B / Circle  (Esc)        Switch tabs:  L / R  (Q / E)"));
-    ImGui::TextDisabled("%s", tr("Fullscreen:  F11 / Alt+Enter"));
-    ImGui::PopTextWrapPos();
     opt_end();
 }
 
@@ -2468,7 +2464,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
         ImVec2 q(p.x + w, p.y + item_h);
         // (the shown tab: a lighter surface with a red line under its name; red as an accent, not a fill)
         float ty = p.y + (item_h - fs) * 0.5f;  // (the name's place)
-        if (ov) {  // .tab-btn: a hairline on its left (and the last one's right); shown: white over an orange glow
+        if (ov) {  // .tab-btn: a hairline on its left (and the last one's right); shown: white over a gold glow
             ImU32 sep = ov_col(255, 255, 255, 0.22f);
             bdl->AddRectFilled(ImVec2(p.x, p.y + 3 * u), ImVec2(p.x + ln, q.y - 10 * u), sep);
             if (k == first + vis - 1) bdl->AddRectFilled(ImVec2(q.x - ln, p.y + 3 * u), ImVec2(q.x, q.y - 10 * u), sep);
@@ -2915,9 +2911,8 @@ static const char *perf_num(char *buf, size_t n, int v, const char *unit) {
 }
 
 static void draw_performance(void) {
-    // (the menu's look, theme.h: the labels dim white, the values white)
-    const ImVec4 green = kTextDimV, blue = kTextDimV, pink = kTextDimV, white = kTextDimV;
-    const ImVec4 dim = kTextDimV;
+    // (white on black - owner 2026-12-09 -, not the theme's brown ink: the text's colour is set where this is drawn)
+    const ImVec4 white(1, 1, 1, 1);
     char a[48], b[48], c[48];
     float em = ImGui::GetFontSize();
     // frame times of the last 180 presents
@@ -2941,25 +2936,25 @@ static void draw_performance(void) {
     VulkanOverlayStats s = vk_overlay_stats();
     if (g_settings.overlay_gpu) {
         char t[16], w[16];
-        perf_row("GPU", green, perf_num(a, sizeof a, s.gpu_usage, "%"), perf_num(t, sizeof t, s.gpu_temp_c, " C"),
+        perf_row("GPU", white, perf_num(a, sizeof a, s.gpu_usage, "%"), perf_num(t, sizeof t, s.gpu_temp_c, " C"),
                  perf_num(w, sizeof w, s.gpu_power_w, " W"));
         if (s.vram_budget_mib) {
             snprintf(a, sizeof a, "%.2f GB", s.vram_mib / 1024.0);
             snprintf(b, sizeof b, "/ %.1f GB", s.vram_budget_mib / 1024.0);
-            perf_row("VRAM", green, a, b, s.gpu_clock_mhz > 0 ? perf_num(c, sizeof c, s.gpu_clock_mhz, " MHz") : NULL);
+            perf_row("VRAM", white, a, b, s.gpu_clock_mhz > 0 ? perf_num(c, sizeof c, s.gpu_clock_mhz, " MHz") : NULL);
         }
     }
     if (g_settings.overlay_cpu) {
         char t[16];
         if (s.game_cpu_usage >= 0) snprintf(c, sizeof c, "game %d%%", s.game_cpu_usage);
-        perf_row("CPU", blue, perf_num(a, sizeof a, s.cpu_usage, "%"), perf_num(t, sizeof t, s.cpu_temp_c, " C"),
+        perf_row("CPU", white, perf_num(a, sizeof a, s.cpu_usage, "%"), perf_num(t, sizeof t, s.cpu_temp_c, " C"),
                  s.game_cpu_usage >= 0 ? c : NULL);
     }
     if (g_settings.overlay_ram && s.ram_total_mib) {
         snprintf(a, sizeof a, "%.1f GB", s.ram_used_mib / 1024.0);
         snprintf(b, sizeof b, "/ %.1f GB", s.ram_total_mib / 1024.0);
         snprintf(c, sizeof c, "game %.1f GB", s.game_ram_mib / 1024.0);
-        perf_row("RAM", pink, a, b, s.game_ram_mib ? c : NULL);
+        perf_row("RAM", white, a, b, s.game_ram_mib ? c : NULL);
     }
 #endif
     if (ms > 0) {
@@ -2973,8 +2968,8 @@ static void draw_performance(void) {
         ImGui::Dummy(ImVec2(0, em * 0.25f));
         ImVec2 p = ImGui::GetCursorScreenPos(), size(em * PERF_COLS, em * 2.2f);
         ImDrawList *dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), theme_u32(kSurfaceV), em * 0.3f);
-        dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y), theme_u32(kLineV), em * 0.3f);
+        dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), ov_col(255, 255, 255, 0.07f), em * 0.3f);
+        dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y), ov_col(255, 255, 255, 0.22f), em * 0.3f);
         float top = filled ? sum / filled * 2.0f : 33.4f;
         if (top < worst * 1.1f) top = worst * 1.1f;
         if (top < 1) top = 1;
@@ -2985,15 +2980,15 @@ static void draw_performance(void) {
             pts[i] = ImVec2(p.x + pad + (size.x - 2 * pad) * (filled > 1 ? (float)i / (filled - 1) : 0),
                             p.y + size.y - pad * 0.5f - (size.y - pad) * (t / top));
         }
-        if (filled > 1) dl->AddPolyline(pts, filled, IM_COL32(235, 235, 235, 230), 0, em * 0.07f < 1 ? 1 : em * 0.07f);
+        if (filled > 1) dl->AddPolyline(pts, filled, ov_col(OV_ACCENT), 0, em * 0.07f < 1 ? 1 : em * 0.07f);
         ImGui::Dummy(size);
         ImGui::Dummy(ImVec2(0, em * 0.15f));
     } else ImGui::Dummy(ImVec2(em * PERF_COLS, 0));  // (the overlay keeps its width)
 #ifndef __APPLE__
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + em * PERF_COLS);
     if (g_settings.overlay_hardware) {
-        if (s.gpu_name && *s.gpu_name) ImGui::TextColored(dim, "%s", s.gpu_name);
-        if (s.cpu_name && *s.cpu_name) ImGui::TextColored(dim, "%s", s.cpu_name);
+        if (s.gpu_name && *s.gpu_name) ImGui::TextColored(white, "%s", s.gpu_name);
+        if (s.cpu_name && *s.cpu_name) ImGui::TextColored(white, "%s", s.cpu_name);
     }
     if (g_settings.overlay_render) {
         const char *up = g_settings.res_mode == RES_MATCH ? "Off" : g_settings.upscaler == UPSCALE_FSR1 ? "FSR 1" : "Bilinear";
@@ -3015,8 +3010,8 @@ static void draw_performance(void) {
             up = name, aa = "Temporal";
         }
 #endif
-        ImGui::TextColored(dim, tr_fmt("Upscaler: %s | Anti-aliasing: %s"), up, aa);
-        if (s.render_w && s.out_w) ImGui::TextColored(dim, "%u x %u -> %u x %u", s.render_w, s.render_h, s.out_w, s.out_h);
+        ImGui::TextColored(white, tr_fmt("Upscaler: %s | Anti-aliasing: %s"), up, aa);
+        if (s.render_w && s.out_w) ImGui::TextColored(white, "%u x %u -> %u x %u", s.render_w, s.render_h, s.out_w, s.out_h);
     }
     ImGui::PopTextWrapPos();
 #endif
@@ -3137,14 +3132,15 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         static const float sizes[3] = {0.64f, 0.80f, 1.0f};
         ImGui::SetNextWindowPos(ImVec2(right ? io.DisplaySize.x - margin : margin, bottom ? io.DisplaySize.y - margin : margin),
                                 ImGuiCond_Always, ImVec2(right ? 1 : 0, bottom ? 1 : 0));
-        ImGui::SetNextWindowBgAlpha(advanced ? g_settings.overlay_opacity * 0.01f : 0.5f);
+        ImGui::SetNextWindowBgAlpha(advanced ? g_settings.overlay_opacity * 0.01f : 0.8f);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 1));  // (both: white on black, see-through by the opacity)
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1, 1, 1, 0.22f));
         if (advanced) {
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * scale, 3 * scale));
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16 * scale, 12 * scale));
             ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12 * scale);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1 * scale);
-            ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 1));  // (black, as the menu: see-through by the opacity)
-            ImGui::PushStyleColor(ImGuiCol_Border, kLineV);
         }
         ImGui::Begin("##fps", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                                         ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
@@ -3154,7 +3150,8 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         else ImGui::Text("%.0f fps", io.Framerate);
         ImGui::PopFont();
         ImGui::End();
-        if (advanced) { ImGui::PopStyleColor(2); ImGui::PopStyleVar(4); }
+        ImGui::PopStyleColor(3);
+        if (advanced) ImGui::PopStyleVar(4);
     }
 
     if (!setup) {  // a new release found at start: a note in the corner for a few seconds (the menu's Updates page has it)

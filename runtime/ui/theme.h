@@ -70,8 +70,8 @@ static inline void theme_logo(ImDrawList *dl, ImVec2 p, float size, ImU32 col, I
 }
 
 // ---- The in-game menu's look (owner 2026-12-06: the HTML / CSS mockup "Options - Audio Menu-updated.html"): black,
-// grey text, an orange accent (#ff7a18), tabs in capitals along a hairline, rows divided by hairlines, the selected row
-// tinted orange with an orange bar on its left, sliders as a tick track, choices as < value > over segments, the
+// grey text, a gold accent (the title's: owner 2026-12-09, was the mockup's orange), tabs in capitals along a hairline, rows divided by hairlines, the selected row
+// tinted gold with a gold bar on its left, sliders as a tick track, choices as < value > over segments, the
 // description on the right with the live picture under it, the key hints centred at the bottom. g_ov is true while
 // the in-game menu is drawn (the start page keeps its own look). Sizes are the mockup's CSS pixels times ov_unit():
 // its 13 px text is the menu font's size.
@@ -79,8 +79,8 @@ extern bool g_ov;
 static inline float ov_unit(void) { return ImGui::GetFontSize() / 13.0f; }
 static inline ImU32 ov_col(int r, int g, int b, float a = 1) { return IM_COL32(r, g, b, (int)(a * 255 + 0.5f)); }
 static inline float ov_line(float u) { return fmaxf(1.0f, roundf(u)); }  // (a CSS 1px line)
-#define OV_ACCENT 255, 122, 24
-#define OV_ACCENT_BRIGHT 255, 154, 60
+#define OV_ACCENT 245, 184, 28
+#define OV_ACCENT_BRIGHT 255, 210, 77
 // text with CSS letter-spacing (em: of the size): its width, and drawn (bold: drawn twice, a hair apart - weight 600)
 static inline float ov_text_w(ImFont *f, float size, const char *s, float em) {
     float w = 0;

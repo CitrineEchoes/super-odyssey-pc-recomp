@@ -337,8 +337,6 @@ static void bind_slot_draw(ImDrawList *dl, ImVec2 a, ImVec2 b, int which, void *
         float kw = ov_keycap(NULL, ImVec2(0, 0), label, u);
         ov_keycap(dl, ImVec2(cx - kw * 0.5f, cy - 8.5f * u), label, u);
     }
-    if (!(which == 0 && slot >= BIND_PAD_COUNT) && !bind_is_default_slot(dev, slot))  // (changed: an orange dot)
-        dl->AddCircleFilled(ImVec2(b.x - 5 * u, a.y + 8 * u), 2.5f * u, ov_col(OV_ACCENT));
 }
 
 extern "C" void controls_bind_rows(void) {
@@ -488,7 +486,7 @@ static std::vector<ImVec2> lv_rrect(const LView &v, float x, float y, float w, f
 
 // a part's look (the controllers' SVGs, overlay-menu/assets/controllers: owner 2026-12-06): a top-to-bottom gradient
 // over the part's own box (two stops, or three with the middle one at `mid`), an outline and its width in SVG units;
-// a lit part: the menu's orange instead
+// a lit part: the menu's gold instead
 struct LGrad { ImU32 c0, c1, c2; float mid; };
 static const LGrad kLgShell = {IM_COL32(0x2c, 0x30, 0x3b, 255), IM_COL32(0x1c, 0x1f, 0x27, 255), IM_COL32(0x12, 0x14, 0x1a, 255), 0.55f};
 static const LGrad kLgTrigger = {IM_COL32(0x2f, 0x34, 0x40, 255), 0, IM_COL32(0x15, 0x18, 0x1e, 255), 0};
@@ -499,7 +497,7 @@ static const LGrad kLgRail = {IM_COL32(0x20, 0x24, 0x2c, 255), 0, IM_COL32(0x11,
 static const ImU32 kLvEdge = IM_COL32(0x9a, 0xa3, 0xb5, 255), kLvEdgeDim = IM_COL32(0x7e, 0x87, 0x99, 255),
                    kLvWellEdge = IM_COL32(0x4b, 0x52, 0x63, 255), kLvWell = IM_COL32(0x11, 0x13, 0x18, 255),
                    kLvGlyph = IM_COL32(0xcf, 0xd5, 0xe2, 255);
-static const ImU32 kLvAccFill = IM_COL32(255, 122, 24, 87), kLvAccStroke = IM_COL32(255, 154, 60, 255);
+static const ImU32 kLvAccFill = IM_COL32(245, 184, 28, 87), kLvAccStroke = IM_COL32(255, 210, 77, 255);
 
 static void lv_grad_fill(const LView &v, const std::vector<ImVec2> &p, const LGrad &g) {
     float y0 = 1e9f, y1 = -1e9f;
@@ -524,7 +522,7 @@ static void lv_grad_fill(const LView &v, const std::vector<ImVec2> &p, const LGr
         vx.col = ImGui::ColorConvertFloat4ToU32(m);
     }
 }
-// a closed part: its gradient (or the orange when lit) and its outline
+// a closed part: its gradient (or the gold when lit) and its outline
 static void lv_part(const LView &v, const std::vector<ImVec2> &p, const LGrad &g, ImU32 edge, float sw, bool on) {
     if (p.size() < 3) return;
     if (on) v.dl->AddConcavePolyFilled(p.data(), (int)p.size(), kLvAccFill);
@@ -557,7 +555,7 @@ static void lv_glyph(const LView &v, const char *d, bool on) { lv_line(v, d, on 
 static void lv_stick(const LView &v, float x, float y, float rw, float rc, bool on) {
     ImVec2 c = lv_p(v, x, y);
     v.dl->AddCircleFilled(c, rw * v.s, kLvWell, 0);
-    v.dl->AddCircle(c, rw * v.s, on ? IM_COL32(255, 122, 24, 166) : kLvWellEdge, 0, 1.2f * v.s);
+    v.dl->AddCircle(c, rw * v.s, on ? IM_COL32(245, 184, 28, 166) : kLvWellEdge, 0, 1.2f * v.s);
     if (on) v.dl->AddCircleFilled(c, rc * v.s, kLvAccFill, 0);
     else {
         ImVec4 a = ImGui::ColorConvertU32ToFloat4(IM_COL32(0x3b, 0x40, 0x4e, 255)), b = ImGui::ColorConvertU32ToFloat4(IM_COL32(0x1a, 0x1d, 0x24, 255));
@@ -576,7 +574,7 @@ static void lv_halo(const LView &v, float cx, float cy, float rx, float ry) {
     const int n = 12;
     for (int i = 0; i < n; i++) {
         float g = 28 * (1 - 2.0f * i / (n - 1));
-        v.dl->AddEllipseFilled(lv_p(v, cx, cy), ImVec2((rx + g) * v.s, (ry + g) * v.s), IM_COL32(255, 122, 24, (int)(0.07f * 255 / n + 0.5f)));
+        v.dl->AddEllipseFilled(lv_p(v, cx, cy), ImVec2((rx + g) * v.s, (ry + g) * v.s), IM_COL32(245, 184, 28, (int)(0.07f * 255 / n + 0.5f)));
     }
 }
 
@@ -615,7 +613,7 @@ template <class On> static void lv_xbox(LView v, On on) {
     bool dp = on(SDL_GAMEPAD_BUTTON_DPAD_UP) || on(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || on(SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
               on(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
     v.dl->AddCircleFilled(lv_p(v, 154, 188), 23 * v.s, kLvWell, 0);
-    v.dl->AddCircle(lv_p(v, 154, 188), 23 * v.s, dp ? IM_COL32(255, 122, 24, 166) : kLvWellEdge, 0, 1.2f * v.s);
+    v.dl->AddCircle(lv_p(v, 154, 188), 23 * v.s, dp ? IM_COL32(245, 184, 28, 166) : kLvWellEdge, 0, 1.2f * v.s);
     lv_gshape(v, "M148 170 H160 V182 H172 V194 H160 V206 H148 V194 H136 V182 H148 Z", kLgBumper, kLvEdge, 1.3f, dp);
     lv_stick(v, 260, 188, 24, 16, on(LP_RSTICK) || on(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
     lv_gcircle(v, 306, 98, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_NORTH));
@@ -904,7 +902,7 @@ extern "C" void controls_layout_page(void) {
     // ---- the cards' buttons and the controller's cursor: submitted first, so going into the page lands on a card
     static int active = 2;  // (the mockup starts on Walk)
     if (hidden[active]) active = 2;
-    float sw = fminf(avail.x, 1020 * u), top_h = 44 * u, strip_h = 30 * u, gap = 8 * u;  // (top_h: the picker's bar)
+    float sw = fminf(avail.x, 1020 * u), top_h = 40 * u, strip_h = 30 * u, gap = 8 * u;  // (top_h: the picker's bar)
     sw = fminf(sw, (avail.y - top_h - strip_h - gap) * 1000 / 410);
     float sh = sw * 0.41f, s = sw / 1000;
     float body_y = p0.y + top_h, body_h = avail.y - top_h;
@@ -989,19 +987,20 @@ extern "C" void controls_layout_page(void) {
         return false;
     };
 
-    // ---- the picker: which drawing, as a bar of tabs the page's whole width like the menu's own (owner 2026-12-09: a
+    // ---- the picker: which drawing, as a bar of tabs like the menu's own, a size smaller and centred (owner 2026-12-09: a
     // submenu, switched with ZL / ZR - L2 / R2, LT / RT - or Z / C, or a click); not in the controller's cursor's way
     {
         static const char *const names[LS_COUNT] = {"Asymmetric (Xbox-style)", "Symmetric (DualSense-style)", "Split (Joy-Con-style)",
                                                     "Keyboard and Mouse"};
-        float bar_h = 30 * u, ends = menu_bar_ends(dl, p0, avail.x, bar_h, u, true);
-        float lo = p0.x + ends, colw = (avail.x - 2 * ends) / LS_COUNT, fs = 13 * u;
+        float bar_h = 26 * u, bar_w = avail.x * 0.84f, bar_x = p0.x + (avail.x - bar_w) * 0.5f, fs_max = 11.5f * u;
+        float ends = menu_bar_ends(dl, ImVec2(bar_x, p0.y), bar_w, bar_h, u, true);
+        float lo = bar_x + ends, colw = (bar_w - 2 * ends) / LS_COUNT, fs = fs_max;
         char up[LS_COUNT][64];
         for (int k = 0; k < LS_COUNT; k++) {  // (the names in capitals, fitted down to 70%, as the menu's tabs)
             snprintf(up[k], sizeof up[k], "%s", tr(names[k]));
             for (char *c = up[k]; *c; c++) *c = (char)toupper((unsigned char)*c);
-            float tw = ov_text_w(f, 13 * u, up[k], 0.06f);
-            if (tw > colw - 16 * u && tw > 0) fs = fminf(fs, fmaxf(0.7f * 13 * u, 13 * u * (colw - 16 * u) / tw));
+            float tw = ov_text_w(f, fs_max, up[k], 0.06f);
+            if (tw > colw - 16 * u && tw > 0) fs = fminf(fs, fmaxf(0.7f * fs_max, fs_max * (colw - 16 * u) / tw));
         }
         for (int k = 0; k < LS_COUNT; k++) {
             ImVec2 a(lo + k * colw, p0.y), b(a.x + colw, p0.y + bar_h);
@@ -1014,7 +1013,7 @@ extern "C" void controls_layout_page(void) {
             ImU32 sep = ov_col(255, 255, 255, 0.22f);  // (.tab-btn: a hairline on its left, the last one's right)
             dl->AddRectFilled(ImVec2(a.x, a.y + 3 * u), ImVec2(a.x + ln, b.y - 10 * u), sep);
             if (k == LS_COUNT - 1) dl->AddRectFilled(ImVec2(b.x - ln, a.y + 3 * u), ImVec2(b.x, b.y - 10 * u), sep);
-            if (on) {  // (white over an orange glow, an orange line under it)
+            if (on) {  // (white over a gold glow, a gold line under it)
                 float ym = b.y - bar_h * 0.58f;
                 ImU32 a28 = ov_col(OV_ACCENT, 0.28f), a06 = ov_col(OV_ACCENT, 0.06f), a0 = ov_col(OV_ACCENT, 0);
                 dl->AddRectFilledMultiColor(ImVec2(a.x, ym), b, a06, a06, a28, a28);
@@ -1025,7 +1024,7 @@ extern "C" void controls_layout_page(void) {
             ov_text(dl, f, fs, ImVec2(a.x + (colw - tw) * 0.5f, a.y + (bar_h - 8 * u - fs) * 0.5f),
                     on || hov ? ov_col(255, 255, 255) : ov_col(167, 169, 173), up[k], 0.06f);
         }
-        dl->AddRectFilled(ImVec2(p0.x, p0.y + bar_h), ImVec2(p0.x + avail.x, p0.y + bar_h + ln), ov_col(255, 255, 255, 0.22f));
+        dl->AddRectFilled(ImVec2(bar_x, p0.y + bar_h), ImVec2(bar_x + bar_w, p0.y + bar_h + ln), ov_col(255, 255, 255, 0.22f));
     }
 
     // ---- the controller
@@ -1093,7 +1092,7 @@ extern "C" void controls_layout_page(void) {
             if (on != (pass == 1) || lines[i].size() < 2) continue;
             std::vector<ImVec2> pts;
             for (ImVec2 q : lines[i]) pts.push_back(ImVec2(so.x + q.x * s, so.y + q.y * s));
-            if (on) dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(255, 122, 24, 66), 0, 5 * s);  // (.leader-glow)
+            if (on) dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(245, 184, 28, 66), 0, 5 * s);  // (.leader-glow)
             ImU32 col = on ? ov_col(OV_ACCENT_BRIGHT) : ov_col(255, 255, 255, 0.3f);
             float th = (on ? 1.85f : 1.25f) * s;
             if (!dashed[i]) dl->AddPolyline(pts.data(), (int)pts.size(), col, 0, th);
@@ -1139,7 +1138,7 @@ extern "C" void controls_layout_page(void) {
         bool on = i == active;
         ImVec2 a, b;
         card_rect(i, &a, &b);
-        if (on) {  // an orange glow towards the controller, orange lines above and below, a bar on its inner side
+        if (on) {  // a gold glow towards the controller, gold lines above and below, a bar on its inner side
             ImU32 c22 = ov_col(OV_ACCENT, 0.22f), c06 = ov_col(OV_ACCENT, 0.06f);
             dl->AddRectFilledMultiColor(a, b, c.left ? c06 : c22, c.left ? c22 : c06, c.left ? c22 : c06, c.left ? c06 : c22);
             dl->AddRectFilled(a, ImVec2(b.x, a.y + ln), ov_col(OV_ACCENT, 0.7f));

@@ -260,12 +260,12 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
     bool has_box = tog >= 0 || !value.empty();
     if (g_ov) {  // ---- the mockup's row (.option-row)
         g_row_seg[0] = g_row_seg[1] = NULL;
-        // the selected row stays orange with the mouse too (a click selects it, as the mockup's .active): ImGui's
+        // the selected row stays gold with the mouse too (a click selects it, as the mockup's .active): ImGui's
         // focus, whether or not its cursor is shown
         bool foc = ImGui::IsItemFocused();
         float u = g_u, ln = ov_line(u), x1 = p.x + w, y1 = p.y + h, cy = p.y + h * 0.5f, fs = ImGui::GetFontSize();
         ImFont *font = ImGui::GetFont();
-        if (foc) {  // the selected row: orange, fading across and back (.option-row.active)
+        if (foc) {  // the selected row: gold, fading across and back (.option-row.active)
             float xm = p.x + w * 0.52f;
             ImU32 a22 = ov_col(OV_ACCENT, 0.22f), a07 = ov_col(OV_ACCENT, 0.07f), a15 = ov_col(OV_ACCENT, 0.15f);
             dl->AddRectFilledMultiColor(p, ImVec2(xm, y1), a22, a07, a07, a22);
@@ -310,7 +310,7 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
             dl->AddText(font, gs, ImVec2(minus - ms.x * 0.5f, cy - gs * 0.55f), step_col, "-");
             chevron(minus - 5 * u - 6 * u - 5 * u, true, arrow_col);
             ctl = minus - 5 * u - 6 * u - 10 * u;
-            // the track: a hairline and an orange mark at the value (owner 2026-12-06: a clean slider - no ticks)
+            // the track: a hairline and a gold mark at the value (owner 2026-12-06: a clean slider - no ticks)
             dl->AddRectFilled(ImVec2(tx0, cy - ln * 0.5f), ImVec2(tx1, cy + ln * 0.5f), ov_col(255, 255, 255, 0.35f));
             float f = fminf(fmaxf(sl, 0), 1), hx = tx0 + (tx1 - tx0) * f;
             if (!off)
@@ -365,7 +365,7 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
             float kw = 112 * u, pw = 72 * u, gap = 12 * u, sx = xr - kw - gap;
             ImVec2 b[2][2] = {{ImVec2(sx - gap - pw, p.y), ImVec2(sx - gap, y1)}, {ImVec2(xr - kw, p.y), ImVec2(xr, y1)}};
             dl->AddRectFilled(ImVec2(sx - ln * 0.5f, cy - 8 * u), ImVec2(sx + ln * 0.5f, cy + 8 * u), ov_col(255, 255, 255, 0.14f));
-            if (foc) {  // the slot A changes: an orange frame
+            if (foc) {  // the slot A changes: a gold frame
                 ImVec2 a(b[g_bind_sel][0].x - 4 * u, p.y + 4 * u), z(b[g_bind_sel][1].x + 4 * u, y1 - 4 * u);
                 dl->AddRectFilled(a, z, ov_col(OV_ACCENT, 0.12f), 3 * u);
                 dl->AddRect(a, z, ov_col(OV_ACCENT, 0.8f), 3 * u, 0, fmaxf(1, 1.2f * u));
@@ -856,7 +856,7 @@ static void ov_page_right(void) {
     ImGui::SameLine(0, 0);
     ImVec2 p = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    {   // .center-scrollbar: a 2 px track, its thumb 4 px wide in orange (only when the rows scroll)
+    {   // .center-scrollbar: a 2 px track, its thumb 4 px wide in gold (only when the rows scroll)
         float sx = p.x + 12 * u, y0 = p.y + 6 * u, y1 = p.y + avail.y - 18 * u;
         dl->AddRectFilled(ImVec2(sx - u, y0), ImVec2(sx + u, y1), ov_col(255, 255, 255, 0.12f));
         if (g_rows_smax > 0.5f && g_rows_h > 0) {

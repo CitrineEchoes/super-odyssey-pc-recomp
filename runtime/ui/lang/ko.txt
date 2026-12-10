@@ -229,9 +229,6 @@ NVIDIA graphics cards only: not available with this one. ||| NVIDIA 그래픽 �
 \n\nApplies when the game starts again. ||| \n\n게임을 다시 시작하면 적용됩니다.
 Less delay between your input and the picture: the game starts each frame as late as it can instead of queuing frames ahead. Boost also keeps the GPU clocks up. Always on with DLSS frame generation. Applies the next time the game starts. ||| 입력과 화면 사이의 지연이 줄어듭니다: 게임이 프레임을 미리 쌓아 두지 않고 각 프레임을 가능한 한 늦게 시작합니다. Boost는 GPU 클럭도 높게 유지합니다. DLSS 프레임 생성에서는 항상 켜집니다. 다음에 게임을 시작할 때 적용됩니다.
 Bindings apply to the game only. Menus keep a fixed layout (A / Cross or Enter selects, B / Circle or Esc goes back), and the in-game menu always opens with F1 or Esc, or the controller's Create + Options (View + Menu, - and +) pressed together - so this page can't be locked out. The game's button icons follow the controller bindings. ||| 바인딩은 게임에만 적용됩니다. 메뉴는 고정된 배치를 유지하며(A / Cross 또는 Enter로 선택, B / Circle 또는 Esc로 뒤로), 게임 내 메뉴는 항상 F1이나 Esc, 컨트롤러의 Create + Options(View + Menu, - 와 +) 동시 누르기로 열립니다 - 그래서 이 페이지에 갇힐 일이 없습니다. 게임의 버튼 아이콘은 컨트롤러 바인딩을 따릅니다.
-Fullscreen:  F11 / Alt+Enter ||| 전체 화면:  F11 / Alt+Enter
-Open / close this menu:  F1, Esc, or both together on the controller: Create + Options, View + Menu, - and + ||| 이 메뉴 열기 / 닫기:  F1, Esc 또는 컨트롤러에서 두 버튼 동시 누르기: Create + Options, View + Menu, - 와 +
-Select:  A / Cross  (Enter)        Back:  B / Circle  (Esc)        Switch tabs:  L / R  (Q / E) ||| 선택:  A / Cross  (Enter)        뒤로:  B / Circle  (Esc)        탭 전환:  L / R  (Q / E)
 The game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places: about 10-15% more FPS on a PC (132 -> 148 at 240 FPS). On by default. If you see flickering or broken objects, turn it off. ||| 그래픽 카드가 프레임을 끝낼 때까지 기다리지 않고, 프레임을 그래픽 카드에 넘기는 즉시 게임이 다음 프레임을 시작합니다 - 게임과 그리기가 나란히 진행됩니다. 복잡한 장소: PC에서 약 10-15% 더 높은 FPS(240 FPS에서 132 -> 148). 기본값은 켜기입니다. 깜빡임이나 깨진 물체가 보이면 끄세요.
 Discord ||| Discord
 Discord activity ||| Discord 활동
@@ -335,7 +332,7 @@ YOUR SETTINGS ||| 내 설정
 Version ||| 버전
 Mouse in menus ||| 메뉴에서 마우스
 Touchpad moves the cursor ||| 터치패드로 커서 이동
-In the game's own menus (title, file select, pause menu, shops, dialogue): left click confirms (A), right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you bound to something else keep that binding. Not while you play. ||| 게임 자체 메뉴(타이틀, 파일 선택, 일시 정지 메뉴, 상점, 대화)에서: 왼쪽 클릭은 확인(A), 오른쪽 클릭이나 마우스의 뒤로 버튼은 뒤로(B), 휠은 위아래로 이동합니다. 다른 동작에 지정한 마우스 버튼은 그 지정을 유지합니다. 플레이 중에는 동작하지 않습니다.
+In the game's own menus: right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you bound to something else keep that binding. Not while you play. Left click always touches the screen where the pointer is, with this on or off. ||| 게임 자체 메뉴에서: 오른쪽 클릭이나 마우스의 뒤로 버튼은 뒤로(B), 휠은 위아래로 이동합니다. 다른 동작에 지정한 마우스 버튼은 그 지정을 유지합니다. 플레이 중에는 동작하지 않습니다. 왼쪽 클릭은 이 설정과 관계없이 항상 포인터가 있는 곳의 화면을 터치합니다.
 HUD and menu quality ||| HUD 및 메뉴 품질
 Clean, crisp edges on the game's HUD, text and menus on screens larger than the Switch's. ||| Switch보다 큰 화면에서 게임의 HUD, 글자와 메뉴의 가장자리가 깨끗하고 또렷해집니다.
 Switch (the default, as the game draws them). High on a 1080p or larger screen. ||| Switch(기본값, 게임이 그리는 그대로). 1080p 이상 화면에서는 높음.

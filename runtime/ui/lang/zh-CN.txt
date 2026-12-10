@@ -227,9 +227,6 @@ NVIDIA graphics cards only: not available with this one. ||| 仅支持 NVIDIA �
 \n\nApplies when the game starts again. ||| \n\n下次游戏启动时生效。
 Less delay between your input and the picture: the game starts each frame as late as it can instead of queuing frames ahead. Boost also keeps the GPU clocks up. Always on with DLSS frame generation. Applies the next time the game starts. ||| 减少输入到画面的延迟：游戏尽可能延迟每一帧的开始，而不是提前排队帧。Boost 模式还会维持 GPU 频率。DLSS 帧生成时始终开启。下次游戏启动时生效。
 Bindings apply to the game only. Menus keep a fixed layout (A / Cross or Enter selects, B / Circle or Esc goes back), and the in-game menu always opens with F1 or Esc, or the controller's Create + Options (View + Menu, - and +) pressed together - so this page can't be locked out. The game's button icons follow the controller bindings. ||| 绑定仅对游戏生效。菜单保持固定布局（A / Cross 或 Enter 确认，B / Circle 或 Esc 返回），游戏内菜单始终可通过 F1 或 Esc、同时按控制器的 Create + Options（View + Menu、- 和 +）打开——因此本页面不会无法进入。游戏的按键图标跟随控制器绑定。
-Fullscreen:  F11 / Alt+Enter ||| 全屏：F11 / Alt+Enter
-Open / close this menu:  F1, Esc, or both together on the controller: Create + Options, View + Menu, - and + ||| 打开 / 关闭此菜单：F1、Esc，或同时按控制器的两个键：Create + Options、View + Menu、- 和 +
-Select:  A / Cross  (Enter)        Back:  B / Circle  (Esc)        Switch tabs:  L / R  (Q / E) ||| 选择：A / Cross（Enter）        返回：B / Circle（Esc）        切换标签页：L / R（Q / E）
 The game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places: about 10-15% more FPS on a PC (132 -> 148 at 240 FPS). On by default. If you see flickering or broken objects, turn it off. ||| 这一帧提交给显卡后，游戏立即开始下一帧，而不等待显卡画完——游戏逻辑与绘制并行运行。复杂场景：PC 上约多出 10-15% 的 FPS（240 FPS 下 132 提升到 148）。默认开启。如果出现闪烁或物体破损，请关闭。
 Discord ||| Discord
 Discord activity ||| Discord 动态
@@ -333,7 +330,7 @@ YOUR SETTINGS ||| 您的设置
 Version ||| 版本
 Mouse in menus ||| 菜单中的鼠标
 Touchpad moves the cursor ||| 触摸板移动光标
-In the game's own menus (title, file select, pause menu, shops, dialogue): left click confirms (A), right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you bound to something else keep that binding. Not while you play. ||| 在游戏自身的菜单中（标题、存档选择、暂停菜单、商店、对话）：左键确认（A），右键或鼠标后退键返回（B），滚轮上下移动。已绑定其他功能的鼠标按键保持原绑定。游玩过程中无效。
+In the game's own menus: right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you bound to something else keep that binding. Not while you play. Left click always touches the screen where the pointer is, with this on or off. ||| 在游戏自身的菜单中：右键或鼠标后退键返回（B），滚轮上下移动。已绑定其他功能的鼠标按键保持原绑定。游玩过程中无效。无论此项开启或关闭，左键始终触摸指针所在的屏幕位置。
 HUD and menu quality ||| HUD 和菜单质量
 Clean, crisp edges on the game's HUD, text and menus on screens larger than the Switch's. ||| 在大于 Switch 的屏幕上，游戏 HUD、文字和菜单获得干净利落的边缘。
 Switch (the default, as the game draws them). High on a 1080p or larger screen. ||| Switch（默认，与游戏原本的绘制方式相同）。1080p 或更大的屏幕上用高。
