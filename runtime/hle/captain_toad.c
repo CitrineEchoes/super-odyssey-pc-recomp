@@ -343,6 +343,30 @@ void ct_quality_control(Cpu *c, GuestFn original) {
     original(c);
 }
 
+// al::GraphicsStressDirector::getBufferSizeX / Y, wrapped too: the scene's size is in units of 8 pixels (half as much
+// again docked), 160 x 90 at most, and besides the cap above each level asks for its own (its stress parameters, +0x288
+// / +0x2a8: 1536x864, 1584x896, 1344x752 - owner 2026-12-09: "unos niveles con menor resolucion que otros"). The most
+// always: 1920x1080 in every level.
+static bool full_size(Cpu *c) {
+    static int game = -1;
+    if (game < 0) { const char *e = getenv("CTOAD_CT_GAME_QUALITY"); game = e && atoi(e) != 0; }
+    return !game && guest_ptr(c->x[0], 0x950);
+}
+void ct_buffer_size_x(Cpu *c, GuestFn original) {
+    if (full_size(c)) {
+        int32_t *units = (int32_t *)(uintptr_t)(c->x[0] + 0x288);
+        static _Atomic int last = 160;
+        if (*units != 160 && atomic_exchange(&last, *units) != *units)
+            LOG("[ct] the level asks for a scene %d of 160 wide: drawn at the full size\n", *units);
+        *units = 160;
+    }
+    original(c);
+}
+void ct_buffer_size_y(Cpu *c, GuestFn original) {
+    if (full_size(c)) *(int32_t *)(uintptr_t)(c->x[0] + 0x2a8) = 90;
+    original(c);
+}
+
 static void stage_play(Cpu *c) {
     extern void input_game_playing(void);
     extern bool input_ct_cursor_aimable(void);
