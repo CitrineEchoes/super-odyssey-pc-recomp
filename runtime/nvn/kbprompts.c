@@ -25,6 +25,7 @@
 #include "kbprompts.h"
 #include "tegra.h"
 #include "../input_bind.h"
+#include "../input_players.h"
 #include "../paths.h"
 #include "../romfs_read.h"
 #include "../rt.h"
@@ -199,6 +200,7 @@ bool kbprompts_candidate(uint32_t w, uint32_t h, uint32_t bw, uint32_t bh, uint3
     if (w == 200 && h == 128 && (bpb == 16 || bpb == 8)) return true;  // (the tutorials' pictures of the Switch)
     if (w == 24 && h == 24 && bpb == 8) return true;  // (their dot)
     if (w == 304 && h == 160 && bpb == 16) return true;  // (its VR page's goggles, BC3: the options button's word)
+    if ((w == 304 || w == 400) && h == 240 && bpb == 16) return true;  // (the one / two players cards, BC5)
     if (((w == 232 && h == 113) || (w == 32 && h == 32)) && bpb == 16) return true;  // (its Labo logo and its X, BC5)
     return bpb == 16 && w == h && (w == 64 || w == 74 || w == 128);  // (the layouts' button pictures, BC5)
 }
@@ -340,13 +342,24 @@ static bool ds_touchpad(void) {
     extern int input_ct_aim(void);
     return input_ct_aim() == 2;
 }
+// Player 2's icons: its controller's, or the one's it would get; none there, player 1's kind - and with player 1 on the
+// keyboard and mouse a controller's still (player 2 always has one).
+static int p2_style(void) {
+    if (g_settings.prompts == PROMPTS_SWITCH) return STYLE_GAME;
+    if (g_settings.prompts == PROMPTS_XBOX) return STYLE_XBOX;
+    if (g_settings.prompts == PROMPTS_PLAYSTATION) return STYLE_PLAYSTATION;
+    int f = input_p2_id() ? input_p2_family() : input_p2_candidate() ? input_p2_candidate_family() : -1;
+    if (f >= 0) return f == 1 ? STYLE_XBOX : f == 2 ? STYLE_PLAYSTATION : STYLE_GAME;
+    int own = pad_style();
+    return own != STYLE_GAME || wanted_style() != STYLE_KEYBOARD ? own : STYLE_XBOX;
+}
 static uint8_t *g_orig;  // (below: the text font's sheet as the game uploaded it)
 uint32_t kbprompts_generation(void) {
     uint32_t h = 2166136261u;  // the bindings' signature: a rebind redraws the icons
     for (int i = 0; i < BIND_KEY_COUNT; i++) h = (h ^ (uint16_t)g_bind_key[i]) * 16777619u;
     for (int i = 0; i < BIND_PAD_COUNT; i++) h = (h ^ (uint16_t)bind_prompt_host(i)) * 16777619u;
     h = (h ^ (uint32_t)(cur && g_orig) ^ (uint32_t)(g_title_px != NULL) << 1 ^
-         (uint32_t)(wanted_style() == STYLE_PLAYSTATION && ds_touchpad()) << 2) * 16777619u;  // (the text font's sheet known: the title menu's words redrawn in it)
+         (uint32_t)(wanted_style() == STYLE_PLAYSTATION && ds_touchpad()) << 2 ^ (uint32_t)p2_style() << 3) * 16777619u;  // (the text font's sheet known: the title menu's words redrawn in it)
     return (h << 2 | (uint32_t)wanted_style()) | 0x80000000u;
 }
 
@@ -710,6 +723,7 @@ static void system_mark(Canvas *c, const Inner *in, bool start, int style) {
 #define SLOT_PAD_PIC 104
 #define SLOT_OPTIONS_PIC 107  // (the title menu's VR page: its button opens the options menu - hle/captain_toad.c)
 #define SLOT_BLANK_PIC 108    // (a picture taken away with any icons: the VR page's Labo logo)
+#define SLOT_MODE_PIC 106     // (the one / two players cards: each player's controller under its face)
 #define SLOT_CONSOLE_PIC 105  // (the console's picture: with the keyboard the left click - the touch screen's touch)
 static int ds_slot_of_code(uint32_t code) {
     switch (code) {
@@ -1614,6 +1628,10 @@ static const struct { const char *arc, *name; int slot; } k_pics[] = {
     {"GuideMessage", "NyIconNX^s", SLOT_CONSOLE_PIC},
     {"GuideMessage", "NyIconNXhand^s", SLOT_CONSOLE_PIC},
     {"GuideMessage", "NyIconGamePad02^s", -1},
+    // The cards that choose one or two players: a face for each with its Joy-Con below (owner 2026-12-09)
+    {"ButtonPlayModeSelect", "SKP_PlayModeIcon01a^t", SLOT_MODE_PIC},
+    {"WindowPlayModeSelect", "SKP_PlayModeIcon02a^t", SLOT_MODE_PIC},
+    {"WindowPlayModeSelect", "SKP_PlayModeIcon03a^t", SLOT_MODE_PIC},
     // The title menu's VR page opens the options menu (owner 2026-12-09): its goggles become the word, the Labo logo
     // and its X go.
     {"CourseBookParts", "VRGoggleAssembled2^q", SLOT_OPTIONS_PIC},
@@ -1935,9 +1953,61 @@ static bool pad_pic(const char *pn, int style, const uint8_t *blocks, uint32_t w
     free(A);
     return true;
 }
+// The one / two players cards' pictures (BC5: white, the coverage the shape): a face or a target for each player, kept,
+// and its Joy-Con under it (from line 156 on) - the player's own controller or mouse in its place. A player on a
+// Nintendo controller keeps the game's.
+static bool mode_pic(const char *pn, int style, const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t f, uint8_t *out) {
+    int w = (int)wb * 4, h = (int)hb * 4, W = w * (int)f, H = h * (int)f, kind = strstr(pn, "01a") ? 1 : strstr(pn, "02a") ? 2 : 3;
+    int players = kind == 1 ? 1 : 2, cx[2] = {kind == 1 ? 152 : kind == 2 ? 120 : 80, kind == 2 ? 280 : 224};
+    int styles[2] = {style, p2_style()};
+    float cy = kind == 2 ? 198 : 192, half_w = 46, half_h = 31;
+    size_t n = (size_t)W * H;
+    float *g = malloc((size_t)w * h * sizeof *g), *c = malloc(n * sizeof *c), *A = malloc(n * sizeof *A), *L = malloc(n * sizeof *L);
+    bool ok = g && c && A && L;
+    if (ok) {
+        for (int by = 0; by < (int)hb; by++)
+            for (int bx = 0; bx < (int)wb; bx++) {
+                uint8_t v[16];
+                bc4_decode(blocks + ((size_t)by * wb + bx) * 16 + 8, v);
+                for (int i = 0; i < 16; i++) {
+                    int x = bx * 4 + i % 4, y = by * 4 + i / 4, p = players == 2 && x >= w / 2;
+                    g[y * w + x] = y >= 156 && styles[p] != STYLE_GAME ? 0 : v[i] / 255.0f;
+                }
+            }
+        for (int y = 0; y < H; y++)  // (the faces, f times as large)
+            for (int x = 0; x < W; x++) {
+                float sx = fminf(fmaxf((x + 0.5f) / f - 0.5f, 0), w - 1), sy = fminf(fmaxf((y + 0.5f) / f - 0.5f, 0), h - 1);
+                int x0 = (int)sx, y0 = (int)sy, x1 = x0 + 1 < w ? x0 + 1 : x0, y1 = y0 + 1 < h ? y0 + 1 : y0;
+                float tx = sx - x0, ty = sy - y0;
+                c[(size_t)y * W + x] = (g[y0 * w + x0] * (1 - tx) + g[y0 * w + x1] * tx) * (1 - ty) + (g[y1 * w + x0] * (1 - tx) + g[y1 * w + x1] * tx) * ty;
+            }
+        pthread_mutex_lock(&g_build_lock);  // (Kenney's pictures' list)
+        for (int p = 0; p < players && ok; p++) {
+            if (styles[p] == STYLE_GAME) continue;
+            const KPic *kp = console_kpic(styles[p], false);
+            ok = kp && kenney_layers(kp, W, H, (cx[p] - half_w) * f, (cy - half_h) * f, (cx[p] + half_w) * f, (cy + half_h) * f, 0, A, L);
+            for (size_t i = 0; i < n && ok; i++) c[i] = fmaxf(c[i], A[i]);
+        }
+        pthread_mutex_unlock(&g_build_lock);
+    }
+    uint8_t white[16];
+    memset(white, 255, sizeof white);
+    for (uint32_t by = 0; by < hb * f && ok; by++)
+        for (uint32_t bx = 0; bx < wb * f; bx++) {
+            uint8_t v[16], *o = out + ((size_t)by * wb * f + bx) * 16;
+            for (int i = 0; i < 16; i++) v[i] = (uint8_t)lroundf(fminf(fmaxf(c[(size_t)(by * 4 + i / 4) * W + bx * 4 + i % 4], 0), 1) * 255);
+            bc4_encode(white, o);
+            bc4_encode(v, o + 8);
+        }
+    free(g);
+    free(c);
+    free(A);
+    free(L);
+    return ok;
+}
 uint32_t kbprompts_scale(int which, uint32_t window_h) {
     int k = which - 2;
-    if (which < 2 || k >= NPICS || (k_pics[k].slot != SLOT_PAD_PIC && k_pics[k].slot != SLOT_CONSOLE_PIC)) return 1;
+    if (which < 2 || k >= NPICS || (k_pics[k].slot != SLOT_PAD_PIC && k_pics[k].slot != SLOT_CONSOLE_PIC && k_pics[k].slot != SLOT_MODE_PIC)) return 1;
     if (!kbprompts_active() || (kbprompts_generation() & 3) == STYLE_GAME) return 1;
     uint32_t f = (window_h + 719) / 720;  // (the game's layouts are 720 lines tall, these pictures a texel a line)
     return f < 1 ? 1 : f > 4 ? 4 : f;
@@ -1946,7 +2016,8 @@ bool kbprompts_draw_scaled(int which, const uint8_t *blocks, uint32_t wb, uint32
     int k = which - 2, style = (int)(kbprompts_generation() & 3);
     if (k < 0 || k >= NPICS || wb != pics.wb[k] || hb != pics.hb[k] || style == STYLE_GAME) return false;
     bool ok = k_pics[k].slot == SLOT_PAD_PIC && pics.bpb[k] == 16 ? pad_pic(k_pics[k].name, style, blocks, wb, hb, f, out) :
-              k_pics[k].slot == SLOT_CONSOLE_PIC && pics.bpb[k] == 8 ? console_pic(style, wb, hb, f, out) : false;
+              k_pics[k].slot == SLOT_CONSOLE_PIC && pics.bpb[k] == 8 ? console_pic(style, wb, hb, f, out) :
+              k_pics[k].slot == SLOT_MODE_PIC && pics.bpb[k] == 16 ? mode_pic(k_pics[k].name, style, blocks, wb, hb, f, out) : false;
     if (ok) LOG("[prompts] %s: %s icon drawn (%ux)\n", k_pics[k].name, style == STYLE_KEYBOARD ? "keyboard" :
                 style == STYLE_XBOX ? "Xbox" : "PlayStation", f);
     return ok;
@@ -2073,7 +2144,7 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
         memset(blocks, 0, (size_t)wb * hb * pics.bpb[k]);
         return;
     }
-    if (k_pics[k].slot == SLOT_CONSOLE_PIC || k_pics[k].slot == SLOT_PAD_PIC) {  // (at the game's size: a 720p window)
+    if (k_pics[k].slot == SLOT_CONSOLE_PIC || k_pics[k].slot == SLOT_PAD_PIC || k_pics[k].slot == SLOT_MODE_PIC) {  // (at the game's size: a 720p window)
         size_t size = (size_t)wb * hb * pics.bpb[k];
         uint8_t *out = malloc(size);
         if (out && kbprompts_draw_scaled(k + 2, blocks, wb, hb, 1, out)) memcpy(blocks, out, size);

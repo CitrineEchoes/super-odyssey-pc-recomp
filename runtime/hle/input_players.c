@@ -34,6 +34,7 @@ static uint64_t tp_start_ns;
 // The controller player 2 would get if the game asks for two players and none is assigned (input.c
 // ShowControllerSupport): the first connected one that isn't player 1's (nor a sensor-only device)
 static atomic_uint candidate;
+static atomic_int candidate_family;
 extern void input_p2_motion_reset(bool accel, bool gyro);
 extern void input_p2_motion_event(const SDL_GamepadSensorEvent *e);
 extern void input_p2_style_changed(void);
@@ -217,6 +218,7 @@ void input_p2_service(uint32_t primary) {
                     if (ids[i] != primary && !input_p2_test_device(ids[i])) cand = ids[i];
                 SDL_free(ids);
             }
+            if (cand != atomic_load(&candidate)) atomic_store(&candidate_family, cand ? input_family_of_id(cand) : 0);
             atomic_store(&candidate, cand);
         }
     }
@@ -288,6 +290,7 @@ bool input_p2_cursor_aimable(void) {
     return input_p2_id() && (input_p2_gyro() || (g_settings.touchpad_cursor && atomic_load(&has_touchpad)));
 }
 uint32_t input_p2_candidate(void) { return atomic_load(&candidate); }
+int input_p2_candidate_family(void) { return atomic_load(&candidate_family); }
 
 bool input_p2_event(const SDL_Event *e) {
     uint32_t id = atomic_load(&connected);
