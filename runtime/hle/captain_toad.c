@@ -27,7 +27,6 @@ static uint32_t ct_at(uint32_t off) {
         {0xce7950, 0xce7930},
         {0xce7c21, 0xce7c01},
         {0xce7c26, 0xce7c06},
-        {0xcec401, 0xcec3e1},
         {0xcec41c, 0xcec3fc},
         {0xcef387, 0xcef3bb},
         {0xcef41c, 0xcef450},
@@ -471,16 +470,28 @@ static void eshop_welcome(Cpu *c) {
 }
 // No amiibo button on the level book (owner 2026-12-09: amiibo isn't used): AmiiboButtonParts::appear (virtual, from
 // CourseSelectLayout::appear) hides it instead (AmiiboButtonParts::hide), as the book does itself where amiibo is off.
+// A layout (an IUseLayout) has this pane: looked for as al::hidePane does, which doesn't check it and crashes without it
+static bool pane_there(Cpu *c, uint64_t layout, const char *name) {
+    c->x[0] = layout;
+    guest_call(c, *(uint64_t *)(uintptr_t)(*(uint64_t *)(uintptr_t)layout + 8));  // (its LayoutKeeper)
+    uint64_t lay = *(uint64_t *)(uintptr_t)(c->x[0] + 0x10), root = *(uint64_t *)(uintptr_t)(lay + 0x18);
+    c->x[0] = root, c->x[1] = (uint64_t)(uintptr_t)name, c->x[2] = 1;
+    guest_call(c, *(uint64_t *)(uintptr_t)(*(uint64_t *)(uintptr_t)root + 0x60));  // (Pane::FindPaneByName, recursive)
+    return c->x[0] != 0;
+}
+
 // The title menu's eShop slot made a text button (hle/ct_layout.c: the EXTRA button's part, ButtonSeasonParts): the
 // game gives that part's states to the season buttons only. After SeasonSelect::appear, the slot's: no "NEW" (the
 // State group's Cleared) and no gold face (its picture img_dlc, the DLC button's, shown for the eShop button)
 static GuestFn original_season_appear;
 static uint64_t fn_get_button, season_base;  // (season_base: main's base)
+static void season_text_hidden(Cpu *c, uint64_t self);
 static void season_appear(Cpu *c) {
     uint64_t self = c->x[0], lr = c->x[30];
     welcomes_shown(c, self);
     c->x[0] = self, c->x[30] = lr;
     original_season_appear(c);
+    season_text_hidden(c, self);
     uint64_t group = guest_ptr(self + 0x148, 8) ? *(uint64_t *)(uintptr_t)(self + 0x148) : 0;
     if (group) {
         c->x[0] = group, c->x[1] = season_base + ct_at(0xcec41c);  // ("eShop": the slot's button name)
@@ -490,8 +501,10 @@ static void season_appear(Cpu *c) {
             c->x[0] = b + 0x10, c->x[1] = season_base + ct_at(0xd1539d), c->x[2] = season_base + ct_at(0xd13ac6);  // ("Cleared", "State")
             guest_call(c, season_base + ct_at(0x40e130));  // (al::startAction)
             static const char img_dlc[] = "img_dlc";
-            c->x[0] = b + 8, c->x[1] = (uint64_t)(uintptr_t)img_dlc;  // (al::hidePane: its IUseLayout at +8)
-            guest_call(c, season_base + ct_at(0x4109e0));
+            if (pane_there(c, b + 8, img_dlc)) {
+                c->x[0] = b + 8, c->x[1] = (uint64_t)(uintptr_t)img_dlc;  // (al::hidePane: its IUseLayout at +8)
+                guest_call(c, season_base + ct_at(0x4109e0));
+            }
         }
     }
     c->x[30] = lr;
@@ -549,8 +562,8 @@ static void cursor_span(Cpu *c, float *s, float *t) {
 // Going from the mouse to the controller the cursor stays where the mouse left it, as the motion goes on from where the
 // touchpad left it: the same offset, set at the first controller frame (and the game's edge push cleared then).
 // Two players (the game's two-player modes): each has its cursor - a DrcAssistDirector whose controller port is +0xd4.
-// Player 1's (the main controller port, al::getMainControllerPort) takes the mouse and player 1's touchpad; player 2's
-// takes player 2's touchpad (input_players.c input_p2_touchpad) and its own controller's motion (the game reads it
+// Player 1's (the main controller port, al::getMainControllerPort) takes player 1's touchpad; the mouse's is its
+// player's (1's, unless input_p2_kbm); player 2's takes player 2's touchpad (input_players.c input_p2_touchpad) and its own controller's motion (the game reads it
 // itself: input.c player 2's six-axis states). The state below is kept per player.
 static uint64_t fn_main_port, fn_shared_port;
 static bool shared_ok;  // (SharedPlayDirector::get checked at boot)
@@ -573,9 +586,9 @@ static struct { uint64_t self; uint8_t base[52]; float off[2], shown[2]; bool mo
 // flipped here - a millionth of a degree - and any re-centre, writing it again, differs from the copy.
 // The cursor where the mouse left it, nothing having moved it since, no gyro aiming it (input.c drops the game's
 // re-centre button then)
-bool ct_cursor_mouse_placed(void) {
-    extern bool input_ct_gyro(void);
-    return tps[0].from_mouse && !input_ct_gyro();
+bool ct_cursor_mouse_placed(int player) {
+    extern bool input_ct_gyro(void), input_p2_gyro(void);
+    return tps[player].from_mouse && !(player ? input_p2_gyro() : input_ct_gyro());
 }
 static void keep_base(__typeof__(tps[0]) *tp, uint64_t self) {
     uint32_t *a = (uint32_t *)(uintptr_t)(self + 0x9c);
@@ -609,9 +622,13 @@ static uint64_t fn_hide_pane, canon_pane_name;
 static const uint32_t ride_multi_calls[] = {0x239a0};  // CameraPoserSubjective::update
 static const uint32_t cursor_multi_calls[] = {          // DrcAssistDirector::update (x19 the director)
     0x127a6c, 0x127a8c, 0x127c08, 0x127c84, 0x127d14, 0x127d58, 0x1286a8, 0x1286e0};
+static _Atomic bool multi_mode;  // (the game's own answer, the last: it asks all the time)
+// The game is in one of its two-player modes (input_players.c: player 2's device is given back after)
+bool ct_two_players(void) { return atomic_load(&multi_mode) || ct_shared_play(); }
 void ct_is_multi(Cpu *c, GuestFn original) {
     uint64_t ret = c->x[30];
     original(c);
+    atomic_store(&multi_mode, c->x[0] & 1);
     if ((c->x[0] & 1) || !truck_cursor_on() || !ct_main_base) return;
     uint64_t off = ret - ct_main_base;
     for (unsigned i = 0; i < sizeof truck_multi_calls / sizeof *truck_multi_calls; i++)
@@ -648,15 +665,16 @@ void ct_is_multi(Cpu *c, GuestFn original) {
 // done while the mouse aims player 1's cursor (owner 2026-12-09: Enter, the keyboard's Plus, tried to centre it). Plus
 // still pauses: StageScene::exePlay's own check is left alone. Wrapped by the generator (direct calls).
 void ct_plus_trig(Cpu *c, GuestFn original) {
-    extern bool input_ct_no_recentre(void);
+    extern bool input_ct_no_recentre(int player), input_p2_kbm(void);
+    const int player = input_p2_kbm();  // (whose the mouse is)
     uint64_t ret = c->x[30];
     int32_t port = (int32_t)c->x[0];
     original(c);
-    if (!(c->x[0] & 1) || !ct_main_base || ret - ct_main_base != 0x127cc8 || !input_ct_no_recentre()) return;
+    if (!(c->x[0] & 1) || !ct_main_base || ret - ct_main_base != 0x127cc8 || !input_ct_no_recentre(player)) return;
     if (fn_main_port) {
-        guest_call(c, fn_main_port);  // (only player 1's cursor)
+        guest_call(c, fn_main_port);  // (only that player's cursor)
         c->x[30] = ret;
-        if ((int32_t)c->x[0] != port) { c->x[0] = 1; return; }
+        if (((int32_t)c->x[0] != port) != player) { c->x[0] = 1; return; }
     }
     c->x[0] = 0;
 }
@@ -690,7 +708,7 @@ void ct_touch_effect_show(Cpu *c, GuestFn original) {
     ct_wide_cursor(c, original);
 }
 void ct_drc_diff_angle(Cpu *c, GuestFn original) {
-    extern bool input_ct_mouse_cursor(float *u, float *v);
+    extern bool input_ct_mouse_cursor(int player, float *u, float *v);
     extern bool input_ct_touchpad(float *dx, float *dy);
     extern bool input_p2_touchpad(float *dx, float *dy);
     static int on = -1;
@@ -714,7 +732,7 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     if (lg < 0) lg = getenv("CTOAD_LOG_CURSOR") != NULL;
     static unsigned n;
     float *f = (float *)(uintptr_t)(self + 0xa8), s, t, u, v;
-    if (!p2 && input_ct_mouse_cursor(&u, &v)) {
+    if (input_ct_mouse_cursor(p2, &u, &v)) {
         cursor_span(c, &s, &t);
         f[0] = (u - 0.5f) * s, f[1] = (0.5f - v) * t, f[2] = 0;
         // (and none of the edge push: when the motion pushes the cursor past the screen's edge the game keeps the excess
@@ -748,8 +766,7 @@ void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     const uint8_t *base = (const uint8_t *)(uintptr_t)(self + 0x6c);
     // (the cursor where the mouse left it, nothing else having moved it since, and no gyro: the game's re-centre - Plus,
     // the right stick's click - is ignored; with the mouse the cursor isn't re-centred: owner 2026-12-06)
-    extern bool input_ct_gyro(void);
-    bool keep = tp->self == self && tp->from_mouse && !input_ct_gyro();
+    bool keep = tp->self == self && ct_cursor_mouse_placed(p2);
     if (tp->self != self || memcmp(tp->base, base, sizeof tp->base)) {
         if (lg && tp->self == self && (tp->off[0] || tp->off[1] || tp->mouse))
             LOG("[ct] cursor: re-centred by the game%s\n", keep ? " - ignored, the mouse placed it" : "");
@@ -1178,73 +1195,158 @@ static void tp_install(Module *m) {
     LOG("[ct] hooks: touch pointer states for the R2 trigger: %d of %d\n", n, TP_N);
 }
 
-// The pause menu's (?) button (owner 2026-12-08): the game's controls guide (PauseMenuControlGuide) draws Joy-Cons. With
-// other button icons than the Switch's (nvn/kbprompts.c) our menu's Layout tab opens instead and the pause menu goes
-// back to waiting, as when the guide ends: PauseMenu's ControlGuide nerve (its execute - `ldr x0, [x1]; b
-// exeControlGuide` at main + 0xd1e10, no name, called through its vtable) opens the tab on its first step, then waits
-// - for our menu to close, and half a second at least (the (?)'s decided animation: going back before its end, the (?)
-// was decided again and the tab came back) - and does what exeControlGuide does when the guide has ended: the buttons (+0x140) reset, "Help" selected, the cursor put back (main + 0xd0730, no name, with
-// +0x168 / +0x169), the Wait nerve (main + 0xfa5d58). Without the reset the (?) stayed decided and the guide was asked
-// for again five times a second. The game's guide stays for the Switch's icons.
-static GuestFn original_pause_guide;
-static uint64_t pg_set_nerve, pg_wait, pg_reset, pg_select, pg_cursor, pg_help, pg_first_step;
-static int pg_steps;
-static void pause_guide(Cpu *c) {
-    extern int kbprompts_resolved(void);
-    uint64_t host = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0;
-    if (kbprompts_resolved() == PROMPTS_SWITCH || !guest_ptr(host, 8)) { original_pause_guide(c); return; }
-    extern void menu_open_tab(int id);
-    extern bool menu_input_captured(void);
-    uint64_t lr = c->x[30];
-    c->x[0] = host;
-    guest_call(c, pg_first_step);
-    bool first = c->x[0] & 1;
-    c->x[30] = lr;
-    if (first) {
-        pg_steps = 0;
-        menu_open_tab(14);
-        LOG("[ct] pause menu: the controls guide asked for - the Layout tab instead\n");
-        return;
+// The pause menu without its camera and (?) buttons (owner 2026-12-10): what the camera's window sets is in our menu
+// (Accessibility: stage_control below) and the controls guide is its Layout tab. PauseMenu::control (virtual, each tick
+// after the menu's own step) turns the two off as the game does Restart in the levels without one - the buttons' own
+// function (vtable +0x90), after which the cursor passes over them, drawn faint - and hides their panes. Each tick, as the menu shows all its buttons again
+// when it opens and after a change between one and two players; +0x98 tells whether one is off already.
+static GuestFn original_pause_control;
+static uint64_t fn_group_button, fn_hide_pane;
+static void hide_pane(Cpu *c, uint64_t layout, const char *pane) {  // (layout: its IUseLayout)
+    c->x[0] = layout, c->x[1] = (uint64_t)(uintptr_t)pane;
+    guest_call(c, fn_hide_pane);
+}
+// The two-player modes aren't offered in version 1.0 (owner 2026-12-10: they don't play well enough yet). The game's
+// three ways in are closed below: the pause menu's button, and "-" in the level book and in the title menu. A mode is
+// never in the save: a game always starts with one player. CTOAD_TWO_PLAYERS=1 offers them again, for development.
+bool ct_two_players_offered(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("CTOAD_TWO_PLAYERS");
+        on = e && *e == '1';
     }
-    if (++pg_steps < 30 || menu_input_captured()) return;
-    uint64_t group = *(uint64_t *)(uintptr_t)(host + 0x140);
-    if (guest_ptr(group, 8)) {
-        c->x[0] = group;
-        guest_call(c, pg_reset);
-        c->x[0] = group, c->x[1] = pg_help;
-        guest_call(c, pg_select);
-        c->x[0] = group, c->x[1] = *(uint8_t *)(uintptr_t)(host + 0x168), c->x[2] = *(uint8_t *)(uintptr_t)(host + 0x169);
-        guest_call(c, pg_cursor);
+    return on;
+}
+static void pause_control(Cpu *c) {
+    // (the buttons' names in the game: "camera", in Japanese; the last two: to two players and to one)
+    static const char *const gone[4] = {"\xe3\x82\xab\xe3\x83\xa1\xe3\x83\xa9", "Help", "P2Continue", "P1Continue"};
+    static const char *const panes[3] = {"FrameSetting", "FrameSettingHelp", "FrameSetting1P2P"};  // (PauseMenu.bflyt)
+    int buttons = ct_two_players_offered() ? 2 : 4;
+    uint64_t self = c->x[0], lr = c->x[30];
+    original_pause_control(c);
+    uint64_t group = guest_ptr(self + 0x140, 8) ? *(uint64_t *)(uintptr_t)(self + 0x140) : 0;
+    for (int i = 0; i < buttons && guest_ptr(group, 0x20); i++) {
+        if (i < 3) hide_pane(c, self + 8, panes[i]);
+        c->x[0] = group, c->x[1] = (uint64_t)(uintptr_t)gone[i];
+        guest_call(c, fn_group_button);
+        uint64_t b = c->x[0];
+        if (!guest_ptr(b, 8)) continue;
+        uint64_t vt = *(uint64_t *)(uintptr_t)b;
+        guest_call(c, *(uint64_t *)(uintptr_t)(vt + 0x98));
+        if (c->x[0] & 1) continue;
+        c->x[0] = b;
+        guest_call(c, *(uint64_t *)(uintptr_t)(vt + 0x90));
     }
-    c->x[0] = host, c->x[1] = pg_wait;
-    guest_call(c, pg_set_nerve);
     c->x[30] = lr;
 }
-static void pause_guide_install(Module *m) {
-    uint64_t exe = loader_find_symbol("_ZN9PauseMenu15exeControlGuideEv"), wait = loader_find_symbol("_ZN9PauseMenu7exeWaitEv");
-    pg_set_nerve = loader_find_symbol("_ZN2al8setNerveEPNS_9IUseNerveEPKNS_5NerveE");
-    pg_reset = loader_find_symbol("_ZN11ButtonGroup5resetEv");
-    pg_select = loader_find_symbol("_ZN11ButtonGroup6selectEPKc");
-    pg_first_step = loader_find_symbol("_ZN2al11isFirstStepEPKNS_9IUseNerveE");
-    pg_cursor = m ? m->base + 0xd0730 : 0, pg_help = m ? m->base + ct_at(0xcec401) : 0;
-    bool ok = false;
-    if (m && exe && wait && pg_set_nerve && pg_reset && pg_select && pg_first_step && !memcmp((const void *)(uintptr_t)pg_help, "Help", 5)) {
-        // (a nerve's execute: `ldr x0, [x1]; b <exe>`, checked against the exe's address)
-        #define NRV_TO(a, to) ((a) && ((const uint32_t *)(uintptr_t)(a))[0] == 0xf9400020u && \
-            (((const uint32_t *)(uintptr_t)(a))[1] >> 26) == 0x05 && \
-            (a) + 4 + (int64_t)((int32_t)(((const uint32_t *)(uintptr_t)(a))[1] << 6) >> 6) * 4 == (to))
-        uint64_t nrv = m->base + 0xd1e10, w = m->base + 0xfa5d58;
-        uint64_t vt = guest_ptr(w, 8) ? *(uint64_t *)(uintptr_t)w : 0;  // (the Wait nerve: its vtable's execute runs exeWait)
-        bool wait_ok = false;
-        for (int i = 0; i < 4 && guest_ptr(vt, 32); i++) wait_ok |= NRV_TO(((uint64_t *)(uintptr_t)vt)[i], wait);
-        #undef NRV_TO
-        const uint32_t *wn = (const uint32_t *)(uintptr_t)nrv;
-        int32_t imm = (int32_t)(wn[1] << 6) >> 6;
-        if (wait_ok && wn[0] == 0xf9400020u && (wn[1] >> 26) == 0x05 && nrv + 4 + (int64_t)imm * 4 == exe &&
-            (original_pause_guide = dispatch_lookup(nrv)))
-            pg_wait = w, hle_override(nrv, pause_guide, "Captain Toad: the pause menu's controls guide"), ok = true;
+
+// The camera's directions (our menu's Accessibility). The game keeps them in the save (GameDataFile +0x0C: bit 0 up /
+// down, 1 left / right, 4 up / down in first person), where its pause menu's window put them, and StageScene::control
+// gives them to the camera every tick: ours go there before it. Until the settings have them (the first level played
+// with this version) they are taken from the save, so what the player had chosen stays.
+static GuestFn original_stage_control;
+static uint64_t fn_data_accessor;
+static void stage_control(Cpu *c) {
+    uint64_t self = c->x[0], lr = c->x[30], holder = 0;
+    c->x[0] = (uint64_t)(uintptr_t)&holder, c->x[1] = self + 0x20;  // (its IUseSceneObjHolder)
+    guest_call(c, fn_data_accessor);
+    uint64_t file = guest_ptr(holder, 0x18) ? *(uint64_t *)(uintptr_t)(holder + 0x10) : 0;
+    if (guest_ptr(file, 0x10)) {
+        uint8_t *f = (uint8_t *)(uintptr_t)(file + 0x0c);
+        if (!g_settings.camera_invert_set) {
+            g_settings.camera_invert_y = *f & 1, g_settings.camera_invert_x = *f >> 1 & 1;
+            g_settings.camera_invert_first_y = *f >> 4 & 1;
+            g_settings.camera_invert_set = true;
+            settings_save();
+            LOG("[ct] camera directions taken from the save: x %d y %d first person y %d\n", g_settings.camera_invert_x,
+                g_settings.camera_invert_y, g_settings.camera_invert_first_y);
+        }
+        *f = (uint8_t)((*f & ~0x13) | (g_settings.camera_invert_y ? 1 : 0) | (g_settings.camera_invert_x ? 2 : 0) |
+                       (g_settings.camera_invert_first_y ? 0x10 : 0));
     }
-    LOG("[ct] hooks: pause menu controls guide %s\n", ok ? "on (Layout tab with other icons)" : "off (not found)");
+    c->x[0] = self, c->x[30] = lr;
+    original_stage_control(c);
+}
+
+// The level book's and the title menu's "-" (their text at the top: the pane 2PShareInfo). The book takes it only with
+// its flag +0x1A0 set (validateModeChange, allowed by +0x1A1): both kept off before each tick. The title menu has no
+// flag: the state "-" takes it to, PreModeChange, goes straight back to Wait, and nothing has happened yet by then.
+static GuestFn original_book_movement, original_season_wait;
+static void book_movement(Cpu *c) {
+    uint64_t self = c->x[0], lr = c->x[30];
+    *(uint8_t *)(uintptr_t)(self + 0x1a0) = *(uint8_t *)(uintptr_t)(self + 0x1a1) = 0;
+    original_book_movement(c);
+    hide_pane(c, self + 8, "2PShareInfo");
+    c->x[30] = lr;
+}
+static GuestFn original_opening_appear;
+static void opening_appear(Cpu *c) {  // (WipeOpening, the curtain between the two: it has the text as well)
+    uint64_t self = c->x[0], lr = c->x[30];
+    original_opening_appear(c);
+    hide_pane(c, self + 8, "2PShareInfo");
+    c->x[30] = lr;
+}
+static void season_text_hidden(Cpu *c, uint64_t self) {
+    if (!ct_two_players_offered() && fn_hide_pane) hide_pane(c, self + 8, "2PShareInfo");
+}
+static void season_wait(Cpu *c) {  // (the nerve's execute: x1 the keeper, its first field the SeasonSelect)
+    uint64_t self = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0, lr = c->x[30];
+    original_season_wait(c);
+    if (guest_ptr(self, 0x150)) season_text_hidden(c, self);
+    c->x[30] = lr;
+}
+static void season_mode_change(Cpu *c) {
+    uint64_t self = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0, lr = c->x[30];
+    if (!guest_ptr(self, 0x150)) return;
+    c->x[0] = self, c->x[1] = vr_wait;
+    guest_call(c, vr_set_nerve);
+    c->x[30] = lr;
+}
+// A nerve's execute (`ldr x0, [x1]; b exe`, a virtual function without a name), found in its vtable; 0: not that nerve
+static uint64_t nerve_execute(uint64_t nerve, const char *exe_name) {
+    uint64_t exe = loader_find_symbol(exe_name), vt = guest_ptr(nerve, 8) ? *(uint64_t *)(uintptr_t)nerve : 0;
+    for (int i = 0; exe && i < 4 && guest_ptr(vt, 32); i++) {
+        uint64_t a = ((uint64_t *)(uintptr_t)vt)[i];
+        const uint32_t *w = guest_ptr(a, 8) ? (const uint32_t *)(uintptr_t)a : NULL;
+        if (w && w[0] == 0xf9400020u && (w[1] >> 26) == 0x05 && a + 4 + (int64_t)((int32_t)(w[1] << 6) >> 6) * 4 == exe)
+            return a;
+    }
+    return 0;
+}
+static void two_players_install(Module *m) {  // (after the title menu's and the pause menu's hooks)
+    if (ct_two_players_offered()) {
+        LOG("[ct] hooks: two players offered (CTOAD_TWO_PLAYERS)\n");
+        return;
+    }
+    int n = 0;
+    uint64_t book = loader_find_symbol("_ZN18CourseSelectLayout8movementEv");
+    if (book && fn_hide_pane && (original_book_movement = dispatch_lookup(book)))
+        hle_override(book, book_movement, "Captain Toad: no two players in the level book"), n++;
+    uint64_t opening = loader_find_symbol("_ZN11WipeOpening6appearEv");
+    if (opening && fn_hide_pane && (original_opening_appear = dispatch_lookup(opening)))
+        hle_override(opening, opening_appear, "Captain Toad: no two players in the way to the level book"), n++;
+    if (m && vr_wait_ok && fn_hide_pane) {
+        uint64_t wait = nerve_execute(vr_wait, "_ZN12SeasonSelect7exeWaitEv");
+        uint64_t change = nerve_execute(m->base + 0xfa7780, "_ZN12SeasonSelect16exePreModeChangeEv");
+        if (wait && (original_season_wait = dispatch_lookup(wait)))
+            hle_override(wait, season_wait, "Captain Toad: no two players in the title menu"), n++;
+        if (change && dispatch_lookup(change))
+            hle_override(change, season_mode_change, "Captain Toad: no two players in the title menu"), n++;
+    }
+    LOG("[ct] hooks: two players not offered: %d of 4, pause menu %s\n", n, original_pause_control ? "too" : "NOT");
+}
+static void pause_camera_install(void) {
+    uint64_t pc = loader_find_symbol("_ZN9PauseMenu7controlEv"), sc = loader_find_symbol("_ZN10StageScene7controlEv");
+    fn_group_button = loader_find_symbol("_ZNK11ButtonGroup9getButtonEPKc");
+    fn_hide_pane = loader_find_symbol("_ZN2al8hidePaneEPNS_10IUseLayoutEPKc");
+    fn_data_accessor = loader_find_symbol("_ZN22GameDataHolderAccessorC1EPKN2al18IUseSceneObjHolderE");
+    // (both or none: the buttons go only if our menu does what they did)
+    if (pc && sc && fn_group_button && fn_hide_pane && fn_data_accessor && (original_pause_control = dispatch_lookup(pc)) &&
+        (original_stage_control = dispatch_lookup(sc))) {
+        hle_override(pc, pause_control, "Captain Toad: the pause menu without the camera and (?) buttons");
+        hle_override(sc, stage_control, "Captain Toad: the camera's directions");
+    }
+    LOG("[ct] hooks: pause menu buttons, camera directions %s\n", original_stage_control ? "on" : "off (not found)");
 }
 
 // The text's fonts as the game uses them: nvn/kbprompts.c font_widths (the DualSense's width in the Joy-Cons' places).
@@ -1281,25 +1383,51 @@ void ct_guide_type(Cpu *c, GuestFn original) {
 }
 
 // The layouts' text boxes' strings (eui::TextBoxEx::doSetString_, virtual: this, the string, its length, ...): the
-// tutorials' own texts for the keyboard and mouse (hle/ct_texts.c)
+// tutorials' own texts for the controls in use (hle/ct_texts.c)
+static uint64_t fn_language;  // (al::getLanguageString: "EUes"; it changes x0, x8 and x9 alone)
+static void texts_language(Cpu *c) {
+    extern void ct_texts_language(const char *name);
+    if (!fn_language) return;
+    uint64_t x0 = c->x[0], x8 = c->x[8], x9 = c->x[9], lr = c->x[30];
+    guest_call(c, fn_language);
+    if (guest_ptr(c->x[0], 8)) ct_texts_language((const char *)(uintptr_t)c->x[0]);
+    c->x[0] = x0, c->x[8] = x8, c->x[9] = x9, c->x[30] = lr;
+}
 static GuestFn original_text_set;
 static void text_set(Cpu *c) {
-    extern bool ct_text_for_keyboard(const uint16_t *s, size_t n, const uint16_t **out, size_t *out_n);
+    extern bool ct_text_for_controls(const uint16_t *s, size_t n, const uint16_t **out, size_t *out_n);
     const uint16_t *ours;
     size_t n;
-    if (guest_ptr(c->x[1], 2) && ct_text_for_keyboard((const uint16_t *)(uintptr_t)c->x[1], (uint16_t)c->x[2], &ours, &n))
+    texts_language(c);
+    if (guest_ptr(c->x[1], 2) && ct_text_for_controls((const uint16_t *)(uintptr_t)c->x[1], (uint16_t)c->x[2], &ours, &n))
         c->x[1] = (uint64_t)(uintptr_t)ours, c->x[2] = n;
     original_text_set(c);
 }
 
-// A tutorial not shown with the keyboard and mouse (hle/ct_texts.c ct_text_hidden: the cursor's, owner 2026-12-08).
-// GuideMessage (the tutorials' window) is started with its text at +0x158 and its Appear nerve; that nerve's execute
-// (main + 0xccd10, exeAppear inlined in it, no name) does at once for a hidden text what exeEnd does once its closing
-// animation has played (owner 2026-12-08: going to the End nerve, that animation still showed the window): the End
-// nerve (isEnd's), +0x134 = -1, the actor killed (vtable + 0x10). The End nerve found among GuideMessage's nerves
-// (main + 0xfa3980..) by its execute, `ldr x0, [x1]; b exeEnd` at main + 0xccd80.
+// The windows with pages (WindowMessage: the book's tips; AmiiboWindowMessage: the hide-and-seek's) count and turn the
+// pages of the text at +0x130 themselves: given the whole of ours before they appear (virtual). Until 2026-12-10 only
+// the text box had ours, its first page, and the game's other pages followed it ("if you're playing in TV mode...").
+static GuestFn original_window_appear[2];
+static void window_appear(Cpu *c, int which) {
+    extern bool ct_text_for_controls(const uint16_t *s, size_t n, const uint16_t **out, size_t *out_n);
+    uint64_t self = c->x[0];
+    if (guest_ptr(self, 0x144)) {
+        uint64_t *text = (uint64_t *)(uintptr_t)(self + 0x130);
+        const uint16_t *ours;
+        size_t n;
+        texts_language(c);
+        if (guest_ptr(*text, 2) && ct_text_for_controls((const uint16_t *)(uintptr_t)*text, 0x4000, &ours, &n))
+            *text = (uint64_t)(uintptr_t)ours;
+    }
+    original_window_appear[which](c);
+}
+static void window_message_appear(Cpu *c) { window_appear(c, 0); }
+static void amiibo_window_appear(Cpu *c) { window_appear(c, 1); }
+
+// GuideMessage (the levels' tutorials) is started with its text at +0x158; its Appear and Wait nerves' executes
+// (main + 0xccd10, exeAppear inlined in it, no name; main + 0xccd90) are hooked.
 static GuestFn original_guide_appear, original_guide_wait;
-static uint64_t ga_end_nerve, ga_set_nerve, ga_set_text, ga_set_alpha;
+static uint64_t ga_set_text, ga_set_alpha;
 
 // The window's text follows the controls in use while it is shown (owner 2026-12-09: started with the DualSense, then
 // the mouse taken, it still said "slide a finger" with the mouse's icon in it). Run on each frame of its Appear and
@@ -1307,8 +1435,8 @@ static uint64_t ga_end_nerve, ga_set_nerve, ga_set_text, ga_set_alpha;
 // (kbprompts_resolved, input_ct_aim) the text for them is put there and in its box (GuideMessage::setText), from its
 // first page, with the pages' timers as setupGuideMessage sets them.
 static void guide_text_sync(Cpu *c, uint64_t host) {
-    extern bool ct_text_for_keyboard(const uint16_t *s, size_t n, const uint16_t **out, size_t *out_n);
-    extern int kbprompts_resolved(void), input_ct_aim(void);
+    extern bool ct_text_for_controls(const uint16_t *s, size_t n, const uint16_t **out, size_t *out_n);
+    extern int kbprompts_resolved(void), input_ct_aim(void), ct_text_pages(const uint16_t *s);
     static struct { uint64_t host, game, shown; int mode; int8_t pages; } win[8];  // (the windows: one or two)
     static unsigned next;
     if (!guest_ptr(host, 0x168)) return;
@@ -1326,12 +1454,12 @@ static void guide_text_sync(Cpu *c, uint64_t host) {
     const uint16_t *ours;
     size_t n;
     // (a text of ours: the window's own copy too - its pages (+0x150 count, +0x151 the one shown, +0x160 its start)
-    // were counted in the game's, ours is one page: the game's next pages would follow it)
-    bool mine = ct_text_for_keyboard((const uint16_t *)(uintptr_t)win[k].game, 0x4000, &ours, &n);
+    // were counted in the game's: the game's next pages would follow ours)
+    bool mine = ct_text_for_controls((const uint16_t *)(uintptr_t)win[k].game, 0x4000, &ours, &n);
     uint64_t want = mine ? (uint64_t)(uintptr_t)ours : win[k].game;
     if (want == text) return;
     *(uint64_t *)(uintptr_t)(host + 0x158) = *(uint64_t *)(uintptr_t)(host + 0x160) = win[k].shown = want;
-    *(int8_t *)(uintptr_t)(host + 0x150) = mine ? 1 : win[k].pages;
+    *(int8_t *)(uintptr_t)(host + 0x150) = mine ? (int8_t)ct_text_pages(ours) : win[k].pages;
     *(uint8_t *)(uintptr_t)(host + 0x151) = 0;
     if (started || !ga_set_text || !ga_set_alpha) return;
     *(int32_t *)(uintptr_t)(host + 0x144) = 0;
@@ -1350,40 +1478,18 @@ static void guide_wait(Cpu *c) {
     original_guide_wait(c);
 }
 static void guide_appear(Cpu *c) {
-    extern bool ct_text_hidden(const uint16_t *s);
-    uint64_t host = guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0;
-    uint64_t text = guest_ptr(host, 0x168) ? *(uint64_t *)(uintptr_t)(host + 0x158) : 0;
-    if (!guest_ptr(text, 2) || !ct_text_hidden((const uint16_t *)(uintptr_t)text)) guide_text_sync(c, host);
-    if (!guest_ptr(text, 2) || !ct_text_hidden((const uint16_t *)(uintptr_t)text)) { original_guide_appear(c); return; }
-    uint64_t lr = c->x[30];
-    c->x[0] = host, c->x[1] = ga_end_nerve;
-    guest_call(c, ga_set_nerve);
-    *(int32_t *)(uintptr_t)(host + 0x134) = -1;
-    uint64_t vt = *(uint64_t *)(uintptr_t)host;
-    if (guest_ptr(vt, 0x18)) {
-        c->x[0] = host;
-        guest_call(c, *(uint64_t *)(uintptr_t)(vt + 0x10));
-    }
-    c->x[30] = lr;
+    guide_text_sync(c, guest_ptr(c->x[1], 8) ? *(uint64_t *)(uintptr_t)c->x[1] : 0);
+    original_guide_appear(c);
 }
 static void guide_appear_install(Module *m) {
-    uint64_t end = loader_find_symbol("_ZN12GuideMessage6exeEndEv"), appear = loader_find_symbol("_ZN12GuideMessage9exeAppearEv");
-    ga_set_nerve = loader_find_symbol("_ZN2al8setNerveEPNS_9IUseNerveEPKNS_5NerveE");
-    if (!m || !end || !appear || !ga_set_nerve) { LOG("[ct] hooks: hidden tutorials off\n"); return; }
-    uint64_t stub = m->base + 0xccd80, ap = m->base + 0xccd10;
-    const uint32_t *w = (const uint32_t *)(uintptr_t)stub;
-    int32_t imm = (int32_t)(w[1] << 6) >> 6;
-    bool end_ok = w[0] == 0xf9400020u && (w[1] >> 26) == 0x05 && stub + 4 + (int64_t)imm * 4 == end;
-    for (uint64_t a = m->base + 0xfa3980; end_ok && !ga_end_nerve && a < m->base + 0xfa3a40; a += 8) {
-        uint64_t vt = *(uint64_t *)(uintptr_t)a;
-        for (int i = 0; i < 4 && guest_ptr(vt, 32); i++)
-            if (((uint64_t *)(uintptr_t)vt)[i] == stub) ga_end_nerve = a;
-    }
+    uint64_t appear = loader_find_symbol("_ZN12GuideMessage9exeAppearEv");
+    if (!m || !appear) { LOG("[ct] hooks: the tutorial shown keeps its text (GuideMessage not found)\n"); return; }
+    uint64_t ap = m->base + 0xccd10;
     // (the Appear nerve's execute: exeAppear's own words follow its first `ldr x19, [x1]` - checked, then hooked)
     const uint32_t *aw = (const uint32_t *)(uintptr_t)ap;
     bool ap_ok = aw[3] == 0xf9400033u && ap < appear + 0x1000 && ap > appear;
-    if (ga_end_nerve && ap_ok && (original_guide_appear = dispatch_lookup(ap)))
-        hle_override(ap, guide_appear, "Captain Toad: tutorials not shown with the keyboard and mouse");
+    if (ap_ok && (original_guide_appear = dispatch_lookup(ap)))
+        hle_override(ap, guide_appear, "Captain Toad: a tutorial starts with the text for the controls in use");
     // (the Wait nerve's execute, main + 0xccd90: `ldr x0, [x1]; b exeWait`)
     uint64_t wt = m->base + 0xccd90, wait = loader_find_symbol("_ZN12GuideMessage7exeWaitEv");
     const uint32_t *ww = (const uint32_t *)(uintptr_t)wt;
@@ -1393,7 +1499,14 @@ static void guide_appear_install(Module *m) {
         (original_guide_wait = dispatch_lookup(wt)))
         hle_override(wt, guide_wait, "Captain Toad: the tutorial shown follows the controls in use");
     LOG("[ct] hooks: the tutorial shown %s\n", original_guide_wait ? "follows the controls" : "keeps its text (Wait nerve differs)");
-    LOG("[ct] hooks: hidden tutorials %s\n", original_guide_appear ? "on" : "off (GuideMessage's nerves not found)");
+    LOG("[ct] hooks: a tutorial's first text %s\n", original_guide_appear ? "for the controls" : "the game's (Appear nerve differs)");
+    uint64_t wa[2] = {loader_find_symbol("_ZN13WindowMessage6appearEv"), loader_find_symbol("_ZN19AmiiboWindowMessage6appearEv")};
+    static const HostFn wf[2] = {window_message_appear, amiibo_window_appear};
+    int on = 0;
+    for (int i = 0; i < 2; i++)
+        if (wa[i] && (original_window_appear[i] = dispatch_lookup(wa[i])))
+            hle_override(wa[i], wf[i], "Captain Toad: the windows' pages for the controls in use"), on++;
+    LOG("[ct] hooks: windows with pages %d of 2\n", on);
 }
 
 void ct_fps_boot(void);  // (ct_fps.c)
@@ -1490,7 +1603,8 @@ void ct_boot(void) {
     LOG("[ct] hooks: level play %s\n", original_stage_play ? "on" : "off (StageScene's play nerve not found)");
     if (m) ct_main_base = m->base;
     tp_install(m);
-    pause_guide_install(m);
+    pause_camera_install();
+    two_players_install(m);
     guide_appear_install(m);
     {
         static const char *const names[3] = {"_ZNK2nn4font11ResFontBase8GetGlyphEPNS0_5GlyphEj",
@@ -1502,6 +1616,7 @@ void ct_boot(void) {
             if (a && (original_font_fn[i] = dispatch_lookup(a))) hle_override(a, fns[i], "Captain Toad: the text's fonts"), on++;
         }
         LOG("[ct] hooks: fonts %d of 3\n", on);
+        fn_language = loader_find_symbol("_ZN2al17getLanguageStringEv");
         uint64_t ts = loader_find_symbol("_ZN3eui9TextBoxEx12doSetString_EPKDstPbibPv");
         if (ts && (original_text_set = dispatch_lookup(ts))) hle_override(ts, text_set, "Captain Toad: the text boxes' strings");
         LOG("[ct] hooks: text boxes %s\n", original_text_set ? "on" : "off");

@@ -936,8 +936,8 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
     // unchanged (nvn/kbprompts.c)
     // Nothing of it before the keyboard / mouse is used (kbprompts_active): a controller player's textures go as ever.
     bool kb = kbprompts_active();
-    bool look = kb && !b->kbp && b->uploaded && t->layout.fmt && t->layout.layers <= 1 &&
-                kbprompts_candidate(t->width, t->height, t->layout.fmt->bw, t->layout.fmt->bh, t->layout.fmt->bpb);
+    bool look = kb && !b->kbp && b->uploaded && t->layout.fmt &&
+                kbprompts_candidate(t->width, t->height, t->layout.fmt->bw, t->layout.fmt->bh, t->layout.fmt->bpb, t->layout.layers);
     bool repatch = look || (b->kbp > 0 && b->kbp_gen != kbprompts_generation()) ||
                    (b->kbp >= 10 && (b->kbp_scale ? b->kbp_scale : 1) != kbprompts_scale(b->kbp - 10, g_vk.sc_extent.height));
     if (b->uploaded && b->checked_frame == frame && !repatch) return;
@@ -1002,7 +1002,7 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
     if (b->uploaded && h == b->data_hash && !repatch) return;
     if (b->uploaded && h != b->data_hash) b->dynamic = true;
     if (!b->uploaded || h != b->data_hash || look)  // (new contents: the button icon sheet? looked at deswizzled, below)
-        b->kbp = t->layout.layers <= 1 && kbprompts_candidate(t->width, t->height, fi->bw, fi->bh, fi->bpb) ? 2 : -1;  // (identified even before other icons are wanted: kbprompts.c builds them ahead)
+        b->kbp = kbprompts_candidate(t->width, t->height, fi->bw, fi->bh, fi->bpb, t->layout.layers) ? 2 : -1;  // (identified even before other icons are wanted: kbprompts.c builds them ahead)
     if (b->kbp > 0) b->kbp_gen = kbprompts_generation();
     b->data_hash = h;
     b->uploaded = true;
@@ -1086,7 +1086,12 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
                 static unsigned n_not;
                 bool known = false;
                 for (unsigned i = 0; i < n_not && i < 128 && !known; i++) known = not_sheet[i] == h;
-                int id = cpu && !known ? kbprompts_identify(cpu, l.wb, l.hb, fi->bpb) : 0;
+                uint8_t *all = cpu && !known && layers > 1 && !linear ? malloc(sz * layers) : NULL;  // (two sheets: looked at together)
+                for (uint32_t k = 0; all && k < layers; k++)
+                    tegra_deswizzle((const uint8_t *)(uintptr_t)t->addr + k * layer_size + l.offset, all + k * sz, l.wb, l.hb,
+                                    l.d, fi->bpb, l.block_height_log2, l.block_depth_log2);
+                int id = !cpu || known || (layers > 1 && !all) ? 0 : kbprompts_identify(all ? all : cpu, l.wb, l.hb, fi->bpb, layers);
+                free(all);
                 b->kbp = id > 0 ? (int8_t)(10 + id) : -1;  // (10 + which: the font's sheet or a layout's button picture)
                 if (b->kbp < 0 && !known) not_sheet[n_not++ % 128] = h;
             }
@@ -1116,7 +1121,7 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
                     continue;
                 }
             }
-            if (b->kbp >= 10 && cpu) kbprompts_apply(b->kbp - 10, lv, cpu, l.wb, l.hb);  // (the controller's / keyboard's icons)
+            if (b->kbp >= 10 && cpu) kbprompts_apply(b->kbp - 10, lv, layer, cpu, l.wb, l.hb);  // (the controller's / keyboard's icons)
             if (cpu) {
                 memcpy(lin, cpu, sz);
                 free(cpu);

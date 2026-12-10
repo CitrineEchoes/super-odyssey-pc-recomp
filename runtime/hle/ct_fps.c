@@ -247,15 +247,111 @@ static void window_between(Cpu *c) {
 // logo: its place is moved out with the picture's edge, and it slides in from there, at every image (owner 2026-12-09).
 // nn::ui2d::Pane::Calculate(pane, ...): +0x30 translation, +0x58 flags (0x10: its matrix to be made again), +0xB0 name.
 static GuestFn original_pane;
+
+// The other layouts that slide in or out go as far as a 16:9 picture's edges too (owner 2026-12-10):
+//   - WipeOpening, from the title to the level book: its pane Curtain (the yellow with teeth, 1280 wide, hung from its
+//     left edge) goes from x 680 to -640. In a wider picture it came in the middle and its right end was in sight, until
+//     the renderer stretched it whole at the end. Its way and its width are the picture's now (narrower: its height);
+//   - the level book closed (End): CourseBook's "Book" (its shadow; at y -18) and CourseBookCover's "BookCover", to -560;
+//   - the title's books as another part is chosen: CourseBookParts' "Book", to 800 and back.
+// Both ways at every image. A pane's size: +0x50; the pictures' have no animation, so they are set and stay.
+static struct { uint64_t pane; uint32_t tick; float prev, curr; } slides[8];
+static float slide_between(uint64_t self, float x) {
+    int i = 0, old = 0;
+    if (!active) return x;
+    for (; i < 8 && slides[i].pane != self; i++)
+        if (slides[i].tick < slides[old].tick) old = i;
+    if (i == 8) i = old, slides[i].pane = self, slides[i].tick = 0;
+    if (slides[i].tick != tick_no) {
+        bool next = slides[i].tick && slides[i].tick + 1 == tick_no && fabsf(x - slides[i].curr) < 300;
+        slides[i].prev = next ? slides[i].curr : x, slides[i].curr = x, slides[i].tick = tick_no;
+    }
+    return slides[i].prev + (slides[i].curr - slides[i].prev) * alpha;
+}
+// The HUD in a picture narrower than 16:9 (16:10): its layouts' space is taller than their 720, and what stood at the
+// top and the bottom was left a strip away from them. It goes to the edges (owner 2026-12-10; in a wider picture it stays
+// in the middle). How much a pane goes up (+) or down, told by its name and height: names are shared between layouts.
+static float hud_shift(const char *name, float x, float y) {
+    extern float ct_wide_shape(void);
+    static const struct { const char *name; float from, to; } rows[] = {
+        {"CountrerPlayer", 100, 999}, {"CounterCoin", 100, 999}, {"CounterItem", 100, 999}, {"CheckpointCounterItem", 100, 999},
+        {"CounterTime", 100, 999}, {"CounterFloor", 100, 999}, {"GuideMenu", -999, -290},  // (a level: StageSceneLayout)
+        {"Counter", 200, 999},                              // (CounterWarpCube)
+        {"Timer", 100, 999},                                // (CounterBonus: from the middle, 100, to the top, 280)
+        {"Window", -999, -460},                             // (the tutorials' panel: GuideMessage)
+        {"GuideT00", 300, 999}, {"GuideT01", 300, 999},     // (the title's and the book's counters)
+        {"Button", -999, -300},                             // (the book's corners: ButtonBack, ButtonPixelToad)
+    };
+    if (name[0] != 'C' && name[0] != 'G' && name[0] != 'T' && name[0] != 'W' && name[0] != 'B') return 0;
+    for (unsigned i = 0; i < sizeof rows / sizeof *rows; i++) {
+        if (strcmp(name, rows[i].name) || y < rows[i].from || y > rows[i].to) continue;
+        if (name[0] == 'B' && x != 686 && (x != -640 || y == -360)) return 0;  // (-360: the part inside ButtonBack's)
+        float k = ct_wide_shape(), d = k < 1 ? 360 / k - 360 : 1e-4f;  // (never 0: back in 16:9 the matrix is made again)
+        if (name[0] == 'T') d *= fminf((y - 100) / 180, 1);
+        return y > 0 ? d : -d;
+    }
+    return 0;
+}
+static bool slide_calculate(Cpu *c) {  // true: done
+    extern float ct_wide_shape(void);
+    uint64_t self = c->x[0];
+    if (!ptr_ok(self, 0xC8)) return false;
+    const char *name = (const char *)(uintptr_t)(self + 0xB0);
+    float *at = GF(self + 0x30), up = hud_shift(name, at[0], at[1]);
+    if (up != 0) {
+        float y = at[1];
+        at[1] = y + up;
+        *(uint8_t *)(uintptr_t)(self + 0x58) |= 0x10;
+        original_pane(c);
+        at[1] = y;
+        return true;
+    }
+    if (name[0] != 'B' && name[0] != 'C') return false;
+    float k = ct_wide_shape(), wide = k > 1 ? k : 1;
+    float x = at[0], keep = x;
+    if (!strcmp(name, "Curtain")) x = slide_between(self, x) * wide;
+    else if (x < 0 && (!strcmp(name, "BookCover") || (!strcmp(name, "Book") && fabsf(at[1] + 18) < 0.01f)))
+        x = slide_between(self, x) * (1 + 640 * (wide - 1) / 560);
+    else if (x > 0 && x != 204 && !strcmp(name, "Book")) x = slide_between(self, x) * (1 + 640 * (wide - 1) / 800);  // (204: WipeOpening's, still)
+    else return false;
+    *(uint8_t *)(uintptr_t)(self + 0x58) |= 0x10;
+    at[0] = x;
+    original_pane(c);
+    at[0] = keep;
+    return true;
+}
+static GuestFn original_picture;
+static void picture_calculate(Cpu *c) {  // nn::ui2d::Picture::Calculate: the curtain's own pictures
+    extern float ct_wide_shape(void);
+    uint64_t self = c->x[0];
+    if (!ptr_ok(self, 0xC8) || memcmp((void *)(uintptr_t)(self + 0xB0), "Pic", 3)) { original_picture(c); return; }
+    const char *name = (const char *)(uintptr_t)(self + 0xB3);
+    float *at = GF(self + 0x30), *size = GF(self + 0x50), k = ct_wide_shape(), wide = k > 1 ? k : 1, tall = k < 1 ? 1 / k : 1;
+    if (!strcmp(name, "CurtainBase") || !strcmp(name, "CurtainBaseGold")) size[0] = 1280 * wide, size[1] = 720 * tall;
+    else if (!strcmp(name, "Curtain") || !strcmp(name, "CurtainGold")) size[1] = 720 * tall;
+    else if (!strcmp(name, "Perforations") && at[1] == 283) {  // (the dashed line under the counters: WipeOpening's at 648,
+        float x = at[0];                                       // CourseSelect's in the middle - the renderer widens that one)
+        if (x == 648) size[0] = 1296 * wide, at[0] = 648 * wide;
+        at[1] = 283 + 360 * (tall - 1);
+        *(uint8_t *)(uintptr_t)(self + 0x58) |= 0x10;
+        original_picture(c);
+        at[0] = x, at[1] = 283;
+        return;
+    }
+    original_picture(c);
+}
 static void book_calculate(Cpu *c) {
     extern float ct_wide_shape(void);
     static struct { uint64_t pane; uint32_t tick; float prev, curr; } book;  // (pane: 0 until one is seen parked)
     uint64_t self = c->x[0];
-    if (!ptr_ok(self, 0xC8) || memcmp((void *)(uintptr_t)(self + 0xB0), "Book", 5)) { original_pane(c); return; }
+    if (!ptr_ok(self, 0xC8) || memcmp((void *)(uintptr_t)(self + 0xB0), "Book", 5)) {
+        if (!slide_calculate(c)) original_pane(c);
+        return;
+    }
     float *x = GF(self + 0x30), keep = *x, at = keep, k = ct_wide_shape();
     // (only this one is ever at 1080: other layouts have a "Book" too, WipeOpening's at 204. Let go of once it is in place)
     if (fabsf(keep - 1080) < 0.5f && book.pane != self) book.pane = self, book.tick = tick_no, book.prev = book.curr = keep;
-    if (book.pane != self) { original_pane(c); return; }
+    if (book.pane != self) { if (!slide_calculate(c)) original_pane(c); return; }
     if (active) {
         if (book.tick != tick_no) {
             bool next = book.tick + 1 == tick_no && fabsf(keep - book.curr) < 300;
@@ -381,8 +477,10 @@ void ct_fps_boot(void) {
     if (ok && w && (original_window = dispatch_lookup(w)))
         hle_override(w, window_between, "Captain Toad frame rate: the transitions' masks between ticks");
     else LOG("[ct] frame rate: the transitions' masks stay at 60 a second\n");
+    uint64_t pic = loader_find_symbol("_ZN2nn4ui2d7Picture9CalculateERNS0_8DrawInfoERNS0_4Pane16CalculateContextEb");
+    if (pic && (original_picture = dispatch_lookup(pic))) hle_override(pic, picture_calculate, "Captain Toad picture shape: the curtain's pictures");
     uint64_t b = loader_find_symbol("_ZN2nn4ui2d4Pane9CalculateERNS0_8DrawInfoERNS1_16CalculateContextEb");
-    if (b && (original_pane = dispatch_lookup(b))) hle_override(b, book_calculate, "Captain Toad picture shape: the title's book");
+    if (b && (original_pane = dispatch_lookup(b))) hle_override(b, book_calculate, "Captain Toad picture shape: the layouts that slide");
     hooks_ok = ok;
     LOG("[ct] hooks: frame rates above 60 %s\n", ok ? "on" : "off (a function is missing)");
 }

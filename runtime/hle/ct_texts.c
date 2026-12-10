@@ -1,126 +1,344 @@
-// Captain Toad: the tutorials' texts for the keyboard and mouse (owner 2026-12-08). The game's tutorials tell of the
-// touch screen, the gyro and the right stick; with the keyboard / mouse icons shown and the mouse camera on (the left
-// click touches at the pointer, a drag with the right button turns the camera, the mouse aims in first person -
-// hle/input.c) these say so instead. Our own words only, written for these controls (no sentence of the game's is
-// kept here); the game's texts are read from the player's own files at run time to know which one is being shown.
+// Captain Toad: the tutorials' texts for the controls in use (owner 2026-12-08, all controls and languages 2026-12-10).
+// The game's tell of the touch screen, the handheld mode and a "TV mode"; this program is always docked and has no
+// touch screen. So each tutorial says how it is done with what the player has in the hands: the mouse (the left click
+// touches at the pointer, a drag with the right button turns the camera), a controller whose motion aims the cursor,
+// one aiming with the right stick (ZL held), or the DualSense's touchpad (hle/input.c input_ct_aim).
 //
-// The texts reach the layouts' text boxes through eui::TextBoxEx::doSetString_ (virtual: captain_toad.c hooks it):
-// there a string is matched to a label by its contents - each listed label's text in every language the game has -
-// and ours given instead, in Spanish or English (other languages: the game's text, its icons the keyboard's). The
-// icons in ours are the font's own characters, drawn by nvn/kbprompts.c with the keyboard's icons: U+E121 (the
-// console's picture) the left click, U+E0C2 (the right stick) the right button with the mouse camera on.
+// A text of ours is a list of pages. What the game already says right stays the game's, taken at run time from the
+// player's own files in the language being played (its greeting, its notes, the sentences it has for the cursor); only
+// the page on the controls is ours, in our own words with the words that language's version uses (owner: Spain's Spanish
+// and Latin America's kept apart, the names as the game writes them). No sentence of the game's is kept in this file.
+//
+// How they reach the screen: the windows with pages (WindowMessage, AmiiboWindowMessage, GuideMessage) are given the
+// whole text, so they count and turn our pages (captain_toad.c window_appear, guide_text_sync: until 2026-12-10 the
+// first page was ours and the next ones the game's); any other text box through eui::TextBoxEx::doSetString_ (text_set).
+// A string is matched to its label by its contents. The text font (MessageFont38) has only the letters the game's own
+// texts use - no \u00e7, no \u00c9, few kanji, no icon for ZL: a new text must be checked against it.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <uchar.h>
 
+#include "../input_bind.h"
 #include "../rt.h"
 #include "../romfs_read.h"
 #include "../settings.h"
 
-#define CLICK u""
-#define RDRAG u""
-// A page break: the messages' own tag (0x0E, group 0, type 4, no parameters), as the game's texts split their pages -
-// a box shows one page at a time (owner 2026-12-08: the book's Pixel Toad text overflowed in one page)
-#define PAGE u"\x0e" u"\x00" u"\x04" u"\x00"
+// The font's icons, drawn by nvn/kbprompts.c for the controls in use
+#define CLICK u"\ue121"  // (the console's picture: the left click with the keyboard's icons)
+#define TP u"\ue121"     // (and the touchpad with the DualSense's, when it moves the cursor)
+#define RS u"\ue0c2"     // (the right stick; with the keyboard's icons the mouse's right button)
+#define LS u"\ue0c0"
+#define ZR u"\ue0a7"
+#define ZL_CODE 0xF8F0   // (the font has no icon for it: its name on this controller is written - L2, LT...)
+#define ZL_NAME u"\uf8f0"
 
-typedef struct { const char *arc, *msbt, *label; const char16_t *es, *en; } Ours;  // (es / en NULL: hidden)
+// the game's languages (LocalizedData's folders)
+enum { EUes, USes, EUen, USen, EUfr, USfr, EUde, EUit, EUnl, JPja, NLANGS };
+static const char *const k_langs[NLANGS] = {"EUes", "USes", "EUen", "USen", "EUfr", "USfr", "EUde", "EUit", "EUnl", "JPja"};
+
+// A text's pages: the game's own (PAGE_1.. of the same label; SWAPPED: all of it, its A icon the left
+// click), another label's text, or one of ours
+enum {
+    END, PAGE_1, PAGE_2, PAGE_3, PAGE_4, SWAPPED, THEIR_CURSOR,
+    // ours: ALL_ any controls, M_ the mouse, P_ a controller, S_ the right stick aiming, T_ the touchpad
+    ALL_FIND, M_AIM, M_WHEEL, M_LOOK, M_BOTHER, M_POINT, M_CATCH, M_BOOK,
+    M_OPEN, P_AIM, P_CATCH, P_OPEN, P_BOOK, S_AIM, S_WHEEL, S_POINT,
+    T_AIM, T_WHEEL, T_POINT, T_BOTHER, T_CATCH,
+    NPARTS
+};
+static const char16_t *const k_parts[NPARTS][NLANGS] = {
+    [ALL_FIND] = {  // the hide-and-seek: the line on the opening and over the level (set once, so it must fit any controls)
+        [EUes] = u"¡Encuentra a Toad Pixelado y atrápalo!",
+        [USes] = u"¡Encuentra a Toad pixelado y atrápalo!",
+        [EUen] = u"Track down Pixel Toad and catch him!",
+        [USen] = u"Track down Pixel Toad and catch him!",
+        [EUfr] = u"Attrapez Toad pixélisé dans sa cachette !",
+        [USfr] = u"Attrapez Toad pixélisé dans sa cachette!",
+        [EUde] = u"Finde Pixel-Toad und schnapp ihn dir!",
+        [EUit] = u"Cattura il Toad Pixellato nel suo nascondiglio!",
+        [EUnl] = u"Vang Pixel-Toad in zijn schuilplaats!",
+        [JPja] = u"ドットキノピオを見つけて つかまえよう！",
+    },
+    [M_AIM] = {
+        [EUes] = u"Mueve el ratón para apuntar.",
+        [USes] = u"Mueve el ratón para apuntar.",
+        [EUen] = u"Move the mouse to aim.",
+        [USen] = u"Move the mouse to aim.",
+        [EUfr] = u"Bougez la souris pour viser.",
+        [USfr] = u"Bougez la souris pour viser.",
+        [EUde] = u"Bewege die Maus, um zu zielen.",
+        [EUit] = u"Muovi il mouse per mirare.",
+        [EUnl] = u"Beweeg de muis om te richten.",
+        [JPja] = u"マウスを動かして ねらってください",
+    },
+    [M_WHEEL] = {
+        [EUes] = u"Mantén " CLICK u" sobre el volante manivela\ny arrastra para girarlo.",
+        [USes] = u"Mantén " CLICK u" sobre la llave\ny arrastra para girarla.",
+        [EUen] = u"Hold " CLICK u" on the Spinwheel\nand drag to turn it.",
+        [USen] = u"Hold " CLICK u" on the wheel\nand drag to turn it.",
+        [EUfr] = u"Maintenez " CLICK u" sur le virevolant\net bougez la souris pour le faire tourner.",
+        [USfr] = u"Maintenez " CLICK u" sur le virevolant\net bougez la souris pour le faire tourner.",
+        [EUde] = u"Halte " CLICK u" auf dem Drehrad gedrückt\nund ziehe, um es zu drehen.",
+        [EUit] = u"Tieni premuto " CLICK u" sulla manopola\ne trascina per girarla.",
+        [EUnl] = u"Houd " CLICK u" ingedrukt op het draaiwiel\nen sleep om eraan te draaien.",
+        [JPja] = u"ハンドルをねらって " CLICK u" を押しながら\nマウスを動かして 回してください",
+    },
+    [M_LOOK] = {
+        [EUes] = u"Mantén " RS u" y arrastra\npara mirar alrededor.",
+        [USes] = u"Mantén " RS u" y arrastra\npara mirar alrededor.",
+        [EUen] = u"Hold " RS u" and drag\nto look around.",
+        [USen] = u"Hold " RS u" and drag\nto look around.",
+        [EUfr] = u"Maintenez " RS u" et bougez la souris\npour inspecter les alentours.",
+        [USfr] = u"Maintenez " RS u" et bougez la souris\npour inspecter les alentours.",
+        [EUde] = u"Halte " RS u" gedrückt und ziehe,\num dich umzusehen.",
+        [EUit] = u"Tieni premuto " RS u" e trascina\nper guardarti intorno.",
+        [EUnl] = u"Houd " RS u" ingedrukt en sleep\nom rond te kijken.",
+        [JPja] = RS u" を押しながら\nマウスを動かして 見回す",
+    },
+    [M_BOTHER] = {
+        [EUes] = u"Haz " CLICK u" sobre los enemigos para molestarlos\ny sobre ciertos objetos para moverlos.",
+        [USes] = u"Haz " CLICK u" sobre los enemigos para molestarlos\ny sobre ciertos objetos para moverlos.",
+        [EUen] = CLICK u" on enemies to hinder them\nand on objects to interact with them.",
+        [USen] = CLICK u" on enemies to stop them in their tracks\nand on objects to move them.",
+        [EUfr] = u"Cliquez avec " CLICK u" sur les ennemis pour leur faire\nobstacle et sur les objets pour interagir avec eux.",
+        [USfr] = u"Cliquez avec " CLICK u" sur les ennemis pour leur faire\nobstacle et sur les objets pour interagir avec eux.",
+        [EUde] = u"Klicke mit " CLICK u" auf Gegner, um sie zu behindern,\nund auf Objekte, um sie zu manipulieren.",
+        [EUit] = u"Fai clic con " CLICK u" sui nemici per ostacolarli\ne sugli oggetti per interagire con l'ambiente.",
+        [EUnl] = u"Klik met " CLICK u" op vijanden om ze tegen te houden\nen op objecten om ze te verplaatsen.",
+        [JPja] = u"敵や しかけをねらって " CLICK u" を押す と\nじゃまをしたり 動かしたりできます",
+    },
+    [M_POINT] = {
+        [EUes] = u"Señala un objeto con el ratón y haz " CLICK u".",
+        [USes] = u"Señala un objeto con el ratón y haz " CLICK u".",
+        [EUen] = u"Point at an object with the mouse and " CLICK u".",
+        [USen] = u"Point at an object with the mouse and " CLICK u".",
+        [EUfr] = u"Pointez un objet avec la souris et cliquez avec " CLICK u".",
+        [USfr] = u"Pointez un objet avec la souris et cliquez avec " CLICK u".",
+        [EUde] = u"Zeige mit der Maus auf ein Objekt\nund klicke mit " CLICK u".",
+        [EUit] = u"Punta un oggetto con il mouse e fai clic con " CLICK u".",
+        [EUnl] = u"Wijs met de muis een object aan en klik met " CLICK u".",
+        [JPja] = u"マウスで しかけをねらって " CLICK u" を押す",
+    },
+    [M_CATCH] = {
+        [EUes] = u"Cuando lo encuentres, haz " CLICK u" sobre él\npara atraparlo.",
+        [USes] = u"Cuando lo encuentres, haz " CLICK u" sobre él\npara atraparlo.",
+        [EUen] = u"When you spot him, " CLICK u" on him\nto catch him.",
+        [USen] = u"When you spot him, " CLICK u" on him\nto catch him.",
+        [EUfr] = u"Quand vous le voyez, cliquez sur lui\navec " CLICK u" pour l'attraper.",
+        [USfr] = u"Quand vous le voyez, cliquez sur lui\navec " CLICK u" pour l'attraper.",
+        [EUde] = u"Wenn du ihn siehst, klicke mit " CLICK u" auf ihn,\num ihn zu fangen.",
+        [EUit] = u"Quando lo vedi, fai clic su di lui\ncon " CLICK u" per catturarlo.",
+        [EUnl] = u"Als je hem ziet, klik dan met " CLICK u" op hem\nom hem te vangen.",
+        [JPja] = u"見つけたら マウスでねらって\n" CLICK u" を押す と つかまえられます",
+    },
+    [M_BOOK] = {
+        [EUes] = u"Haz " CLICK u" sobre una página para pasarla,\no sobre su borde para ir directamente a ella.",
+        [USes] = u"Haz " CLICK u" sobre una página para pasarla,\no sobre su borde para ir directamente a ella.",
+        [EUen] = CLICK u" on a page to turn it,\nor on its edge to jump straight to it.",
+        [USen] = CLICK u" on a page to turn it,\nor on its edge to jump straight to it.",
+        [EUfr] = u"Cliquez avec " CLICK u" sur une page pour la tourner,\nou sur son bord pour y aller directement.",
+        [USfr] = u"Cliquez avec " CLICK u" sur une page pour la tourner,\nou sur son bord pour y aller directement.",
+        [EUde] = u"Klicke mit " CLICK u" auf eine Seite, um zu blättern,\noder auf ihren Rand, um direkt zu ihr zu springen.",
+        [EUit] = u"Fai clic con " CLICK u" su una pagina per voltarla,\no sul suo bordo per aprirla subito.",
+        [EUnl] = u"Klik met " CLICK u" op een pagina om te bladeren, of op\nde rand ervan om er direct naartoe te springen.",
+        [JPja] = CLICK u" で ページを めくれます\nページの端を押す と 一気に そのページへ進めます",
+    },
+    [M_OPEN] = {
+        [EUes] = u"Para empezar, haz " CLICK u" sobre el icono\nde Toad Pixelado.",
+        [USes] = u"Para empezar, haz " CLICK u" sobre el icono\nde Toad pixelado.",
+        [EUen] = CLICK u" on the Pixel Toad icon to start.",
+        [USen] = CLICK u" on the Pixel Toad button to start.",
+        [EUfr] = u"Pour commencer, cliquez avec " CLICK u"\nsur l'icône de Toad pixélisé.",
+        [USfr] = u"Pour commencer, cliquez avec " CLICK u"\nsur l'icône de Toad pixélisé.",
+        [EUde] = u"Klicke mit " CLICK u" auf das Pixel-Toad-Symbol,\num loszulegen.",
+        [EUit] = u"Per cominciare, fai clic con " CLICK u"\nsull'icona di Toad Pixellato.",
+        [EUnl] = u"Klik met " CLICK u" op het pictogram\nvan Pixel-Toad om te beginnen.",
+        [JPja] = u"ドットキノピオを " CLICK u" で押す と 遊べます",
+    },
+    [P_AIM] = {
+        [EUes] = u"Inclina el mando para apuntar.",
+        [USes] = u"Inclina el control para apuntar.",
+        [EUen] = u"Tilt the controller to aim.",
+        [USen] = u"Tilt the controller to aim.",
+        [EUfr] = u"Inclinez la manette pour viser.",
+        [USfr] = u"Inclinez la manette pour viser.",
+        [EUde] = u"Neige den Controller, um zu zielen.",
+        [EUit] = u"Inclina il controller per mirare.",
+        [EUnl] = u"Beweeg de controller om te richten.",
+        [JPja] = u"コントローラーをかたむけて ねらってください",
+    },
+    [P_CATCH] = {
+        [EUes] = u"Cuando lo encuentres, lleva el cursor\nhasta él y pulsa " ZR u" para atraparlo.",
+        [USes] = u"Cuando lo encuentres, lleva el cursor\nhasta él y oprime " ZR u" para atraparlo.",
+        [EUen] = u"When you spot him, put the cursor on him\nand press " ZR u" to catch him.",
+        [USen] = u"When you spot him, put the pointer on him\nand press " ZR u" to catch him.",
+        [EUfr] = u"Quand vous le voyez, placez le curseur sur lui\net appuyez sur " ZR u" pour l'attraper.",
+        [USfr] = u"Quand vous le voyez, placez le curseur sur lui\net appuyez sur " ZR u" pour l'attraper.",
+        [EUde] = u"Wenn du ihn siehst, bewege den Zeiger auf ihn\nund drücke " ZR u", um ihn zu fangen.",
+        [EUit] = u"Quando lo vedi, porta il cursore su di lui\ne premi " ZR u" per catturarlo.",
+        [EUnl] = u"Als je hem ziet, zet dan de cursor op hem\nen druk op " ZR u" om hem te vangen.",
+        [JPja] = u"見つけたら ポインターをあてて\n" ZR u" を押す と つかまえられます",
+    },
+    [P_OPEN] = {  // (no cursor in the book: ZR starts it)
+        [EUes] = u"Para empezar, pulsa " ZR u".",
+        [USes] = u"Para empezar, oprime " ZR u".",
+        [EUen] = u"Press " ZR u" to start.",
+        [USen] = u"Press " ZR u" to start.",
+        [EUfr] = u"Pour commencer, appuyez sur " ZR u".",
+        [USfr] = u"Pour commencer, appuyez sur " ZR u".",
+        [EUde] = u"Drücke " ZR u", um loszulegen.",
+        [EUit] = u"Per cominciare, premi " ZR u".",
+        [EUnl] = u"Druk op " ZR u" om te beginnen.",
+        [JPja] = ZR u" を押す と 遊べます",
+    },
+    [P_BOOK] = {  // (nor can its pages be touched: the stick turns them)
+        [EUes] = u"Pasa las páginas del libro con " LS u".",
+        [USes] = u"Pasa las páginas del libro con " LS u".",
+        [EUen] = u"Turn the book's pages with " LS u".",
+        [USen] = u"Turn the book's pages with " LS u".",
+        [EUfr] = u"Tournez les pages du livre avec " LS u".",
+        [USfr] = u"Tournez les pages du livre avec " LS u".",
+        [EUde] = u"Mit " LS u" blätterst du durch die Seiten\ndes Episodenbands.",
+        [EUit] = u"Volta le pagine del libro con " LS u".",
+        [EUnl] = u"Blader door het boek met " LS u".",
+        [JPja] = u"本のページは " LS u" で めくれます",
+    },
+    [S_AIM] = {
+        [EUes] = u"Apunta con " RS u".",
+        [USes] = u"Apunta con " RS u".",
+        [EUen] = u"Aim with " RS u".",
+        [USen] = u"Aim with " RS u".",
+        [EUfr] = u"Visez avec " RS u".",
+        [USfr] = u"Visez avec " RS u".",
+        [EUde] = u"Ziele mit " RS u".",
+        [EUit] = u"Mira con " RS u".",
+        [EUnl] = u"Richt met " RS u".",
+        [JPja] = RS u" で ねらってください",
+    },
+    [S_WHEEL] = {
+        [EUes] = u"Mantén pulsado " ZR u" y gira " RS u".",
+        [USes] = u"Mantén oprimido " ZR u" y gira " RS u".",
+        [EUen] = u"Hold " ZR u" and turn " RS u".",
+        [USen] = u"Hold " ZR u" and turn " RS u".",
+        [EUfr] = u"Maintenez " ZR u" et faites tourner " RS u".",
+        [USfr] = u"Maintenez " ZR u" et faites tourner " RS u".",
+        [EUde] = u"Halte " ZR u" gedrückt und bewege " RS u" im Kreis.",
+        [EUit] = u"Tieni premuto " ZR u" e gira " RS u".",
+        [EUnl] = u"Houd " ZR u" ingedrukt en draai met " RS u".",
+        [JPja] = ZR u" を押しながら " RS u" を回してください",
+    },
+    [S_POINT] = {
+        [EUes] = u"Mantén pulsado " ZL_NAME u" y mueve " RS u" para llevar\nel cursor a un objeto. Luego pulsa " ZR u".",
+        [USes] = u"Mantén oprimido " ZL_NAME u" y mueve " RS u" para llevar\nel cursor a un objeto. Luego oprime " ZR u".",
+        [EUen] = u"Hold " ZL_NAME u" and move " RS u" to bring the cursor\nto an object, then press " ZR u".",
+        [USen] = u"Hold " ZL_NAME u" and move " RS u" to bring the pointer\nto an object, then press " ZR u".",
+        [EUfr] = u"Maintenez " ZL_NAME u" et bougez " RS u" pour placer\nle curseur sur un objet, puis appuyez sur " ZR u".",
+        [USfr] = u"Maintenez " ZL_NAME u" et bougez " RS u" pour placer\nle curseur sur un objet, puis appuyez sur " ZR u".",
+        [EUde] = u"Halte " ZL_NAME u" gedrückt und bewege mit " RS u" den Zeiger\nauf ein Objekt. Drücke dann " ZR u".",
+        [EUit] = u"Tieni premuto " ZL_NAME u" e muovi " RS u" per portare\nil cursore su un oggetto, poi premi " ZR u".",
+        [EUnl] = u"Houd " ZL_NAME u" ingedrukt en zet met " RS u" de cursor\nop een object. Druk dan op " ZR u".",
+        [JPja] = ZL_NAME u" を押しながら " RS u" で ポインターを動かし\nしかけにあてて " ZR u" を押す",
+    },
+    [T_AIM] = {
+        [EUes] = u"Desliza el dedo por " TP u" para apuntar.",
+        [USes] = u"Desliza el dedo por " TP u" para apuntar.",
+        [EUen] = u"Slide a finger on " TP u" to aim.",
+        [USen] = u"Slide a finger on " TP u" to aim.",
+        [EUfr] = u"Glissez un doigt sur " TP u" pour viser.",
+        [USfr] = u"Glissez un doigt sur " TP u" pour viser.",
+        [EUde] = u"Streiche mit dem Finger über " TP u", um zu zielen.",
+        [EUit] = u"Scorri il dito su " TP u" per mirare.",
+        [EUnl] = u"Veeg met je vinger over " TP u" om te richten.",
+        [JPja] = TP u" を ゆびでなぞって ねらってください",
+    },
+    [T_WHEEL] = {
+        [EUes] = u"Con el cursor sobre el volante manivela, mantén\npulsado " ZR u" y desliza el dedo por " TP u".",
+        [USes] = u"Con el cursor sobre la llave, mantén oprimido\n" ZR u" y desliza el dedo por " TP u".",
+        [EUen] = u"With the cursor on the Spinwheel, hold " ZR u"\nand slide a finger on " TP u".",
+        [USen] = u"With the pointer on the wheel, hold " ZR u"\nand slide a finger on " TP u".",
+        [EUfr] = u"Placez le curseur sur le virevolant, maintenez " ZR u"\net glissez un doigt sur " TP u".",
+        [USfr] = u"Placez le curseur sur le virevolant, maintenez " ZR u"\net glissez un doigt sur " TP u".",
+        [EUde] = u"Bewege den Zeiger auf das Drehrad, halte " ZR u"\ngedrückt und streiche über " TP u".",
+        [EUit] = u"Con il cursore sulla manopola, tieni premuto " ZR u"\ne scorri il dito su " TP u".",
+        [EUnl] = u"Zet de cursor op het draaiwiel, houd " ZR u" ingedrukt\nen veeg met je vinger over " TP u".",
+        [JPja] = u"ハンドルに ポインターをあてて " ZR u" を押しながら\n" TP u" を ゆびでなぞってください",
+    },
+    [T_POINT] = {
+        [EUes] = u"Desliza el dedo por " TP u" para llevar el cursor\na un objeto y pulsa " TP u" o " ZR u".",
+        [USes] = u"Desliza el dedo por " TP u" para llevar el cursor\na un objeto y oprime " TP u" o " ZR u".",
+        [EUen] = u"Slide a finger on " TP u" to bring the cursor\nto an object, then press " TP u" or " ZR u".",
+        [USen] = u"Slide a finger on " TP u" to bring the pointer\nto an object, then press " TP u" or " ZR u".",
+        [EUfr] = u"Glissez un doigt sur " TP u" pour placer le curseur\nsur un objet, puis appuyez sur " TP u" ou " ZR u".",
+        [USfr] = u"Glissez un doigt sur " TP u" pour placer le curseur\nsur un objet, puis appuyez sur " TP u" ou " ZR u".",
+        [EUde] = u"Streiche über " TP u", um den Zeiger auf ein Objekt\nzu bewegen, und drücke " TP u" oder " ZR u".",
+        [EUit] = u"Scorri il dito su " TP u" per portare il cursore\nsu un oggetto, poi premi " TP u" o " ZR u".",
+        [EUnl] = u"Veeg over " TP u" om de cursor op een object\nte zetten en druk dan op " TP u" of " ZR u".",
+        [JPja] = TP u" を ゆびでなぞって しかけに ポインターをあて\n" TP u" か " ZR u" を押す",
+    },
+    [T_BOTHER] = {
+        [EUes] = u"Lleva el cursor con " TP u" y púlsalo para molestar\na los enemigos y mover ciertos objetos.",
+        [USes] = u"Lleva el cursor con " TP u" y oprímelo para molestar\na los enemigos y mover ciertos objetos.",
+        [EUen] = u"Move the cursor with " TP u" and press it on enemies\nto hinder them or on objects to interact with them.",
+        [USen] = u"Move the pointer with " TP u" and press it to move\nobjects and stop enemies in their tracks.",
+        [EUfr] = u"Déplacez le curseur avec " TP u" et appuyez dessus pour\ngêner les ennemis et interagir avec des objets.",
+        [USfr] = u"Déplacez le curseur avec " TP u" et appuyez dessus pour\nnuire aux ennemis et interagir avec des objets.",
+        [EUde] = u"Bewege den Zeiger mit " TP u" und drücke darauf, um\nGegner zu behindern oder Objekte zu manipulieren.",
+        [EUit] = u"Muovi il cursore con " TP u" e premilo per ostacolare\ni nemici e interagire con l'ambiente.",
+        [EUnl] = u"Beweeg de cursor met " TP u" en druk erop om vijanden\ntegen te houden en objecten te verplaatsen.",
+        [JPja] = TP u" で ポインターをあてて 押しこむ と\n敵のじゃまをしたり しかけを動かしたりできます",
+    },
+    [T_CATCH] = {
+        [EUes] = u"Cuando lo encuentres, lleva el cursor hasta él\ncon " TP u" y púlsalo para atraparlo.",
+        [USes] = u"Cuando lo encuentres, lleva el cursor hasta él\ncon " TP u" y oprímelo para atraparlo.",
+        [EUen] = u"When you spot him, put the cursor on him\nwith " TP u" and press it to catch him.",
+        [USen] = u"When you spot him, put the pointer on him\nwith " TP u" and press it to catch him.",
+        [EUfr] = u"Quand vous le voyez, placez le curseur sur lui\navec " TP u" et appuyez dessus pour l'attraper.",
+        [USfr] = u"Quand vous le voyez, placez le curseur sur lui\navec " TP u" et appuyez dessus pour l'attraper.",
+        [EUde] = u"Wenn du ihn siehst, bewege den Zeiger mit " TP u"\nauf ihn und drücke darauf, um ihn zu fangen.",
+        [EUit] = u"Quando lo vedi, porta il cursore su di lui\ncon " TP u" e premilo per catturarlo.",
+        [EUnl] = u"Als je hem ziet, zet dan met " TP u" de cursor op hem\nen druk erop om hem te vangen.",
+        [JPja] = u"見つけたら " TP u" で ポインターをあてて\n押しこむ と つかまえられます",
+    },
+};
+
+enum { MODE_MOUSE, MODE_MOTION, MODE_STICK, MODE_TOUCHPAD, NMODES };
+typedef struct { const char *arc, *msbt, *label; uint8_t pages[NMODES][4]; } Ours;  // (no pages: the game's text)
 static const Ours k_ours[] = {
-    {"SystemMessage", "GuideMessage", "TruckRide", u"Mueve el ratón para apuntar.", u"Move the mouse to aim."},
-    {"SystemMessage", "GuideMessage", "LauncherNormalGuide", u"Mueve el ratón para apuntar.", u"Move the mouse to aim."},
-    {"SystemMessage", "GuideMessage", "SubjectiveGuideA", CLICK u" Lanzar nabo", CLICK u" Throw turnip"},
-    {"SystemMessage", "GuideMessage", "SubjectiveBazookaGuideA", CLICK u" Disparar nabo", CLICK u" Fire turnip"},
-    {"SystemMessage", "GuideMessage", "TouchRotatePanelGuide", u"Mantén " CLICK u" sobre la llave\ny arrastra para girarla.",
-     u"Hold " CLICK u" on the key\nand drag to turn it."},
-    {"SystemMessage", "GuideMessage", "TouchRotatePanelGuide_Tabletop",
-     u"Mantén " CLICK u" sobre la llave\ny arrastra para girarla.", u"Hold " CLICK u" on the key\nand drag to turn it."},
-    {"SystemMessage", "GuideMessage", "CameraNormal", u"Mantén " RDRAG u" y arrastra\npara mirar alrededor.",
-     u"Hold " RDRAG u" and drag\nto look around."},
-    {"SystemMessage", "GuideMessage", "CameraTutorial", u"Mantén " RDRAG u" y arrastra\npara mirar alrededor.",
-     u"Hold " RDRAG u" and drag\nto look around."},
-    {"SystemMessage", "GuideMessage", "CameraTrickArt", u"Mantén " RDRAG u" y arrastra\npara mirar alrededor.",
-     u"Hold " RDRAG u" and drag\nto look around."},
-    {"SystemMessage", "GuideMessage", "GuideMessage_TouchReminder",
-     u"Haz " CLICK u" sobre los enemigos para molestarlos\ny sobre algunos objetos para moverlos.",
-     CLICK u" on enemies to bother them\nand on some objects to move them."},
-    {"SystemMessage", "GuideMessage", "GuideMessage_TouchReminder_DualJoy",
-     u"Haz " CLICK u" sobre los enemigos para molestarlos\ny sobre algunos objetos para moverlos.",
-     CLICK u" on enemies to bother them\nand on some objects to move them."},
-    // (the cursor's: point it at an object and press ZR, then a page on re-centring it - with the mouse the cursor is
-    // under the pointer: that page left out, owner 2026-12-08)
-    {"SystemMessage", "GuideMessage", "TouchPointer", u"Señala un objeto con el ratón y haz " CLICK u".",
-     u"Point at an object with the mouse and " CLICK u"."},
-    {"SystemMessage", "GuideMessage", "TouchHandheld", u"Haz " CLICK u" sobre los objetos para moverlos.",
-     CLICK u" on objects to move them."},
+#define SAME(...) {__VA_ARGS__}, {__VA_ARGS__}, {__VA_ARGS__}, {__VA_ARGS__}
+#define BOTHER {M_BOTHER}, {THEIR_CURSOR}, {THEIR_CURSOR}, {T_BOTHER}
+#define AIM {M_AIM}, {P_AIM}, {S_AIM}, {T_AIM}
+#define TIP {PAGE_1, M_BOTHER}, {PAGE_1, THEIR_CURSOR}, {PAGE_1, THEIR_CURSOR}, {PAGE_1, T_BOTHER}
+    // (this one first: the sentence others take, THEIR_CURSOR)
+    {"SystemMessage", "GuideMessage", "GuideMessage_TouchReminder_DualJoy", {{M_BOTHER}, {END}, {END}, {T_BOTHER}}},
+    {"SystemMessage", "GuideMessage", "TouchRotatePanelGuide_Tabletop", {{M_WHEEL}, {S_WHEEL}, {S_WHEEL}, {T_WHEEL}}},
+    {"SystemMessage", "GuideMessage", "TouchRotatePanelGuide", {{M_WHEEL}, {S_WHEEL}, {S_WHEEL}, {T_WHEEL}}},
+    {"SystemMessage", "GuideMessage", "GuideMessage_TouchReminder", {BOTHER}},
+    {"SystemMessage", "GuideMessage", "TouchHandheld", {BOTHER}},
+    {"SystemMessage", "GuideMessage", "TruckRide", {AIM}},
+    {"SystemMessage", "GuideMessage", "LauncherNormalGuide", {AIM}},
+    {"LayoutMessage", "WindowConfirmGyro", "WindowConfirmGyro_GyroControl1", {AIM}},
+    {"SystemMessage", "GuideMessage", "SubjectiveGuideA", {{SWAPPED}}},
+    {"SystemMessage", "GuideMessage", "SubjectiveBazookaGuideA", {{SWAPPED}}},
+    {"SystemMessage", "GuideMessage", "CameraNormal", {{M_LOOK}}},
+    {"SystemMessage", "GuideMessage", "CameraTutorial", {{M_LOOK}}},
+    {"SystemMessage", "GuideMessage", "CameraTrickArt", {{M_LOOK}}},
+    // (its second page: re-centring the cursor - the mouse's is under the pointer, owner 2026-12-08)
+    {"SystemMessage", "GuideMessage", "TouchPointer", {{M_POINT}, {END}, {S_POINT, PAGE_2}, {T_POINT, PAGE_2}}},
+    {"SystemMessage", "WindowMessage", "ShowTutorial2", {TIP}},
+    {"SystemMessage", "WindowMessage", "ShowTouchControls", {TIP}},
+    {"SystemMessage", "WindowMessage", "ShowTouchControls_2PJ", {TIP}},
+    {"SystemMessage", "WindowMessage", "ShowTouchPage", {{PAGE_1, M_BOOK}, {PAGE_1, P_BOOK}, {PAGE_1, P_BOOK}, {PAGE_1, P_BOOK}}},
+    {"SystemMessage", "WindowMessage", "OpenPixelToad", {{PAGE_1, M_OPEN}, {PAGE_1, P_OPEN}, {PAGE_1, P_OPEN}, {PAGE_1, P_OPEN}}},
     {"SystemMessage", "Amiibo", "AmiiboHideAndSeekTutorial",
-     u"Toad pixelado está escondido en este nivel.\nBúscalo y haz " CLICK u" sobre él para atraparlo." PAGE
-     u"En esta búsqueda no se guardan los objetos\nni las monedas que consigas.",
-     u"Pixel Toad is hiding somewhere in this level.\nFind him and " CLICK u" on him to catch him." PAGE
-     u"Items and coins you collect here aren't saved."},
-    {"SystemMessage", "WindowMessage", "ShowTouchPage",
-     u"Haz " CLICK u" sobre una página para pasarla,\no sobre su borde para ir directo a ella.",
-     CLICK u" on a page to turn it,\nor on its edge to jump straight to it."},
-    {"SystemMessage", "WindowMessage", "ShowTutorial2",
-     u"Consejo: haz " CLICK u" sobre los enemigos para\nmolestarlos y sobre algunos objetos para moverlos.",
-     u"Tip: " CLICK u" on enemies to bother them\nand on some objects to move them."},
-    {"SystemMessage", "WindowMessage", "ShowTouchControls",
-     u"Consejo: haz " CLICK u" sobre los enemigos para\nmolestarlos y sobre algunos objetos para moverlos.",
-     u"Tip: " CLICK u" on enemies to bother them\nand on some objects to move them."},
-    {"SystemMessage", "WindowMessage", "OpenPixelToad",
-     u"¡Ya puedes jugar a las escondidas\ncon Toad pixelado! Haz " CLICK u" sobre\nsu icono para empezar.",
-     u"You can now play hide-and-seek\nwith Pixel Toad! " CLICK u" on his icon to start."},
-    {"LayoutMessage", "WindowConfirmGyro", "WindowConfirmGyro_GyroControl1",
-     u"En la vagoneta, mueve el ratón\npara mirar alrededor.", u"On a minecart, move the mouse\nto look around."},
+     {{PAGE_1, M_CATCH, PAGE_4}, {PAGE_1, P_CATCH, PAGE_4}, {PAGE_1, P_CATCH, PAGE_4}, {PAGE_1, T_CATCH, PAGE_4}}},
+    {"SystemMessage", "Amiibo", "AmiiboHideAndSeekTutorial_2P",
+     {{PAGE_1, M_CATCH, PAGE_3}, {PAGE_1, P_CATCH, PAGE_3}, {PAGE_1, P_CATCH, PAGE_3}, {PAGE_1, T_CATCH, PAGE_3}}},
+    {"SystemMessage", "Amiibo", "AmiiboGuideMessage", {SAME(ALL_FIND)}},
+    {"SystemMessage", "Amiibo", "WipeStart_Amiibo", {SAME(ALL_FIND)}},
 };
 #define NOURS (int)(sizeof k_ours / sizeof *k_ours)
-
-// The DualSense moving the cursor with its touchpad (owner 2026-12-09: the tutorials told of the gyro and the touch
-// screen): a finger slid on it moves the cursor, pressing it touches there (as R2 / ZR), the turnip cannon and the
-// minecart aim with it (hle/input.c input_ct_aim 2, captain_toad.c). TP, the console's picture, is drawn as the
-// touchpad then (nvn/kbprompts.c ds_touchpad). Our own words, by k_ours' labels; one not listed: the game's text.
-#define TP u"\ue121"
-#define R2 u"\ue0a7"
-#define R3 u"\ue0c5"
-typedef struct { const char *label; const char16_t *es, *en; } Touchpad;
-static const Touchpad k_touchpad[] = {
-    {"TruckRide", u"Desliza el dedo por " TP u" para apuntar.", u"Slide a finger on " TP u" to aim."},
-    {"LauncherNormalGuide", u"Desliza el dedo por " TP u" para apuntar.", u"Slide a finger on " TP u" to aim."},
-    {"TouchRotatePanelGuide", u"Con el cursor sobre la llave, mantén " R2 u"\ny desliza el dedo por " TP u" para girarla.",
-     u"With the cursor on the key, hold " R2 u"\nand slide a finger on " TP u" to turn it."},
-    {"TouchRotatePanelGuide_Tabletop", u"Con el cursor sobre la llave, mantén " R2 u"\ny desliza el dedo por " TP u" para girarla.",
-     u"With the cursor on the key, hold " R2 u"\nand slide a finger on " TP u" to turn it."},
-    {"GuideMessage_TouchReminder", u"Lleva el cursor con " TP u" y presiónalo sobre los enemigos\npara molestarlos o sobre algunos objetos para moverlos.",
-     u"Move the cursor with " TP u" and press it on enemies\nto bother them or on some objects to move them."},
-    {"GuideMessage_TouchReminder_DualJoy", u"Lleva el cursor con " TP u" y presiónalo sobre los enemigos\npara molestarlos o sobre algunos objetos para moverlos.",
-     u"Move the cursor with " TP u" and press it on enemies\nto bother them or on some objects to move them."},
-    {"TouchPointer", u"Desliza el dedo por " TP u" para llevar el cursor\na un objeto y presiona " TP u" o " R2 u"." PAGE
-     u"Si lo pierdes de vista, " R3 u" lo vuelve a poner\nen el centro de la pantalla.",
-     u"Slide a finger on " TP u" to bring the cursor\nto an object, then press " TP u" or " R2 u"." PAGE
-     u"Lost it? " R3 u" puts it back\nin the middle of the screen."},
-    {"TouchHandheld", u"Lleva el cursor a un objeto con " TP u"\ny presiónalo para moverlo.",
-     u"Bring the cursor to an object with " TP u"\nand press it to move the object."},
-    {"AmiiboHideAndSeekTutorial",
-     u"Toad pixelado está escondido en este nivel.\nBúscalo, pon el cursor sobre él y presiona " TP u"." PAGE
-     u"En esta búsqueda no se guardan los objetos\nni las monedas que consigas.",
-     u"Pixel Toad is hiding somewhere in this level.\nFind him, put the cursor on him and press " TP u"." PAGE
-     u"Items and coins you collect here aren't saved."},
-    {"ShowTouchPage", u"Pon el cursor sobre una página y presiona " TP u"\npara pasarla, o sobre su borde para ir a ella.",
-     u"Put the cursor on a page and press " TP u"\nto turn it, or on its edge to jump to it."},
-    {"ShowTutorial2", u"Consejo: lleva el cursor con " TP u" y presiónalo\nsobre los enemigos para molestarlos\no sobre algunos objetos para moverlos.",
-     u"Tip: move the cursor with " TP u" and press it\non enemies to bother them\nor on some objects to move them."},
-    {"ShowTouchControls", u"Consejo: lleva el cursor con " TP u" y presiónalo\nsobre los enemigos para molestarlos\no sobre algunos objetos para moverlos.",
-     u"Tip: move the cursor with " TP u" and press it\non enemies to bother them\nor on some objects to move them."},
-    {"OpenPixelToad", u"¡Ya puedes jugar a las escondidas\ncon Toad pixelado! Pon el cursor sobre\nsu icono y presiona " TP u" para empezar.",
-     u"You can now play hide-and-seek\nwith Pixel Toad! Put the cursor on\nhis icon and press " TP u" to start."},
-    {"WindowConfirmGyro_GyroControl1", u"En la vagoneta, desliza el dedo\npor " TP u" para apuntar.",
-     u"On a minecart, slide a finger\non " TP u" to aim."},
-};
-static const Touchpad *touchpad_text(const char *label) {
-    for (size_t i = 0; i < sizeof k_touchpad / sizeof *k_touchpad; i++)
-        if (!strcmp(k_touchpad[i].label, label)) return &k_touchpad[i];
-    return NULL;
-}
 
 // Texts changed with any icons, in every language: the title menu's VR button opens the options menu (owner
 // 2026-12-09, hle/captain_toad.c vr_to_menu) - its label says so. Our own words, in each language's capitals or not
@@ -134,15 +352,19 @@ static const Always k_always[] = {
 };
 #define NALWAYS (int)(sizeof k_always / sizeof *k_always)
 
-// the game's languages, each with the language of ours it takes (0 Spanish, 1 English, -1 none: the game's text)
-static const struct { const char *dir; int ours; } k_langs[] = {
-    {"USes", 0}, {"EUes", 0}, {"USen", 1}, {"EUen", 1}, {"USfr", -1}, {"EUfr", -1}, {"EUde", -1}, {"EUit", -1},
-    {"EUnl", -1}, {"EUru", -1}, {"JPja", -1}, {"KRko", -1}, {"CNzh", -1}, {"TWzh", -1},
-};
-
-typedef struct { uint64_t hash; uint16_t ours, lang; } Known;
+// text: the game's (its end's 0 included; the tags' 0s are not the end); made: ours for each mode, put together once
+// (kept for good: the windows hold them)
+typedef struct { uint64_t hash; uint16_t ours, lang; char16_t *text; char16_t *made[NMODES]; int zl; } Known;
 static Known *g_known;
 static int g_nknown, g_state;  // (0 not read yet, 1 read)
+// The language being played (captain_toad.c: al::getLanguageString; -1 not known): some sentences are the same in two
+// of them - Spain's Spanish and Latin America's - and ours for them are not
+static int g_lang = -1;
+void ct_texts_language(const char *name) {
+    for (int l = 0; l < NLANGS; l++)
+        if (!strncmp(name, k_langs[l], 5)) { g_lang = l; return; }
+    g_lang = -1;
+}
 
 static void load(void);
 // (to the end: a 0 outside a tag. A tag - 0x0E, group, type, its parameters' size in bytes, the parameters - holds
@@ -161,8 +383,17 @@ static uint32_t r32(const uint8_t *p, bool le) {
     return le ? p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24 : (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
 }
 
-// label's text in an MSBT (LBL1: hash buckets of names and their indexes; TXT2: the texts, UTF-16): its hash, 0 none
-static uint64_t msbt_text_hash(const uint8_t *d, size_t n, const char *label) {
+// the units a character or a tag (0x0E, group, type, its parameters' bytes, the parameters) takes
+static size_t unit_len(const char16_t *s) { return s[0] == 0x0E ? 4 + s[3] / 2u : 1; }
+static size_t text_len(const char16_t *s) {
+    size_t n = 0;
+    while (s[n]) n += unit_len(s + n);
+    return n;
+}
+
+// label's text in an MSBT (LBL1: hash buckets of names and their indexes; TXT2: the texts, UTF-16): its hash, 0 none,
+// and a copy of it
+static uint64_t msbt_text(const uint8_t *d, size_t n, const char *label, char16_t **copy) {
     if (n < 0x20 || memcmp(d, "MsgStdBn", 8)) return 0;
     bool le = d[8] == 0xFF && d[9] == 0xFE;
     unsigned sections = r16(d + 0x0e, le);
@@ -193,15 +424,10 @@ static uint64_t msbt_text_hash(const uint8_t *d, size_t n, const char *label) {
     uint32_t count = r32(txt, le), o = r32(txt + 4 + index * 4, le);
     uint32_t end = (uint32_t)index + 1 < count ? r32(txt + 8 + index * 4, le) : (uint32_t)txt_n;
     if (o >= end || end > txt_n || !le) return 0;  // (the game's files are little-endian)
-    return hash16((const uint16_t *)(txt + o), (end - o) / 2);
-}
-
-static int known_label(const uint16_t *s, size_t n) {
-    if (!g_state) load();
-    uint64_t h = hash16(s, n);
-    for (int i = 0; i < g_nknown; i++)
-        if (g_known[i].hash == h) return i;
-    return -1;
+    *copy = calloc((end - o) / 2 + 4, sizeof **copy);  // (0s after it: a tag cut short reads those)
+    if (!*copy) return 0;
+    memcpy(*copy, txt + o, (end - o) / 2 * 2);
+    return hash16((const uint16_t *)*copy, (end - o) / 2);
 }
 
 static void load(void) {
@@ -212,13 +438,13 @@ static void load(void) {
         if (back && (!slash || back > slash)) slash = back;
         if (slash) snprintf(image, sizeof image, "%.*s/romfs.bin", (int)(slash - g_romfs_dir), g_romfs_dir);
     }
-    g_known = calloc((size_t)(NOURS + NALWAYS) * (sizeof k_langs / sizeof *k_langs), sizeof *g_known);
+    g_known = calloc((size_t)(NOURS + NALWAYS) * NLANGS, sizeof *g_known);
     if (!g_known) return;
     static const char *const arcs[] = {"SystemMessage", "LayoutMessage"};
-    for (int l = 0; l < (int)(sizeof k_langs / sizeof *k_langs); l++)
+    for (int l = 0; l < NLANGS; l++)
         for (int a = 0; a < 2; a++) {
             char path[128], host[2300];
-            snprintf(path, sizeof path, "LocalizedData/%s/MessageData/%s.szs", k_langs[l].dir, arcs[a]);
+            snprintf(path, sizeof path, "LocalizedData/%s/MessageData/%s.szs", k_langs[l], arcs[a]);
             size_t n = 0, dn = 0;
             uint8_t *raw = NULL;
             if (g_romfs_dir) {  // (a folder install: the file itself; else the RomFS image)
@@ -245,8 +471,9 @@ static void load(void) {
                 size_t mn = 0;
                 snprintf(name, sizeof name, "%s.msbt", k_ours[o].msbt);
                 const uint8_t *m = sarc_find(arc, an, name, &mn);
-                uint64_t h = m ? msbt_text_hash(m, mn, k_ours[o].label) : 0;
-                if (h) g_known[g_nknown++] = (Known){h, (uint16_t)o, (uint16_t)l};
+                char16_t *t = NULL;
+                uint64_t h = m ? msbt_text(m, mn, k_ours[o].label, &t) : 0;
+                if (h) g_known[g_nknown++] = (Known){h, (uint16_t)o, (uint16_t)l, t, {NULL}};
             }
             for (int o = 0; o < NALWAYS; o++) {  // (k_always: ours numbered NOURS + o)
                 if (strcmp(k_always[o].arc, arcs[a])) continue;
@@ -254,72 +481,124 @@ static void load(void) {
                 size_t mn = 0;
                 snprintf(name, sizeof name, "%s.msbt", k_always[o].msbt);
                 const uint8_t *m = sarc_find(arc, an, name, &mn);
-                uint64_t h = m ? msbt_text_hash(m, mn, k_always[o].label) : 0;
-                if (h) g_known[g_nknown++] = (Known){h, (uint16_t)(NOURS + o), (uint16_t)l};
+                char16_t *t = NULL;
+                uint64_t h = m ? msbt_text(m, mn, k_always[o].label, &t) : 0;
+                if (h) g_known[g_nknown++] = (Known){h, (uint16_t)(NOURS + o), (uint16_t)l, t, {NULL}};
             }
             free(d);
             free(raw);
         }
-    LOG("[texts] the keyboard / mouse tutorials: %d of the game's texts known (%d labels)\n", g_nknown, NOURS);
+    LOG("[texts] the tutorials: %d of the game's texts known (%d labels)\n", g_nknown, NOURS);
 }
 
-// A tutorial's text not shown with the keyboard and mouse (true): the guide window doesn't appear for it
-bool ct_text_hidden(const uint16_t *s) {
+// A page break: the messages' own tag (group 0, type 4, no parameters), as the game's texts split their pages
+static const char16_t k_break[4] = {0x0E, 0, 4, 0};
+static bool is_break(const char16_t *s) { return s[0] == 0x0E && s[1] == 0 && s[2] == 4; }
+
+// Page p (from 0) of a game's text: its start and length, without the line breaks around it
+static const char16_t *page_of(const char16_t *s, int p, size_t *n) {
+    for (; p > 0 && *s; s += unit_len(s)) p -= is_break(s);
+    if (p > 0) return NULL;
+    while (*s == '\n') s++;
+    size_t k = 0;
+    while (s[k] && !is_break(s + k)) k += unit_len(s + k);
+    while (k && s[k - 1] == '\n') k--;
+    *n = k;
+    return s;
+}
+
+// The game's text of k_ours[o] in this language
+static const char16_t *game_text(int o, int lang) {
+    for (int i = 0; i < g_nknown; i++)
+        if (g_known[i].ours == o && g_known[i].lang == lang) return g_known[i].text;
+    return NULL;
+}
+
+// Ours for a known text and these controls, put together from its pages (NULL: the game's stays)
+static const char16_t *make(Known *k, int mode) {
+    const uint8_t *pages = k_ours[k->ours].pages[mode];
     extern int kbprompts_resolved(void);
-    if (kbprompts_resolved() != PROMPTS_KEYBOARD || !s) return false;
-    int i = known_label(s, 0x4000);
-    if (i < 0 || g_known[i].ours >= NOURS || k_ours[g_known[i].ours].es) return false;
-    static int nlog;
-    if (nlog++ < 8) LOG("[texts] %s: not shown with the keyboard and mouse\n", k_ours[g_known[i].ours].label);
-    return true;
+    // (ZL's name, in the right stick's texts: again when the controller or its binding changes)
+    int st = kbprompts_resolved(), zl = mode == MODE_STICK ? 1 + bind_prompt_host(BIND_ZL) * 8 + st : 0;
+    if (!pages[0] || (k->made[mode] && (!zl || k->zl == zl))) return k->made[mode];
+    char16_t buf[1024];
+    size_t n = 0;
+    for (int i = 0; i < 4 && pages[i]; i++) {
+        const char16_t *s = NULL;
+        size_t len = 0;
+        if (pages[i] <= PAGE_4) s = page_of(k->text, pages[i] - PAGE_1, &len);
+        else {
+            s = pages[i] == SWAPPED ? k->text : pages[i] == THEIR_CURSOR ? game_text(0, k->lang)
+              : k_parts[pages[i]][k->lang];
+            len = s ? text_len(s) : 0;
+        }
+        if (!s || !len || n + len + 64 > sizeof buf / sizeof *buf) return NULL;  // (a page not there: all the game's)
+        if (i) memcpy(buf + n, k_break, sizeof k_break), n += 4;
+        for (size_t j = 0; j < len; j++) {
+            if (s[j] == ZL_CODE) {
+                const char *name = bind_pad_label(bind_prompt_host(BIND_ZL), st == PROMPTS_XBOX ? 1 : st == PROMPTS_PLAYSTATION ? 2 : 0);
+                for (int c = 0; name[c] && c < 24; c++) buf[n++] = (char16_t)name[c];
+            } else buf[n++] = pages[i] == SWAPPED && s[j] == 0xE0A0 ? 0xE121 : s[j];
+        }
+    }
+    buf[n++] = 0;
+    char16_t *t = malloc(n * sizeof *t);
+    if (t) memcpy(t, buf, n * sizeof *t);
+    if (zl) k->zl = zl;
+    return k->made[mode] = t;
+}
+
+// The controls the texts are for now
+static int text_mode(void) {
+    extern int kbprompts_resolved(void), input_ct_aim(void);
+    int st = kbprompts_resolved(), aim = input_ct_aim();
+    if (st == PROMPTS_KEYBOARD) return MODE_MOUSE;
+    // (the touchpad's picture is the DualSense's: with other icons chosen, the sentences with the cursor and ZR)
+    return aim == 1 ? MODE_STICK : aim == 2 && st == PROMPTS_PLAYSTATION ? MODE_TOUCHPAD : MODE_MOTION;
+}
+
+// The pages of a text (captain_toad.c: GuideMessage counts them itself only in the game's)
+int ct_text_pages(const uint16_t *s) {
+    int n = 1;
+    for (; *s; s += unit_len((const char16_t *)s)) n += is_break((const char16_t *)s);
+    return n;
 }
 
 // The text box's string s (n characters at most): ours instead (true), or the game's
-bool ct_text_for_keyboard(const uint16_t *s, size_t n, const uint16_t **out, size_t *out_n) {
-    extern int kbprompts_resolved(void);
+bool ct_text_for_controls(const uint16_t *s, size_t n, const uint16_t **out, size_t *out_n) {
     static int log_all = -1;
     if (log_all < 0) log_all = getenv("CTOAD_LOG_TEXTS") != NULL;
     if (!s) return false;
     if (!g_state) load();
     uint64_t h = hash16(s, n);
     for (int i = 0; i < g_nknown; i++) {  // (k_always: with any icons)
-        if (g_known[i].hash != h || g_known[i].ours < NOURS) continue;
+        if (g_known[i].hash != h || g_known[i].ours < NOURS || (g_lang >= 0 && g_known[i].lang != g_lang)) continue;
         const Always *a = &k_always[g_known[i].ours - NOURS];
         const char16_t *t = u"OPTIONS";
         for (int k = 0; k < 12 && a->by[k].dir; k++)
-            if (!strcmp(a->by[k].dir, k_langs[g_known[i].lang].dir)) t = a->by[k].text;
+            if (!strcmp(a->by[k].dir, k_langs[g_known[i].lang])) t = a->by[k].text;
         static int nlog;
-        if (nlog++ < 4) LOG("[texts] %s (%s): ours\n", a->label, k_langs[g_known[i].lang].dir);
+        if (nlog++ < 4) LOG("[texts] %s (%s): ours\n", a->label, k_langs[g_known[i].lang]);
         size_t len = 0;
         while (t[len]) len++;
         *out = (const uint16_t *)t, *out_n = len;
         return true;
     }
-    extern int input_ct_aim(void);
-    bool kb = kbprompts_resolved() == PROMPTS_KEYBOARD;
-    bool tp = !kb && kbprompts_resolved() == PROMPTS_PLAYSTATION && input_ct_aim() == 2;  // (the touchpad's: k_touchpad)
-    if (!kb && !tp) return false;
+    int mode = text_mode();
     for (int i = 0; i < g_nknown; i++) {
-        if (g_known[i].hash != h || g_known[i].ours >= NOURS) continue;
-        const Ours *o = &k_ours[g_known[i].ours];
-        int lang = k_langs[g_known[i].lang].ours;
-        const char16_t *t = lang == 0 ? o->es : lang == 1 ? o->en : NULL;
-        if (tp) {
-            const Touchpad *k = touchpad_text(o->label);
-            t = !k ? NULL : lang == 0 ? k->es : lang == 1 ? k->en : NULL;
-        }
+        if (g_known[i].hash != h || g_known[i].ours >= NOURS || (g_lang >= 0 && g_known[i].lang != g_lang)) continue;
+        const char16_t *t = make(&g_known[i], mode);
         static uint64_t logged[64];
         bool seen = false;
-        for (int k = 0; k < 64 && logged[k] && !seen; k++) seen = logged[k] == h;
+        for (int k = 0; k < 64 && logged[k] && !seen; k++) seen = logged[k] == (h ^ (uint64_t)mode);
         if (!seen) {
-            for (int k = 0; k < 64; k++) if (!logged[k]) { logged[k] = h; break; }
-            LOG("[texts] %s (%s): %s\n", o->label, k_langs[g_known[i].lang].dir,
-                !t ? "the game's" : tp ? "our touchpad text" : "our keyboard / mouse text");
+            static const char *const names[NMODES] = {"the mouse", "a controller's motion", "the right stick", "the touchpad"};
+            for (int k = 0; k < 64; k++) if (!logged[k]) { logged[k] = h ^ (uint64_t)mode; break; }
+            LOG("[texts] %s (%s): %s text for %s\n", k_ours[g_known[i].ours].label, k_langs[g_known[i].lang], t ? "our" : "the game's",
+                names[mode]);
         }
         if (!t) return false;
-        size_t len = 0;
-        while (t[len]) len += t[len] == 0x0E ? 4 + t[len + 3] / 2 : 1;  // (a tag: its 0s are not the end - PAGE)
-        *out = (const uint16_t *)t, *out_n = len;
+        *out = (const uint16_t *)t, *out_n = text_len(t);
         return true;
     }
     if (log_all) {  // (CTOAD_LOG_TEXTS=1: a text box's string with an icon, not one of ours - which text is it)

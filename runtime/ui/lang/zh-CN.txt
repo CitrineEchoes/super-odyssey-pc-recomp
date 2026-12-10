@@ -120,6 +120,17 @@ Invert stick vertical ||| 反转摇杆垂直方向
 Mouse ||| 鼠标
 Mouse horizontal speed ||| 鼠标水平速度
 Mouse vertical speed ||| 鼠标垂直速度
+Camera ||| 镜头
+Invert camera left / right ||| 反转镜头左 / 右
+Invert camera up / down ||| 反转镜头上 / 下
+Invert first person up / down ||| 反转第一人称上 / 下
+Moving the right stick left turns the camera right instead. ||| 向左推右摇杆时，镜头改为向右转。
+Moving the right stick up turns the camera down instead. ||| 向上推右摇杆时，镜头改为向下转。
+The same for up and down while you look through Toad's eyes. ||| 以奇诺比奥的视角观看时，上下方向同样反转。
+Two players ||| 双人游戏
+Player 2 plays with ||| 玩家 2 使用
+Controller not connected ||| 未连接的手柄
+What the second player uses in the game's two-player modes; player 1 has the rest. Auto: a second controller, or with only one controller, what player 1 isn't using - the controller or the keyboard and mouse. A controller chosen here is player 2's even if it is the only one: player 1 plays with the keyboard and mouse then. Alone, everything is player 1's. ||| 在游戏的双人模式中第二位玩家使用的设备；其余的归玩家 1。自动：第二个手柄；只有一个手柄时，为玩家 1 没有使用的一方（手柄或键盘和鼠标）。在此选择的手柄即使是唯一的一个也归玩家 2，此时玩家 1 使用键盘和鼠标。单人游戏时，所有设备都归玩家 1。
 Invert mouse left / right ||| 反转鼠标左 / 右
 Invert mouse up / down ||| 反转鼠标上 / 下
 Moving the mouse up turns the camera down instead. ||| 向上移动鼠标时镜头改为向下转。

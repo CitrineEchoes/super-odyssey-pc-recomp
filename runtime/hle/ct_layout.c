@@ -127,6 +127,15 @@ static uint8_t *new_layout(const uint8_t *f, size_t n, size_t *out_n) {
     wr32(t + 0x80, 0);                                                    // (no message id)
     memcpy(o + es + part_n, f + es + es_n, n - es - es_n);
     wr32(o + 0xC, (uint32_t)*out_n);
+    // the VR button's word (ours, longer: hle/ct_texts.c k_always): room for 16 letters in its text box - the layout has
+    // room for "VR" alone, and in Japanese, where the game's message is that too, 3 letters of ours showed
+    size_t vr = find_pane(o, *out_n, "prt1", "ParButtonVR");
+    for (uint32_t k = 0, vn = vr ? rd32(o + vr + 4) : 0; vr && k < rd32(o + vr + 0x54) && 0x60 + (k + 1) * 0x28 <= vn; k++) {
+        const uint8_t *e = o + vr + 0x60 + k * 0x28;
+        uint32_t at = rd32(e + 0x1C);
+        if (!strncmp((const char *)e, "TxtSeason", 24) && at && at + 0x84 <= vn && !memcmp(o + vr + at, "txt1", 4))
+            wr16(o + vr + at + 0x54, 34);
+    }
     // its letters dark grey (owner 2026-12-09: the others' dark red, a colour of the game's own - the "2 players" text's
     // grey; the layout's colours linear, 0x17 about 85 on screen): its own material, a copy of its text's
     uint32_t mat = t[0x58] | t[0x59] << 8, idx = 0;

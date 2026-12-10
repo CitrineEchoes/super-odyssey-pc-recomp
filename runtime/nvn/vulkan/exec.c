@@ -9451,9 +9451,9 @@ static uint64_t prof_tp_;
 
 // (wide screen, draw_) A layout pane that covers the screen: its ui2d vertex uniforms (560 bytes: the projection in
 // floats 0-15, the pane's model-view rows 16-27, its rect 132-135: width, height, left, top; y up) put it across all
-// of the 16:9 screen's -640..640 (a background band, a dimmer, a fade, a captured image), or magnify it 2.5 times or
-// more: the scene transitions' masks (a hole and the black around it, 5 panes scaled about 3 times: each alone
-// wouldn't cover the sides; the HUD itself is never above 1) - those ui2d_mask_scale's, not stretched: the hole is round.
+// of the 16:9 screen's -640..640 (a background band, a dimmer, a fade, a captured image). The scene transitions' masks (a
+// hole and the black around it, 5 panes scaled 3 times: each alone wouldn't cover the sides) are ui2d_mask_scale's, not
+// stretched: the hole is round.
 // tall (optional): it also covers the 16:9 screen's whole height (-360..360) - a background, not a band across it
 static float ui2d_ylo, ui2d_yhi;  // (the last pane ui2d_covers_screen found across the screen: its bottom and top, -360..360)
 static bool ui2d_is_pane(const float *u, uint64_t size) {
@@ -9465,7 +9465,6 @@ static bool ui2d_covers_screen(const float *u, uint64_t size, bool *tall) {
     if (!ui2d_is_pane(u, size)) return false;
     float w = u[132], h = u[133], l = u[134], t = u[135];
     if (!(w > 0) || !(h > 0) || !(w < 1e5f) || !(h < 1e5f)) return false;
-    if (hypotf(u[16], u[20]) >= 2.5f || hypotf(u[17], u[21]) >= 2.5f) { if (tall) *tall = true; return true; }
     float lo = 1e9f, hi = -1e9f, ylo = 1e9f, yhi = -1e9f;
     for (int i = 0; i < 4; i++) {
         float x = l + (i & 1 ? w : 0), y = t - (i & 2 ? h : 0), X = u[16] * x + u[17] * y + u[19], Y = u[20] * x + u[21] * y + u[23];
@@ -9476,6 +9475,13 @@ static bool ui2d_covers_screen(const float *u, uint64_t size, bool *tall) {
     return lo <= -639.0f && hi >= 639.0f;
 }
 
+// ... and one the game draws with the picture's own size (the curtain from the title to the book, hle/ct_fps.c
+// slide_calculate): not stretched again - it was in sight as it slid, once its edge was past the 16:9 screen's
+static bool ui2d_fits_shape(const float *u, float q) {
+    float l = fmaxf(q, 1);  // (1296: the curtain's dashed line)
+    return (fabsf(u[132] - 1280 * l) < 1 && fabsf(u[133] - 720 * fmaxf(1 / q, 1)) < 1) || (l > 1 && fabsf(u[132] - 1296 * l) < 1);
+}
+
 // (wide screen, draw_) A transition's mask in a picture of another shape (q: its aspect / 16:9): how much larger its
 // panes are drawn, the same across and down so that the hole keeps its shape (stretched, the circle was an oval), about
 // the pane's own centre (*fx, *fy: 0..1 of the picture), where the game put the hole. Just enough to cover the picture:
@@ -9484,7 +9490,20 @@ static bool ui2d_covers_screen(const float *u, uint64_t size, bool *tall) {
 static float ui2d_mask_scale(const float *u, float q, float *fx, float *fy) {
     float sx = hypotf(u[16], u[20]), sy = hypotf(u[17], u[21]);
     bool miss = fabsf(u[16] - 2) < 0.01f && fabsf(u[21] - 1) < 0.01f && fabsf(u[17]) < 0.01f && fabsf(u[20]) < 0.01f;
-    if (!miss && (!(sx >= 2.5f) || !(sy >= 2.5f))) return 0;
+    // (the others' scale stays 3 - 9 with one in another - and their pieces are 128 units or more: the pulsing rings of the
+    // tutorials, 24 units and up to 3.5 times, and the cursor's, up to 2.7, were taken for masks and drawn larger)
+    bool three = fabsf(sx - 3) < 0.02f && fabsf(sy - 3) < 0.02f, nine = fabsf(sx - 9) < 0.05f && fabsf(sy - 9) < 0.05f;
+    if (!miss) {
+        if (!three && !nine) return 0;
+        // A mask's own middle is smaller than that while it is nearly closed (its window's size less 512: 83 as a level
+        // opens around the player) and belongs to the larger pieces round it: left at its size, it was a square with a
+        // gap round it (level 2, 16:10; owner 2026-12-10). It is drawn before them: told by where they were, this frame
+        // or the two before.
+        static struct { float x, y; uint64_t frame; } seen;
+        uint64_t frame = renderer_present_count();
+        if (fmaxf(u[132], u[133]) >= 100) seen.x = u[19], seen.y = u[23], seen.frame = frame;
+        else if (!seen.frame || frame - seen.frame > 2 || fabsf(u[19] - seen.x) > 40 || fabsf(u[23] - seen.y) > 40) return 0;
+    }
     // (half of the outermost one, closed. A mask within it - the level's colour, 3 times 3 - is drawn larger by the same
     // factor: it stops growing once out of a 16:9 picture, and in 32:9 stood still at 70% of the width, then went at once)
     float hw = miss ? 800 : 256 * 3, hh = hw;
@@ -10302,13 +10321,16 @@ have_pipe:
         title_pic.on = false;
         bool tall = false;
         int band = 0;
-        const float *pane = (const float *)(uintptr_t)st.ubuf[0][0].addr;
+        // (only a draw whose vertex shader reads those uniforms is a pane: the layouts' effects - the coin counter's flash -
+        // come with the last pane's still bound, and after a magnified one they were drawn larger and out of place)
+        const float *pane = (pr->vi->cbuf_mask >> 3) & 1 ? (const float *)(uintptr_t)st.ubuf[0][0].addr : NULL;
         float mask = 0;
         if ((pass_sx > pass_sy * 1.01f || pass_sy > pass_sx * 1.01f) && ui2d_is_pane(pane, st.ubuf[0][0].size) &&
             (mask = ui2d_mask_scale(pane, pass_sx / pass_sy, &about_x, &about_y)) > 0) {
             k = ky = mask;
         } else if ((pass_sx > pass_sy * 1.01f || pass_sy > pass_sx * 1.01f) &&
-                   ui2d_covers_screen(pane, st.ubuf[0][0].size, &tall)) {
+                   ui2d_covers_screen(pane, st.ubuf[0][0].size, &tall) &&
+                   !ui2d_fits_shape(pane, pass_sx / pass_sy)) {
             if (tall && ui2d_title_picture(pr->fi)) title_pic.on = true;
             else if (pass_sx > pass_sy) k = pass_sx / pass_sy;
             else if (tall) ky = pass_sy / pass_sx;

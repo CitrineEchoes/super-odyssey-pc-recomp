@@ -35,6 +35,14 @@ static uint64_t tp_start_ns;
 // ShowControllerSupport): the first connected one that isn't player 1's (nor a sensor-only device)
 static atomic_uint candidate;
 static atomic_int candidate_family;
+// Which device is player 2's (owner 2026-12-10): settings.ini `p2_device`, our menu's Accessibility > Two players.
+// "auto": a controller that isn't player 1's; with only one controller, player 1 keeps what was used last - the
+// keyboard and mouse or the controller - and player 2 gets the other. "keyboard": the keyboard and mouse, player 1 the
+// controller. A controller: that one, also if it is the only one (player 1 the keyboard and mouse). One that isn't
+// there: auto. Assigned when the game asks for a second player, and given back to player 1 once the game is back to one
+// (ct_two_players), so alone every device plays, as ever.
+static atomic_bool auto_assigned;   // (by the game's request: not a test's nor the start page's own)
+static char chosen[sizeof g_settings.p2_device];  // (the setting it was assigned by)
 extern void input_p2_motion_reset(bool accel, bool gyro);
 extern void input_p2_motion_event(const SDL_GamepadSensorEvent *e);
 extern void input_p2_style_changed(void);
@@ -54,6 +62,7 @@ static void test_frame(void) {
     // CTOAD_P2_VIRTUAL=1 (tests by hand, owner 2026-12-08): a virtual player 2, held still, for the game's two-player
     // modes - player 1 stays the player's own keyboard, mouse or controller
     static bool virtual_done;
+    // (2: only there, unassigned - a controller for the p2_device setting to choose)
     if (!enabled && !virtual_done && getenv("CTOAD_P2_VIRTUAL") && atoi(getenv("CTOAD_P2_VIRTUAL"))) {
         virtual_done = true;
         SDL_INIT_INTERFACE(&desc);
@@ -64,7 +73,7 @@ static void test_frame(void) {
         desc.name = "Virtual player 2";
         test_ids[1] = SDL_AttachVirtualJoystick(&desc);
         joystick = test_ids[1] ? SDL_OpenJoystick(test_ids[1]) : NULL;
-        if (test_ids[1]) input_p2_assign(test_ids[1]);
+        if (test_ids[1] && atoi(getenv("CTOAD_P2_VIRTUAL")) == 1) input_p2_assign(test_ids[1]);
         LOG("[p2-test] virtual player 2: %u\n", (unsigned)test_ids[1]);
     }
     if (!enabled) return;
@@ -119,6 +128,7 @@ static void test_frame(void) {
 }
 
 uint32_t input_p2_id(void) { return atomic_load(&connected); }
+bool input_p2_kbm(void) { return atomic_load(&connected) == INPUT_P2_KBM; }
 bool input_p2_assigned(void) { return atomic_load(&assigned); }
 int input_p2_family(void) {
     static int forced = -2;
@@ -144,6 +154,59 @@ static void disconnect(void) {
     atomic_store(&has_touchpad, false);
     input_p2_motion_reset(false, false);
     input_p2_style_changed();
+}
+static void connect_kbm(void) {
+    clear_sample();
+    atomic_store(&family, 3);
+    atomic_store(&assigned, true);
+    atomic_store(&connected, INPUT_P2_KBM);
+    LOG("[p2] the keyboard and mouse are player 2's\n");
+    input_p2_style_changed();
+}
+static int same_before(const SDL_JoystickID *ids, int i, SDL_GUID g) {  // (how many of the same model come before it)
+    int k = 0;
+    for (int j = 0; j < i; j++) {
+        SDL_GUID o = SDL_GetGamepadGUIDForID(ids[j]);
+        k += !memcmp(&o, &g, sizeof g);
+    }
+    return k;
+}
+void input_p2_pad_choice(uint32_t id, char *out, size_t n) {
+    int count = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&count);
+    snprintf(out, n, "auto");
+    for (int i = 0; i < count; i++)
+        if (ids[i] == id) {
+            SDL_GUID g = SDL_GetGamepadGUIDForID(id);
+            char s[40];
+            SDL_GUIDToString(g, s, sizeof s);
+            snprintf(out, n, "%s:%d", s, same_before(ids, i, g));
+        }
+    SDL_free(ids);
+}
+uint32_t input_p2_choice(const char *choice, bool *found) {
+    extern bool input_kbm_last(void);
+    int n = 0;
+    uint32_t primary = input_primary_id(), id = 0, other = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    if (!strcmp(choice, "keyboard")) id = n ? INPUT_P2_KBM : 0;
+    else if (strcmp(choice, "auto"))
+        for (int i = 0; i < n && !id; i++) {
+            SDL_GUID g = SDL_GetGamepadGUIDForID(ids[i]);
+            char s[40], full[60];
+            SDL_GUIDToString(g, s, sizeof s);
+            snprintf(full, sizeof full, "%s:%d", s, same_before(ids, i, g));
+            if (!strcmp(full, choice)) id = ids[i];
+        }
+    if (found) *found = id != 0;
+    for (int i = 0; i < n && !other; i++) if (ids[i] != primary) other = ids[i];
+    if (!id) id = other ? other : n ? (input_kbm_last() ? primary : INPUT_P2_KBM) : 0;
+    SDL_free(ids);
+    return id;
+}
+bool input_p2_takes_primary(void) {
+    uint32_t id = atomic_load(&connected), p = input_primary_id();
+    return id ? id != INPUT_P2_KBM && !p : p && atomic_load(&candidate) == p;
 }
 
 static void connect_pad(SDL_JoystickID id) {
@@ -210,26 +273,39 @@ void input_p2_service(uint32_t primary) {
         uint64_t now = plat_now_ns();
         if (now - last > 250000000ull) {
             last = now;
-            uint32_t cand = 0;
-            if (!atomic_load(&assigned)) {
-                int n = 0;
-                SDL_JoystickID *ids = SDL_GetGamepads(&n);
-                for (int i = 0; i < n && !cand; i++)
-                    if (ids[i] != primary && !input_p2_test_device(ids[i])) cand = ids[i];
-                SDL_free(ids);
-            }
-            if (cand != atomic_load(&candidate)) atomic_store(&candidate_family, cand ? input_family_of_id(cand) : 0);
+            uint32_t cand = atomic_load(&assigned) ? 0 : input_p2_choice(g_settings.p2_device, NULL);
+            if (cand != atomic_load(&candidate))
+                atomic_store(&candidate_family, cand == INPUT_P2_KBM ? 3 : cand ? input_family_of_id(cand) : 0);
             atomic_store(&candidate, cand);
+            // (another device chosen meanwhile; or the game back to one player for a second - five, if it never got to
+            // two: player 1 has every device again)
+            extern bool ct_two_players(void);
+            static uint64_t two_ns;
+            static bool two_seen;
+            if (!atomic_load(&auto_assigned)) two_ns = now, two_seen = false;
+            else if (ct_two_players()) two_ns = now, two_seen = true;
+            if (atomic_load(&auto_assigned) && !atomic_load(&request_pending)) {
+                if (now - two_ns > (two_seen ? 1000000000ull : 5000000000ull)) {
+                    LOG("[p2] the game is back to one player\n");
+                    atomic_store(&auto_assigned, false);
+                    input_p2_assign(0);
+                } else if (strcmp(chosen, g_settings.p2_device)) {
+                    uint32_t id = input_p2_choice(g_settings.p2_device, NULL);
+                    snprintf(chosen, sizeof chosen, "%s", g_settings.p2_device);
+                    if (id && id != atomic_load(&connected)) input_p2_assign(id);
+                }
+            }
         }
     }
     if (atomic_exchange(&request_pending, false)) {
         uint32_t id = atomic_load(&requested);
-        if (!id || id != primary) {
-            atomic_store(&assigned, false);
-            reconnect = false;
-            disconnect();
-            if (id) connect_pad(id);
-        }
+        atomic_store(&assigned, false);
+        reconnect = false;
+        disconnect();
+        if (id == INPUT_P2_KBM) { input_primary_fill(); connect_kbm(); }
+        else if (id) { input_primary_leave(id); connect_pad(id); }
+        else input_primary_fill();
+        primary = input_primary_id();
     }
     if (p2 && !SDL_GamepadConnected(p2)) disconnect();
     if (!p2 && reconnect) {
@@ -287,9 +363,20 @@ bool input_p2_touchpad(float *dx, float *dy) {
 // Player 2 has something to aim its cursor with: a gyro (Motion controls on) or a touchpad
 bool input_p2_cursor_aimable(void) {
     extern bool input_p2_gyro(void);
-    return input_p2_id() && (input_p2_gyro() || (g_settings.touchpad_cursor && atomic_load(&has_touchpad)));
+    return input_p2_kbm() || input_p2_id() && (input_p2_gyro() || (g_settings.touchpad_cursor && atomic_load(&has_touchpad)));
 }
 uint32_t input_p2_candidate(void) { return atomic_load(&candidate); }
+// The game asks for a second player (input.c ShowControllerSupport): the candidate becomes it
+void input_p2_take_candidate(void) {
+    uint32_t id = atomic_load(&candidate);
+    if (!id) return;
+    snprintf(chosen, sizeof chosen, "%s", g_settings.p2_device);
+    input_p2_assign(id);
+    atomic_store(&auto_assigned, true);
+}
+// A finger is on player 2's touchpad, or was a moment ago (input.c touchpad_owns_mouse)
+static atomic_uint_fast64_t tp_touch_ns;
+bool input_p2_touching(void) { return plat_now_ns() - atomic_load(&tp_touch_ns) < 250000000ull; }
 int input_p2_candidate_family(void) { return atomic_load(&candidate_family); }
 
 bool input_p2_event(const SDL_Event *e) {
@@ -297,7 +384,11 @@ bool input_p2_event(const SDL_Event *e) {
     if (!id) return false;
     if (e->type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE && e->gsensor.which == id) { input_p2_motion_event(&e->gsensor); return true; }
     if ((e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN || e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION ||
-         e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) && e->gtouchpad.which == id) { touchpad_event(e); return true; }
+         e->type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) && e->gtouchpad.which == id) {
+        atomic_store(&tp_touch_ns, plat_now_ns());
+        touchpad_event(e);
+        return true;
+    }
     bool ours = (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e->type == SDL_EVENT_GAMEPAD_BUTTON_UP) ? e->gbutton.which == id :
                 e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION ? e->gaxis.which == id : false;
     if (ours) read_pad();
@@ -306,6 +397,8 @@ bool input_p2_event(const SDL_Event *e) {
 
 
 uint64_t input_p2_buttons_now(void) {  // (its game buttons held: captain_toad.c held_feel)
+    extern uint64_t input_kbm_buttons(void);
+    if (input_p2_kbm()) return input_kbm_buttons();
     uint64_t tap = atomic_load(&tp_tap_until);
     return !input_p2_id() ? 0 : atomic_load(&buttons) | (tap && plat_now_ns() < tap ? 1ull << BIND_ZR : 0);
 }
@@ -315,13 +408,18 @@ bool input_p2_state(void *state, bool menu) {
     uint64_t b = menu ? 0 : atomic_load(&buttons);
     uint64_t tap = atomic_load(&tp_tap_until);
     if (!menu && tap && plat_now_ns() < tap) b |= 1ull << BIND_ZR;  // (a tap on its touchpad)
-    for (int i = 0; i < 4; i++) {
-        int value = menu ? 0 : atomic_load(&axes[i]);
-        memcpy(s + 16 + i * 4, &value, 4);
+    int ax[4];
+    for (int i = 0; i < 4; i++) ax[i] = menu ? 0 : atomic_load(&axes[i]);
+    if (input_p2_kbm()) {
+        extern uint64_t input_kbm_buttons(void);
+        extern void input_kbm_sticks(int32_t v[4], bool menu);
+        b = menu ? 0 : input_kbm_buttons();
+        input_kbm_sticks(ax, menu);
     }
+    memcpy(s + 16, ax, sizeof ax);
     // nn::hid direction bits are L: left/up/right/down, R: left/up/right/down.
     for (int pair = 0; pair < 2; pair++) {
-        int x = menu ? 0 : atomic_load(&axes[pair * 2]), y = menu ? 0 : atomic_load(&axes[pair * 2 + 1]);
+        int x = ax[pair * 2], y = ax[pair * 2 + 1];
         if (x < -16000) b |= 1ull << (16 + pair * 4);
         if (y > 16000) b |= 1ull << (17 + pair * 4);
         if (x > 16000) b |= 1ull << (18 + pair * 4);
@@ -333,7 +431,7 @@ bool input_p2_state(void *state, bool menu) {
     if (getenv("CTOAD_P2_TRACE")) {
         static uint64_t last;
         if (b != last) LOG("[p2] HID buttons %#llx, left %d %d, menu %d\n", (unsigned long long)b,
-            menu ? 0 : atomic_load(&axes[0]), menu ? 0 : atomic_load(&axes[1]), menu);
+            ax[0], ax[1], menu);
         last = b;
     }
     return true;

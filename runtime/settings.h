@@ -57,13 +57,17 @@ enum { PROMPTS_AUTO = 0, PROMPTS_KEYBOARD = 2, PROMPTS_SWITCH, PROMPTS_XBOX, PRO
 // Language preference (runtime/services/am.c GetDesiredLanguage, services/hid_set.c GetLanguageCode):
 // the game picks its text language from it, as it would from the Switch's own system setting. LANG_AUTO follows the
 // host locale ($LC_ALL / $LC_MESSAGES / $LANG); the rest are the codes of the languages the game has text for.
-enum { LANG_AUTO = 0, LANG_PT_BR = 12, N_LANGUAGES = 13 };
+enum { LANG_AUTO = 0, N_LANGUAGES = 16 };
 // The menu's own language: Auto follows the game's (when this menu has a translation for it), or a fixed one
-// (the same list as the game's: an index into g_language_codes / g_language_names, 0 = Auto; a language with no
+// (an index into g_language_codes / g_language_names, 0 = Auto; a language with no
 // translation file in lang/ shows the menu in English)
 enum { MENU_LANG_AUTO = 0, MENU_LANG_COUNT = N_LANGUAGES };
-extern const char *const g_language_codes[N_LANGUAGES];  // Persistencia; pt-BR usa en-US no jogo.
-extern const char *const g_language_names[N_LANGUAGES];  // for the menu ("Auto", "Japanese", ..., "Spanish")
+extern const char *const g_language_codes[N_LANGUAGES];  // (as settings.ini keeps them)
+extern const char *const g_language_names[N_LANGUAGES];  // the menu's own language's names
+// The languages the game has, in the order its list shows them: an index into g_language_codes, the name shown
+#define N_GAME_LANGUAGES 10
+typedef struct { int id; const char *name; } GameLanguage;
+extern const GameLanguage g_game_languages[N_GAME_LANGUAGES];
 
 enum { FG_OFF, FG_FSR, FG_DLSS, FG_COUNT };  // (frame_gen: AMD FSR - fsr3_sdk.c; NVIDIA DLSS - sl_glue.cpp)
 enum { AUDIO_OUT_AUTO, AUDIO_OUT_STEREO, AUDIO_OUT_SURROUND, AUDIO_OUT_COUNT };  // (audio_output: Auto = 5.1 when the device has 6+ channels)
@@ -148,6 +152,12 @@ typedef struct {
     bool mouse_menus;    // in the game's menus, the mouse buttons are A / B (bound or not) and an unbound wheel the D-pad (hle/input.c, #64)
     int mouse_sensitivity;  // percent, 25..400 (runtime/hle/input.c mouse_stick)
     int mouse_sensitivity_y; // independent vertical speed; old mouse_sensitivity files initialize both axes
+    char p2_device[96];  // two players, what player 2 plays with: "auto", "keyboard" (and mouse), or a controller's
+                         // "<GUID>:<which of the same>" (hle/input_players.c input_p2_choice)
+    bool camera_invert_x;        // the right stick's camera the other way round: left / right, up / down, and up / down in
+    bool camera_invert_y;        // first person (the game's own options: hle/captain_toad.c stage_control)
+    bool camera_invert_first_y;
+    bool camera_invert_set;      // false until taken from the player's save or chosen in the menu
     bool mouse_invert_x;
     bool mouse_invert_y; // moving the mouse up turns the camera down
     int prompts;         // PROMPTS_*: the game's button icons as key caps / a mouse, or the controller's (nvn/kbprompts.c)
@@ -270,7 +280,7 @@ const char *settings_player_name(void);
 bool settings_game_dynres(void);
 // The language code to serve the game ("es", "en-US", ...): the setting, or the host locale for LANG_AUTO
 const char *settings_language(void);
-// That code's name for the menu ("Spanish")
-const char *settings_language_name(void);
+// The host locale's language code, the game's or not (the menu has translations the game hasn't: Korean...)
+const char *settings_host_language(void);
 // The anisotropy the game started with (the menu's value applies at the next start): 0 = the game's own
 int settings_aniso_at_start(void);

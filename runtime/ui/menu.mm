@@ -54,7 +54,7 @@ void rt_request_reboot(int kind);  // (rt.h: Language > Restart now)
 
 // ------------------------------------------------------------------ state shared with the main thread
 static std::atomic<bool> g_open{false};
-static std::atomic<bool> g_quit_prompt{false};
+extern "C" bool ct_two_players_offered(void);  // (runtime/hle/captain_toad.c)
 extern "C" void ct_settings(void);  // (runtime/hle/captain_toad.c: its fixed settings, again after a restore)
 static bool g_restore_prompt, g_restore_ok;  // (Quit tab: Restore defaults - restore_dialog_ingame)
 static char g_restore_note[640];
@@ -288,14 +288,6 @@ extern "C" void menu_test_open(void) {
 // The menu opened as Esc opens it - the title menu's VR button (runtime/hle/captain_toad.c vr_to_menu)
 extern "C" void menu_open(void) { set_open(true); }
 
-// The menu opened on a tab (its id: 14 Layout) - the pause menu's (?) button with other icons than the Switch's
-// (runtime/hle/captain_toad.c pause_guide)
-extern "C" void menu_open_tab(int id) {
-    extern int g_tab_request_ext;
-    set_open(true);
-    g_tab_request_ext = id;
-}
-
 void menu_tabs_focus(bool first_tab);
 // The zoom (owner 2026-12-04): opening the menu shrinks the game's picture from its place in the window into the
 // menu's live picture while the menu comes up out of black around it; closing grows it back, and the menu
@@ -460,7 +452,7 @@ extern "C" bool menu_input_captured(void) { return capturing(); }
 // until both are let go. A shorter press reaches the game when it is let go, for TAP_NS.
 static const uint64_t CHORD_NS = 70000000ull, TAP_NS = 50000000ull;
 static struct { std::atomic<uint64_t> down[2], up[2]; std::atomic<bool> chord; } g_middle[2];  // (by player; 0: Back, 1: Start)
-extern "C" uint32_t input_p2_id(void);  // (hle/input_players.c)
+#include "../input_players.h"
 static void middle_event(int player, int which, bool down) {
     auto &m = g_middle[player];
     (down ? m.down : m.up)[which].store(plat_now_ns());
@@ -538,7 +530,7 @@ bool menu_handle_event(const SDL_Event *e) {
     case SDL_EVENT_KEY_DOWN:
         if (!e->key.repeat && !g_setup.load() && (e->key.scancode == SDL_SCANCODE_F1 ||
                                                   (e->key.scancode == SDL_SCANCODE_ESCAPE && !g_open.load()))) {
-            if (!typing && !g_quit_prompt.load()) set_open(!g_open.load());
+            if (!typing) set_open(!g_open.load());
             return true;
         }
         if (!e->key.repeat && (e->key.scancode == SDL_SCANCODE_F11 ||
@@ -582,7 +574,7 @@ bool menu_handle_event(const SDL_Event *e) {
         if (e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK || e->gbutton.button == SDL_GAMEPAD_BUTTON_START)
             middle_event(pad == input_p2_id(), e->gbutton.button == SDL_GAMEPAD_BUTTON_START, down);
         if (down && !typing && !g_setup.load() && !chord && back_pad && back_pad == start_pad) {
-            if (!g_quit_prompt.load()) set_open(!g_open.load());
+            set_open(!g_open.load());
             return true;
         }
         if (!capturing()) return false;
@@ -1860,7 +1852,12 @@ static void tab_quit(float scale) {
     // (owner 2026-12-06: only closing the game - Restore defaults, the crash reports and the menu recorder left out)
     opt_begin("##quit", scale);
     opt_section("Quit");
-    if (opt_action("Quit to Desktop", "", "Closes " RT_APP_NAME " after confirmation.")) g_quit_prompt = true;
+    if (opt_action("Quit to Desktop", "", "Progress since your last save will be lost.")) {  // (at once, no question: owner 2026-12-10)
+        settings_save();
+        SDL_Event q = {};
+        q.type = SDL_EVENT_QUIT;
+        SDL_PushEvent(&q);
+    }
     opt_end();
 }
 
@@ -1904,37 +1901,6 @@ static void restore_dialog_ingame(float scale) {
     ImGui::EndPopup();
 }
 
-static void quit_dialog(float scale) {
-    restore_dialog_ingame(scale);
-    if (!g_quit_prompt.load()) return;
-    // (#153: the title and text through tr(); the popup's id stays fixed - "##quit" - so it opens in any language)
-    char id[128];
-    snprintf(id, sizeof id, "%s##quit", tr("Quit game?"));
-    if (!ImGui::IsPopupOpen(id)) ImGui::OpenPopup(id);
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    if (ImGui::BeginPopupModal(id, NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted(tr("Progress since your last save will be lost."));
-        ImGui::Spacing();
-        if (ImGui::Button(tr("Cancel"), ImVec2(136 * scale, 0)) ||
-            ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-            g_quit_prompt = false;
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SetItemDefaultFocus();
-        ImGui::SameLine();
-        if (ImGui::Button(tr("Quit to Desktop"), ImVec2(242 * scale, 0)) && g_quit_prompt.load()) {
-            settings_save();
-            SDL_Event q = {};
-            q.type = SDL_EVENT_QUIT;
-            if (SDL_PushEvent(&q)) {
-                g_quit_prompt = false;
-                ImGui::CloseCurrentPopup();
-            }
-        }
-        ImGui::EndPopup();
-    }
-}
-
 static void camera_speed(const char *label, int *value) {
     static const int pct[] = {25, 50, 75, 100, 150, 200, 300, 400};
     static const char *const names[] = {"25%", "50%", "75%", "100%", "150%", "200%", "300%", "400%"};
@@ -1971,11 +1937,12 @@ static void tab_language(void) {
         settings_save();
     opt_section("System language");
     {   // what the game is told the console's language is: its text follows this (runtime/settings.c)
-        static int vals[N_LANGUAGES];
-        const char *names[N_LANGUAGES];
-        for (int i = 1; i < N_LANGUAGES; i++) vals[i - 1] = i, names[i - 1] = g_language_names[i];
+        // (owner 2026-12-10: the languages the game has, one for one)
+        static int vals[N_GAME_LANGUAGES];
+        const char *names[N_GAME_LANGUAGES];
+        for (int i = 0; i < N_GAME_LANGUAGES; i++) vals[i] = g_game_languages[i].id, names[i] = g_game_languages[i].name;
         opt_next_dropdown();
-        if (opt_choice_resolved("Language", &g_settings.language, LANG_AUTO, vals, names, N_LANGUAGES - 1,
+        if (opt_choice_resolved("Language", &g_settings.language, LANG_AUTO, vals, names, N_GAME_LANGUAGES,
                                 language_resolved(),
                                 "The game's text language. Until you pick one it follows your system's language. "
                                 "The game reads it only as it starts: Restart now (below) applies it.")) {
@@ -1989,7 +1956,7 @@ static void tab_language(void) {
         static std::string booted;
         static unsigned booted_gen = ~0u;
         extern unsigned g_menu_boot_gen;
-        auto key = [] { return std::string(settings_language()) + (g_settings.language == LANG_PT_BR ? "+pt" : ""); };
+        auto key = [] { return std::string(settings_language()); };
         if (booted_gen != g_menu_boot_gen) booted_gen = g_menu_boot_gen, booted = key();
         if (key() != booted) {
             static double asked_at = -10;
@@ -2031,6 +1998,56 @@ static void tab_controls(void) {
 // Accessibility (was Controls, owner 2026-12-06): the controller, sticks, mouse and their defaults
 static void tab_about(void) {
     opt_begin("##controls", ImGui::GetFontSize() / 34);
+    opt_section("Camera");
+    // (owner 2026-12-10: the game's own options, out of its pause menu - hle/captain_toad.c stage_control)
+    bool camera = false;
+    camera |= opt_toggle("Invert camera left / right", &g_settings.camera_invert_x, false,
+                         "Moving the right stick left turns the camera right instead.");
+    camera |= opt_toggle("Invert camera up / down", &g_settings.camera_invert_y, false,
+                         "Moving the right stick up turns the camera down instead.");
+    camera |= opt_toggle("Invert first person up / down", &g_settings.camera_invert_first_y, false,
+                         "The same for up and down while you look through Toad's eyes.");
+    if (camera) g_settings.camera_invert_set = true;
+
+    if (ct_two_players_offered()) {  // (not in version 1.0)
+        opt_section("Two players");
+        // (owner 2026-12-10; hle/input_players.c input_p2_choice)
+        static char choice[10][sizeof g_settings.p2_device], label[10][96];
+        const char *names[10];
+        int n = 0, cur = 0, count = 0;
+        snprintf(choice[0], sizeof choice[0], "auto"), snprintf(label[0], sizeof label[0], "Auto");
+        snprintf(choice[1], sizeof choice[1], "keyboard"), snprintf(label[1], sizeof label[1], "Keyboard and mouse");
+        n = 2;
+        SDL_JoystickID *pads = SDL_GetGamepads(&count);
+        for (int i = 0; i < count && n < 9; i++, n++) {
+            const char *name = SDL_GetGamepadNameForID(pads[i]);
+            input_p2_pad_choice(pads[i], choice[n], sizeof choice[n]);
+            snprintf(label[n], sizeof label[n], "%s", name ? name : "Controller");
+            int same = 1;  // (two of the same: "... 2")
+            for (int j = 0; j < i; j++) {
+                const char *o = SDL_GetGamepadNameForID(pads[j]);
+                same += name && o && !strcmp(name, o);
+            }
+            if (same > 1) snprintf(label[n], sizeof label[n], "%s %d", name, same);
+        }
+        SDL_free(pads);
+        bool here = false;
+        for (int i = 0; i < n; i++) if (!strcmp(choice[i], g_settings.p2_device)) cur = i, here = true;
+        if (!here) {  // (the controller chosen isn't connected now)
+            snprintf(choice[n], sizeof choice[n], "%s", g_settings.p2_device);
+            snprintf(label[n], sizeof label[n], "%s", tr("Controller not connected"));
+            cur = n++;
+        }
+        for (int i = 0; i < n; i++) names[i] = label[i];
+        opt_next_dropdown();
+        if (opt_choice("Player 2 plays with", &cur, names, n, 0,
+                       "What the second player uses in the game's two-player modes; player 1 has the rest. Auto: a second "
+                       "controller, or with only one controller, what player 1 isn't using - the controller or the keyboard "
+                       "and mouse. A controller chosen here is player 2's even if it is the only one: player 1 plays with "
+                       "the keyboard and mouse then. Alone, everything is player 1's.", false))
+            snprintf(g_settings.p2_device, sizeof g_settings.p2_device, "%s", choice[cur]);
+    }
+
     opt_section("Controller");
     {   // (owner 2026-12-09: Auto, switching as you play, in place of "Connected controller")
         static const int vals[] = {PROMPTS_AUTO, PROMPTS_KEYBOARD, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION};
@@ -2140,7 +2157,6 @@ static void tab_about(void) {
                    "How much of a full tilt the right stick's end gives. Above 100% a full tilt comes before the stick's "
                    "end; below 100% the stick's end gives less.");
 
-
     opt_section("Mouse");
     opt_int_slider("Mouse horizontal speed", &g_settings.mouse_sensitivity, 25, 400, 5, 100, "%d%%",
                    "How far the camera turns left and right for a mouse movement. The camera turns as far as the mouse "
@@ -2187,7 +2203,6 @@ unsigned g_menu_boot_gen;  // (counts the game's boots: Language > Restart now c
 RT_ON_RESET(menu_reset) {
     g_menu_boot_gen++;
     set_open(false);
-    g_quit_prompt = false;
     g_kbd = 0;
     osk_cancel();
     pthread_mutex_lock(&q_lock);
@@ -2919,7 +2934,7 @@ void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool, void (*pr
     style_init();
     ImGui::GetStyle().ScaleAllSizes(scale);
     tabs_body(scale, prelaunch);
-    quit_dialog(scale);  // (the configuration page before the game shows the Quit tab too - #133)
+    restore_dialog_ingame(scale);  // (the configuration page before the game shows the Quit tab too - #133)
     ImGui::GetStyle() = saved;
     g_font = f0, g_font_big = f1;
 }
@@ -3308,7 +3323,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImGui::EndChild();
         if (g_ov) ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y);  // (the footer right under it)
         hint_bar(scale, true);
-            quit_dialog(scale);
+            restore_dialog_ingame(scale);
         // B / Esc (not the one that ends typing: typing is from the frame before, so it's still true the frame a field
         // lets go): in a page, back to the sidebar; on the sidebar (or with the mouse), the menu closes
         if (!any_popup && !opt_dropdown_recent() && !typing && !ui_text_busy() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&

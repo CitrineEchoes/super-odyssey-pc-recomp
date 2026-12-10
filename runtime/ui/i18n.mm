@@ -66,8 +66,8 @@ static bool load(const char *code) {
 
 static void pick(void) {
     int m = g_settings.menu_language;
-    // (Auto: the game's text language - for the Brazilian translation, which replaces en-US, Brazilian Portuguese)
-    const char *want = m > 0 && m < N_LANGUAGES ? g_language_codes[m] : g_settings.language == LANG_PT_BR ? "pt-BR" : settings_language();
+    // (Auto: the game's text language - and with that on Auto too, the system's, which the game may not have)
+    const char *want = m > 0 && m < N_LANGUAGES ? g_language_codes[m] : g_settings.language == LANG_AUTO ? settings_host_language() : settings_language();
     if (want && strcmp(want, "en") && strncmp(want, "en-", 3) && load(want)) g_lang = want;
 }
 static void init(void) {

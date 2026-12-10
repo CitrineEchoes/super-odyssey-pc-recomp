@@ -102,9 +102,10 @@ static void ortho_matrix(Cpu *c) {  // sead::OrthoProjection::doUpdateMatrix(out
 }
 
 // ---- positions in the layouts' space
+static _Thread_local bool edge_icon;  // (in edge_control: positions stay in the screen's space)
 static void to_layouts(uint64_t p) {
     float k = now;
-    if (k != 1 && ptr_ok(p, 8)) GF(p)[0] *= lay_x(k), GF(p)[1] *= lay_y(k);
+    if (k != 1 && !edge_icon && ptr_ok(p, 8)) GF(p)[0] *= lay_x(k), GF(p)[1] *= lay_y(k);
 }
 void ct_wide_layout_pos(Cpu *c, GuestFn original) {  // al::calcLayoutPosFromWorldPos..., calcTouchLayoutPos (out, ...)
     uint64_t out = c->x[0];
@@ -122,8 +123,44 @@ void ct_wide_cursor(Cpu *c, GuestFn original) {
     GF(p)[0] = keep[0], GF(p)[1] = keep[1];
 }
 
+// ---- two players: the arrow to a player out of the picture, the name over each one (GuideFrameOut, PlayerIDIcon ::control)
+// They find out who is out of the picture, and stop at its edges, with 1280 x 720 as the layouts' size: in a wider picture
+// the arrow came with the player still in sight, and both stayed at the 16:9 edges. The screen's space is 1280 x 720 in
+// any shape: they work in it, and the place they choose for their layout (its root pane's, +0x30; nn::ui2d::Pane) goes to
+// the layouts' at the end. UNSET: they don't place it in every tick.
+#define UNSET 1e9f
+static GuestFn original_edge[2];
+static void edge_control(Cpu *c, int which) {
+    uint64_t keeper = ptr_ok(c->x[0], 0x140) ? c->x[0] + 8 : 0;
+    float k = now;
+    if (k == 1 || !keeper) { original_edge[which](c); return; }
+    uint64_t self = c->x[0], lr = c->x[30];
+    c->x[0] = keeper;
+    guest_call(c, *(uint64_t *)(uintptr_t)(*(uint64_t *)(uintptr_t)keeper + 8));  // IUseLayout::getLayoutKeeper
+    uint64_t lk = c->x[0], lay = ptr_ok(lk, 0x18) ? *(uint64_t *)(uintptr_t)(lk + 0x10) : 0;
+    uint64_t root = ptr_ok(lay, 0x20) ? *(uint64_t *)(uintptr_t)(lay + 0x18) : 0;
+    c->x[0] = self, c->x[30] = lr;
+    if (!ptr_ok(root, 0x60)) { original_edge[which](c); return; }
+    float *at = GF(root + 0x30), keep[2] = {at[0], at[1]};
+    at[0] = UNSET;
+    edge_icon = true;
+    original_edge[which](c);
+    edge_icon = false;
+    if (at[0] == UNSET) at[0] = keep[0];
+    else at[0] *= lay_x(k), at[1] *= lay_y(k);
+}
+static void guide_frame_out(Cpu *c) { edge_control(c, 0); }
+static void player_id_icon(Cpu *c) { edge_control(c, 1); }
+
 void ct_wide_boot(void) {
     ninfos = 0;
+    static const char *const en[2] = {"_ZN13GuideFrameOut7controlEv", "_ZN12PlayerIDIcon7controlEv"};
+    static const HostFn ef[2] = {guide_frame_out, player_id_icon};
+    for (int i = 0; i < 2; i++) {
+        uint64_t a = loader_find_symbol(en[i]);
+        if (a && (original_edge[i] = dispatch_lookup(a))) hle_override(a, ef[i], "Captain Toad picture shape: the players' icons at its edges");
+        else LOG("[ct] picture shape: %s not found\n", en[i]);
+    }
     uint64_t e = loader_find_symbol("_ZNK2al18EffectLayoutDrawer4drawEv"), o = loader_find_symbol("_ZNK4sead15OrthoProjection14doUpdateMatrixEPNS_8Matrix44IfEE");
     if (e && o && (original_layout_effects = dispatch_lookup(e)) && (original_ortho = dispatch_lookup(o))) {
         hle_override(e, layout_effects, "Captain Toad picture shape: the layouts' effects");

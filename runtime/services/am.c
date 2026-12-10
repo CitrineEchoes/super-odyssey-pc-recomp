@@ -162,12 +162,14 @@ static void application_functions(Service *s, IpcReq *req, IpcResp *resp) {
         resp_size(resp, 8);
         break;
     }
-    case 23:  // GetDisplayVersion: the NACP's version text (not in an extracted dump), shown e.g. on Captain Toad's title
-              // screen; Captain Toad is only run as 1.4 (loader.c: its main's build id), Odyssey's as before
+    case 23: {  // GetDisplayVersion: the NACP's version text (not in an extracted dump), shown on Captain Toad's title
+                // screen: the loaded game's own (loader.c, by its main's build id; "1.4" is shown as 1.4.0)
+        const char *v = !game_is_captain_toad() ? "1.0.0" : g_game_version && strcmp(g_game_version, "1.4") ? g_game_version : "1.4.0";
         memset(resp->data, 0, 0x10);
-        memcpy(resp->data, game_is_captain_toad() ? "1.4.0" : "1.0.0", 6);
+        snprintf((char *)resp->data, 0x10, "%s", v);
         resp_size(resp, 0x10);
         break;
+    }
     case 40: OUT(uint8_t, 0) = 0; resp_size(resp, 1); break;  // NotifyRunning
     case 130: case 140: resp->copy_handles[resp->ncopy++] = new_event(); break;
     default: UNHANDLED("IApplicationFunctions");

@@ -114,10 +114,14 @@ static void rom_index(int fd) {
     LOG("[fs] romfs index: %d files\n", rom_nfiles);
     if (game_is_captain_toad()) {  // (the title menu's eShop button: a text button, hle/ct_layout.c)
         extern uint8_t *ct_title_layout(const uint8_t *szs, size_t n, size_t *out_n);
-        size_t n = 0, out_n = 0;
-        uint8_t *orig = romfs_index_read("LayoutData/SeasonSelect.szs", &n), *ours = orig ? ct_title_layout(orig, n, &out_n) : NULL;
-        if (ours) romfs_override("LayoutData/SeasonSelect.szs", ours, out_n);
-        free(orig);
+        // (the Japanese one is a file of its own: not changed, the menu crashed in that language - 2026-12-10)
+        static const char *const title[] = {"LayoutData/SeasonSelect.szs", "LocalizedData/JPja/LayoutData/SeasonSelect.szs"};
+        for (int i = 0; i < 2; i++) {
+            size_t n = 0, out_n = 0;
+            uint8_t *orig = romfs_index_read(title[i], &n), *ours = orig ? ct_title_layout(orig, n, &out_n) : NULL;
+            if (ours) romfs_override(title[i], ours, out_n);
+            free(orig);
+        }
     }
 }
 

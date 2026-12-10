@@ -120,6 +120,17 @@ Invert stick vertical ||| Inverter analógico na vertical
 Mouse ||| Mouse
 Mouse horizontal speed ||| Velocidade horizontal do mouse
 Mouse vertical speed ||| Velocidade vertical do mouse
+Camera ||| Câmera
+Invert camera left / right ||| Inverter câmera esquerda / direita
+Invert camera up / down ||| Inverter câmera cima / baixo
+Invert first person up / down ||| Inverter primeira pessoa cima / baixo
+Moving the right stick left turns the camera right instead. ||| Mover o analógico direito para a esquerda vira a câmera para a direita.
+Moving the right stick up turns the camera down instead. ||| Mover o analógico direito para cima vira a câmera para baixo.
+The same for up and down while you look through Toad's eyes. ||| O mesmo para cima e para baixo enquanto você olha pelos olhos do Toad.
+Two players ||| Dois jogadores
+Player 2 plays with ||| O jogador 2 joga com
+Controller not connected ||| Controle não conectado
+What the second player uses in the game's two-player modes; player 1 has the rest. Auto: a second controller, or with only one controller, what player 1 isn't using - the controller or the keyboard and mouse. A controller chosen here is player 2's even if it is the only one: player 1 plays with the keyboard and mouse then. Alone, everything is player 1's. ||| O que o segundo jogador usa nos modos de dois jogadores do jogo; o jogador 1 fica com o resto. Auto: um segundo controle ou, com um só controle, o que o jogador 1 não está usando - o controle ou o teclado e mouse. Um controle escolhido aqui é do jogador 2 mesmo que seja o único: o jogador 1 joga então com o teclado e mouse. Sozinho, tudo é do jogador 1.
 Invert mouse left / right ||| Inverter mouse esquerda / direita
 Invert mouse up / down ||| Inverter mouse cima / baixo
 Moving the mouse up turns the camera down instead. ||| Mover o mouse para cima gira a câmera para baixo.

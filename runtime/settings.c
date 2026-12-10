@@ -115,6 +115,7 @@ Settings g_settings = {
     .stick_range_l = 100, .stick_range_r = 100,
     .motion_gyro_sens = 100,
     .motion_shake_threshold = 0,
+    .p2_device = "auto",
     .dsu = 0, .dsu_host = "127.0.0.1", .dsu_port = 26760, .dsu_slot = 0,
     .warmup = WARMUP_AUTO,  // (Long - every recorded pipeline ready before play - where the PC has the memory for it)
     .check_updates = true,
@@ -227,18 +228,38 @@ int settings_aniso_at_start(void) {
     return g_aniso_start;
 }
 
-// The game's own text languages: its RomFS carries these per region (regionUS/USen|USes|USfr, regionEU/EUen|EUes|...,
-// regionJP/JPja, regionKR/KRkr, regionTW/TWch, regionCN/CNch), and the game picks one from the system language it
-// reads back (runtime/services/am.c), exactly as it does on the console. Codes as the Switch reports them.
+// The languages of the menu and the game (Captain Toad: below). Codes as the Switch reports them.
 const char *const g_language_codes[N_LANGUAGES] = {"auto", "ja", "en-US", "es", "fr", "de", "it", "nl", "ru", "ko",
-                                                   "zh-CN", "zh-TW", "pt-BR"};
+                                                   "zh-CN", "zh-TW", "pt-BR", "en-GB", "fr-CA", "es-419"};
 const char *const g_language_names[N_LANGUAGES] = {"Auto", "Japanese", "English", "Spanish", "French", "German",
                                                    "Italian", "Dutch", "Russian", "Korean", "Chinese (Simplified)",
-                                                   "Chinese (Traditional)", "Portugu\xc3\xaas (Brasil)"};
+                                                   "Chinese (Traditional)", "Portugu\xc3\xaas (Brasil)",
+                                                   "English (UK)", "French (Canada)", "Spanish (Latin America)"};
+// The game's own text languages, all of them and no other (owner 2026-12-10): its RomFS's LocalizedData folders. The
+// game picks one from the system language it reads back (runtime/services/am.c), exactly as it does on the console
+// (sead::RegionLanguageMgr: en-US, es-419, fr-CA the Americas' files; en-GB, es, fr... Europe's; ja Japan's).
+const GameLanguage g_game_languages[N_GAME_LANGUAGES] = {
+    {2, "English (US)"},               // USen
+    {13, "English (UK)"},              // EUen
+    {15, "Spanish (Latin America)"},   // USes
+    {3, "Spanish (Spain)"},            // EUes
+    {14, "French (Canada)"},           // USfr
+    {4, "French (France)"},            // EUfr
+    {5, "German"},                     // EUde
+    {6, "Italian"},                    // EUit
+    {7, "Dutch"},                      // EUnl
+    {1, "Japanese"},                   // JPja
+};
+static bool game_has_language(const char *code) {
+    for (int i = 0; i < N_GAME_LANGUAGES; i++)
+        if (!strcmp(code, g_language_codes[g_game_languages[i].id])) return true;
+    return false;
+}
 
-// LANG_AUTO: the host's own language (LANG=es_ES.UTF-8 -> es), en-US when it is none of the game's. Linux only:
-// macOS / Windows apps get no locale variables from the system, so Auto is English there (pick one in settings).
-static const char *host_language(void) {
+// LANG_AUTO: the host's own language (LANG=es_ES.UTF-8 -> es, es_MX -> es-419), en-US when it is none of the list's.
+// Linux only: macOS / Windows apps get no locale variables from the system, so Auto is English there (pick one in
+// settings).
+const char *settings_host_language(void) {
 #ifndef __linux__
     return "en-US";
 #endif
@@ -246,30 +267,26 @@ static const char *host_language(void) {
     if (!e || !*e) e = getenv("LC_MESSAGES");
     if (!e || !*e) e = getenv("LANG");
     if (!e || !*e || !strcmp(e, "C") || !strcmp(e, "POSIX")) return "en-US";
-    char l[8] = {0};
-    size_t n = 0;
+    char l[8] = {0}, where[8] = {0};  // (the language, the country)
+    size_t n = 0, k = 0;
     for (const char *p = e; *p && *p != '.' && *p != '@' && *p != '_' && n < sizeof l - 1; p++) l[n++] = *p;
-    static const struct { const char *loc, *code; } map[] = {{"ja", "ja"}, {"ko", "ko"}, {"ru", "ru"}, {"nl", "nl"},
-                                                             {"de", "de"}, {"it", "it"}, {"fr", "fr"}, {"es", "es"}};
-    for (size_t i = 0; i < sizeof map / sizeof *map; i++)
-        if (!strcmp(l, map[i].loc)) return map[i].code;
-    if (!strcmp(l, "zh")) return e[n] == '_' && e[n + 1] == 'T' ? "zh-TW" : "zh-CN";  // (TW / HK: traditional)
+    if (e[n] == '_')
+        for (const char *p = e + n + 1; *p && *p != '.' && *p != '@' && k < sizeof where - 1; p++) where[k++] = *p;
+    if (!strcmp(l, "es")) return !k || !strcmp(where, "ES") ? "es" : "es-419";
+    if (!strcmp(l, "fr")) return !strcmp(where, "CA") ? "fr-CA" : "fr";
+    if (!strcmp(l, "en"))
+        return !strcmp(where, "GB") || !strcmp(where, "IE") || !strcmp(where, "AU") || !strcmp(where, "NZ") ? "en-GB" : "en-US";
+    static const char *const same[] = {"ja", "ko", "ru", "nl", "de", "it"};
+    for (size_t i = 0; i < sizeof same / sizeof *same; i++)
+        if (!strcmp(l, same[i])) return same[i];
+    if (!strcmp(l, "zh")) return where[0] == 'T' ? "zh-TW" : "zh-CN";
     return "en-US";
 }
 
 const char *settings_language(void) {
     int i = g_settings.language;
-    // A traducao substitui USen; o jogo nao possui um idioma pt-BR nativo.
-    if (i == LANG_PT_BR) return "en-US";
-    return i > LANG_AUTO && i < N_LANGUAGES ? g_language_codes[i] : host_language();
-}
-
-const char *settings_language_name(void) {
-    if (g_settings.language == LANG_PT_BR) return g_language_names[LANG_PT_BR];
-    const char *c = settings_language();
-    for (int i = 0; i < N_LANGUAGES; i++)
-        if (!strcmp(c, g_language_codes[i])) return g_language_names[i];
-    return "English";
+    const char *c = i > LANG_AUTO && i < N_LANGUAGES ? g_language_codes[i] : settings_host_language();
+    return game_has_language(c) ? c : "en-US";
 }
 
 
@@ -497,16 +514,21 @@ void settings_load(void) {
             g_settings.mouse_sensitivity_y = atoi(val) < 25 ? 25 : atoi(val) > 400 ? 400 : atoi(val);
             mouse_vertical_set = true;
         }
+        else if (!strcmp(key, "p2_device")) snprintf(g_settings.p2_device, sizeof g_settings.p2_device, "%s", *val ? val : "auto");
+        else if (!strcmp(key, "camera_invert_x")) g_settings.camera_invert_x = atoi(val) != 0;
+        else if (!strcmp(key, "camera_invert_y")) g_settings.camera_invert_y = atoi(val) != 0;
+        else if (!strcmp(key, "camera_invert_first_y")) g_settings.camera_invert_first_y = atoi(val) != 0;
+        else if (!strcmp(key, "camera_invert_set")) g_settings.camera_invert_set = atoi(val) != 0;
         else if (!strcmp(key, "mouse_invert_x")) g_settings.mouse_invert_x = atoi(val) != 0;
         else if (!strcmp(key, "mouse_invert_y")) g_settings.mouse_invert_y = atoi(val) != 0;
         else if (!strcmp(key, "button_icons"))  // (not "button_prompts": Captain Toad saved "switch" there, forced, before it could be chosen)
             g_settings.prompts = !strcmp(val, "keyboard") ? PROMPTS_KEYBOARD :  // ("controller", the old choice: Auto)
                                  !strcmp(val, "switch") ? PROMPTS_SWITCH : !strcmp(val, "xbox") ? PROMPTS_XBOX :
                                  !strcmp(val, "playstation") ? PROMPTS_PLAYSTATION : PROMPTS_AUTO;
-        else if (!strcmp(key, "language")) {  // ("auto" or one of the game's codes; anything else: auto)
+        else if (!strcmp(key, "language")) {  // ("auto" or one of the game's languages' codes; anything else: auto)
             g_settings.language = LANG_AUTO;
             for (int i = 1; i < N_LANGUAGES; i++)
-                if (!strcmp(val, g_language_codes[i])) g_settings.language = i;
+                if (!strcmp(val, g_language_codes[i]) && game_has_language(val)) g_settings.language = i;
         }
         else if (!strcmp(key, "menu_language"))
         {
@@ -652,6 +674,13 @@ void settings_save(void) {
     fprintf(f, "cursor_aim = %d\n", g_settings.cursor_aim);
     fprintf(f, "mouse_sensitivity = %d\n", g_settings.mouse_sensitivity);
     fprintf(f, "mouse_sensitivity_y = %d\n", g_settings.mouse_sensitivity_y);
+    fprintf(f, "p2_device = %s\n", g_settings.p2_device);
+    if (g_settings.camera_invert_set) {  // (else still the save's)
+        fprintf(f, "camera_invert_x = %d\n", g_settings.camera_invert_x);
+        fprintf(f, "camera_invert_y = %d\n", g_settings.camera_invert_y);
+        fprintf(f, "camera_invert_first_y = %d\n", g_settings.camera_invert_first_y);
+        fprintf(f, "camera_invert_set = 1\n");
+    }
     fprintf(f, "mouse_invert_x = %d\n", g_settings.mouse_invert_x);
     fprintf(f, "mouse_invert_y = %d\n", g_settings.mouse_invert_y);
     fprintf(f, "button_icons = %s\n", g_settings.prompts == PROMPTS_KEYBOARD ? "keyboard" :
@@ -738,6 +767,8 @@ void settings_restore_controls(void) {
     DEF(stick_deadzone_l); DEF(stick_deadzone_r); DEF(stick_range_l); DEF(stick_range_r);
     DEF(amiibo);
     DEF(mouse_menus); DEF(mouse_sensitivity); DEF(mouse_sensitivity_y); DEF(mouse_smoothing);
+    memcpy(g_settings.p2_device, d->p2_device, sizeof d->p2_device);
+    DEF(camera_invert_x); DEF(camera_invert_y); DEF(camera_invert_first_y); g_settings.camera_invert_set = true;
     DEF(mouse_invert_x); DEF(mouse_invert_y); DEF(prompts);
 #undef DEF
     settings_save();
@@ -787,6 +818,8 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     memcpy(g_settings.dsu_host, keep.dsu_host, sizeof keep.dsu_host);
     KEEP(motion_shake_threshold); KEEP(mouse_menus); KEEP(mouse_sensitivity);
     KEEP(mouse_sensitivity_y); KEEP(mouse_invert_x); KEEP(mouse_invert_y);
+    memcpy(g_settings.p2_device, keep.p2_device, sizeof keep.p2_device);
+    KEEP(camera_invert_x); KEEP(camera_invert_y); KEEP(camera_invert_first_y); KEEP(camera_invert_set);
     KEEP(prompts); KEEP(language); KEEP(menu_language);
     KEEP(monitor); KEEP(volume); KEEP(mute_unfocused); KEEP(check_updates); KEEP(discord_presence);
     KEEP(online);

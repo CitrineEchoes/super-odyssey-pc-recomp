@@ -39,11 +39,13 @@
 typedef struct { uint32_t code, glyph; } CodeGlyph;
 typedef struct {
     uint32_t w, h, cellw, cellh, cols, rows, glyphs;  // glyphs: one past the highest glyph index the font maps
+    uint32_t sheets;  // (the Japanese text and title fonts: two, the layers of one texture; a glyph's: its index / (cols * rows))
     CodeGlyph *map;
     uint32_t nmap;
     uint64_t sig;  // (the font file's hash: the same font in several languages read once)
 } FontRef;
 #define MAX_FONTS 8
+#define MAX_SHEETS 2
 static struct {
     int state;  // 0 not read yet, 1 read, -1 not found
     FontRef f[MAX_FONTS];
@@ -80,8 +82,8 @@ static bool parse_font(const uint8_t *f, size_t n, FontRef *out) {
     const uint8_t *t = f + tglp;  // (offsets point at the section's data, past its 8-byte header)
     uint32_t cellw = t[0], cellh = t[1], sheets = t[2], fmt = r16(t + 10);
     uint32_t cols = r16(t + 12), rows = r16(t + 14), w = r16(t + 16), h = r16(t + 18);
-    if (sheets != 1 || fmt != 0xC || !cellw || !cellh || !cols || !rows) return false;
-    FontRef r = {w, h, cellw, cellh, cols, rows, 0, NULL, 0, 1469598103934665603ull};
+    if (!sheets || sheets > MAX_SHEETS || fmt != 0xC || !cellw || !cellh || !cols || !rows) return false;
+    FontRef r = {w, h, cellw, cellh, cols, rows, 0, sheets, NULL, 0, 1469598103934665603ull};
     for (size_t i = 0; i < n; i++) r.sig = (r.sig ^ f[i]) * 1099511628211ull;
     uint32_t cap = 0;
     uint32_t cmap = r32(finf + 28);
@@ -105,7 +107,7 @@ static bool parse_font(const uint8_t *f, size_t n, FontRef *out) {
             else if (method == 1) { code = lo + i, glyph = r16(body + i * 2); if (glyph == 0xFFFF) continue; }
             else code = r32(body + 4 + i * 8), glyph = r16(body + 8 + i * 8);
             r.map[r.nmap++] = (CodeGlyph){code, glyph};
-            if (glyph < cols * rows && glyph + 1 > r.glyphs) r.glyphs = glyph + 1;
+            if (glyph < cols * rows * sheets && glyph + 1 > r.glyphs) r.glyphs = glyph + 1;
         }
         cmap = next;
     }
@@ -171,8 +173,8 @@ static void load_ref(void) {
             else {
                 ref.f[ref.n++] = r;
                 ref.state = 1;
-                LOG("[prompts] the text font's icons: %ux%u sheet, %ux%u cells, %u glyphs (%s)\n", r.w, r.h, r.cellw,
-                    r.cellh, r.glyphs, langs[i]);
+                LOG("[prompts] the text font's icons: %u %ux%u sheet(s), %ux%u cells, %u glyphs (%s)\n", r.sheets, r.w, r.h,
+                    r.cellw, r.cellh, r.glyphs, langs[i]);
             }
         }
         const uint8_t *tf = g_ntitle < MAX_FONTS ? sarc_find(arc, d ? dn : n, "TitleFont32.bffnt", &fn) : NULL;
@@ -193,8 +195,9 @@ static void load_ref(void) {
     if (ref.state < 0) LOG("[prompts] the game's text font wasn't found: the game's own button icons stay\n");
 }
 
-bool kbprompts_candidate(uint32_t w, uint32_t h, uint32_t bw, uint32_t bh, uint32_t bpb) {
+bool kbprompts_candidate(uint32_t w, uint32_t h, uint32_t bw, uint32_t bh, uint32_t bpb, uint32_t layers) {
     if (bw != 4 || bh != 4) return false;
+    if (layers > 1) return layers == 2 && w == 1024 && h == 1024 && bpb == 8;  // (the Japanese font's two sheets)
     if (w == 512 && h == 1024 && bpb == 8) return true;  // (the font's sheet, BC4: before reading the font)
     if (w == 64 && h == 1024 && bpb == 8) return true;  // (the balloons' icon font's sheet)
     if (w == 200 && h == 128 && (bpb == 16 || bpb == 8)) return true;  // (the tutorials' pictures of the Switch)
@@ -225,8 +228,42 @@ static void cell_ink(const FontRef *f, const uint8_t *blocks, uint32_t wb, uint3
 }
 #define INKED 12  // (pixels: a drawn cell; a full stop has about 40)
 
+// The texture (its layers one after another) is the font's sheets: its glyphs' cells drawn but a few, the rest empty
+static bool font_match(const FontRef *f, const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t layers, uint32_t *missing) {
+    if (wb * 4 != f->w || hb * 4 != f->h || layers != f->sheets) return false;
+    uint32_t n = f->cols * f->rows, *ink = malloc(n * sizeof *ink), extra = 0;
+    if (!ink) return false;
+    *missing = 0;
+    for (uint32_t s = 0; s < layers; s++) {
+        cell_ink(f, blocks + (size_t)s * wb * hb * 8, wb, hb, ink);
+        for (uint32_t i = 0; i < n; i++) {
+            bool drawn = ink[i] > INKED, glyph = s * n + i < f->glyphs;
+            if (glyph && !drawn) ++*missing;
+            if (!glyph && drawn) extra++;
+        }
+    }
+    free(ink);
+    if (getenv("CTOAD_LOG_PROMPTS"))
+        LOG("[prompts] a %ux%u BC4 texture (%u layers) against a %u-glyph font: %u missing, %u extra\n", f->w, f->h, layers,
+            f->glyphs, *missing, extra);
+    return !extra && *missing <= 4;
+}
+// The sheets' texels (malloc'd; stored orientation, one sheet after another)
+static uint8_t *sheet_texels(const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t layers) {
+    uint32_t W = wb * 4;
+    uint8_t *o = malloc((size_t)W * hb * 4 * layers);
+    for (uint32_t by = 0; o && by < hb * layers; by++)
+        for (uint32_t bx = 0; bx < wb; bx++) {
+            uint8_t v[16];
+            bc4_decode(blocks + ((size_t)by * wb + bx) * 8, v);
+            for (int i = 0; i < 16; i++) o[(size_t)(by * 4 + i / 4) * W + bx * 4 + i % 4] = v[i];
+        }
+    return o;
+}
+static void keep_originals(const uint8_t *blocks, uint32_t wb, uint32_t hb);
+
 static int pic_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t bpb);
-int kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t bpb) {
+int kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t bpb, uint32_t layers) {
     if (bpb == 8 && wb * 4 == 64 && hb * 4 == 1024) {  // (the balloons' icon font: its twelve cells drawn, the rest empty)
         load_ref();
         if (nx.state != 1) return 0;
@@ -242,50 +279,24 @@ int kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t
         LOG("[prompts] the balloons' icon font's sheet found\n");
         return NX_WHICH;
     }
-    if (bpb != 8 || wb * 4 != 512 || hb * 4 != 1024) return pic_identify(blocks, wb, hb, bpb);
+    if (layers <= 1 && (bpb != 8 || wb * 4 != 512 || hb * 4 != 1024)) return pic_identify(blocks, wb, hb, bpb);
     load_ref();
     if (ref.state != 1) return 0;
     const FontRef *best = NULL;
     uint32_t best_off = 0;
     for (int k = 0; k < ref.n; k++) {
         const FontRef *f = &ref.f[k];
-        if (wb * 4 != f->w || hb * 4 != f->h) continue;
-        uint32_t n = f->cols * f->rows, *ink = malloc(n * sizeof *ink), missing = 0, extra = 0;
-        if (!ink) return 0;
-        cell_ink(f, blocks, wb, hb, ink);
-        for (uint32_t i = 0; i < n; i++) {
-            bool drawn = ink[i] > INKED;
-            if (i < f->glyphs && !drawn) missing++;
-            if (i >= f->glyphs && drawn) extra++;
-        }
-        free(ink);
-        if (getenv("CTOAD_LOG_PROMPTS"))
-            LOG("[prompts] a %ux%u BC4 texture against a %u-glyph font: %u missing, %u extra\n", f->w, f->h, f->glyphs,
-                missing, extra);
-        if (extra || missing > 4) continue;
+        uint32_t missing;
+        if (!font_match(f, blocks, wb, hb, layers, &missing)) continue;
         if (!best || f->glyphs < best->glyphs) best = f, best_off = missing;
     }
     if (!best) {  // (the title menu's buttons' font: kept for the VR page's word, left as it is)
         for (int k = 0; k < g_ntitle && !g_title_px; k++) {
             const FontRef *f = &g_title_ref[k];
-            if (wb * 4 != f->w || hb * 4 != f->h) continue;
-            uint32_t n = f->cols * f->rows, *ink = malloc(n * sizeof *ink), missing = 0, extra = 0;
-            if (!ink) return 0;
-            cell_ink(f, blocks, wb, hb, ink);
-            for (uint32_t i = 0; i < n; i++) {
-                if (i < f->glyphs && ink[i] <= INKED) missing++;
-                if (i >= f->glyphs && ink[i] > INKED) extra++;
-            }
-            free(ink);
-            if (extra || missing > 4) continue;
-            uint8_t *o = malloc((size_t)f->w * f->h);
+            uint32_t missing;
+            if (!font_match(f, blocks, wb, hb, layers, &missing)) continue;
+            uint8_t *o = sheet_texels(blocks, wb, hb, layers);
             if (!o) return 0;
-            for (uint32_t by = 0; by < hb; by++)
-                for (uint32_t bx = 0; bx < wb; bx++) {
-                    uint8_t v[16];
-                    bc4_decode(blocks + ((size_t)by * wb + bx) * 8, v);
-                    for (int i = 0; i < 16; i++) o[(by * 4 + i / 4) * f->w + bx * 4 + i % 4] = v[i];
-                }
             g_title_font = *f;
             g_title_px = o;
             LOG("[prompts] the title menu's buttons' font found (%u glyphs): the VR page's word in it\n", f->glyphs);
@@ -293,6 +304,7 @@ int kbprompts_identify(const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t
         return 0;
     }
     cur = best;
+    keep_originals(blocks, wb, hb);
     LOG("[prompts] the text font's sheet found (%u glyphs, %u empty): its button icons can change\n", best->glyphs,
         best_off);
     return 1;
@@ -343,15 +355,22 @@ static bool ds_touchpad(void) {
     return input_ct_aim() == 2;
 }
 // Player 2's icons: its controller's, or the one's it would get; none there, player 1's kind - and with player 1 on the
-// keyboard and mouse a controller's still (player 2 always has one).
+// keyboard and mouse a controller's still. The keyboard and mouse when they are player 2's (f 3).
 static int p2_style(void) {
     if (g_settings.prompts == PROMPTS_SWITCH) return STYLE_GAME;
     if (g_settings.prompts == PROMPTS_XBOX) return STYLE_XBOX;
     if (g_settings.prompts == PROMPTS_PLAYSTATION) return STYLE_PLAYSTATION;
     int f = input_p2_id() ? input_p2_family() : input_p2_candidate() ? input_p2_candidate_family() : -1;
+    if (f == 3) return STYLE_KEYBOARD;
     if (f >= 0) return f == 1 ? STYLE_XBOX : f == 2 ? STYLE_PLAYSTATION : STYLE_GAME;
     int own = pad_style();
     return own != STYLE_GAME || wanted_style() != STYLE_KEYBOARD ? own : STYLE_XBOX;
+}
+// Player 1's on the one / two players cards: what it will have once player 2 has its device
+static int p1_style_two(int style) {
+    if (g_settings.prompts != PROMPTS_AUTO) return style;
+    if (input_p2_takes_primary()) return STYLE_KEYBOARD;
+    return p2_style() == STYLE_KEYBOARD ? pad_style() : style;
 }
 static uint8_t *g_orig;  // (below: the text font's sheet as the game uploaded it)
 uint32_t kbprompts_generation(void) {
@@ -359,7 +378,7 @@ uint32_t kbprompts_generation(void) {
     for (int i = 0; i < BIND_KEY_COUNT; i++) h = (h ^ (uint16_t)g_bind_key[i]) * 16777619u;
     for (int i = 0; i < BIND_PAD_COUNT; i++) h = (h ^ (uint16_t)bind_prompt_host(i)) * 16777619u;
     h = (h ^ (uint32_t)(cur && g_orig) ^ (uint32_t)(g_title_px != NULL) << 1 ^
-         (uint32_t)(wanted_style() == STYLE_PLAYSTATION && ds_touchpad()) << 2 ^ (uint32_t)p2_style() << 3) * 16777619u;  // (the text font's sheet known: the title menu's words redrawn in it)
+         (uint32_t)(wanted_style() == STYLE_PLAYSTATION && ds_touchpad()) << 2 ^ (uint32_t)p2_style() << 3 ^ (uint32_t)p1_style_two(wanted_style()) << 5) * 16777619u;  // (the text font's sheet known: the title menu's words redrawn in it)
     return (h << 2 | (uint32_t)wanted_style()) | 0x80000000u;
 }
 
@@ -464,11 +483,12 @@ static void outline(Canvas *c, float r) {
 static uint8_t *g_orig;  // the sheet's texels as the game has them (stored orientation: bottom row first)
 static uint32_t g_W, g_H;
 static float orig_at(int g, int x, int y) {  // glyph g's cell, (x, y) from its top left: 0..1
-    uint32_t sw = cur->cellw + 1, sh = cur->cellh + 1, col = (uint32_t)g % cur->cols, row = (uint32_t)g / cur->cols;
+    uint32_t sw = cur->cellw + 1, sh = cur->cellh + 1, per = cur->cols * cur->rows;
+    uint32_t sheet = (uint32_t)g / per, col = (uint32_t)g % per % cur->cols, row = (uint32_t)g % per / cur->cols;
     if (x < 0 || y < 0 || (uint32_t)x >= sw || (uint32_t)y >= sh) return 0;
     uint32_t X = col * sw + (uint32_t)x, Y = row * sh + (uint32_t)y;
-    if (X >= g_W || Y >= g_H) return 0;
-    return g_orig[(size_t)(g_H - 1 - Y) * g_W + X] / 255.0f;
+    if (X >= g_W || Y >= g_H || sheet >= cur->sheets) return 0;
+    return g_orig[((size_t)sheet * g_H + g_H - 1 - Y) * g_W + X] / 255.0f;
 }
 // a letter's dark part (its light border left out): coverage 0..1
 static float letter_cov(int g, float x, float y) {
@@ -1377,20 +1397,27 @@ void kbprompts_font_loaded(uint64_t file) {
     font_widths(wanted_style());
 }
 
+// The sheet with the button icons, the only one changed (the Japanese font's: its second, all of them)
+static uint32_t icon_sheet(const FontRef *f) {
+    int g = glyph_of(f, 0xE0A0);
+    return g < 0 ? 0 : (uint32_t)g / (f->cols * f->rows);
+}
+
 static void build(uint32_t gen, uint32_t wb, uint32_t hb, uint8_t *out) {
     int style = (int)(gen & 3);
     uint32_t W = wb * 4, H = hb * 4;
     uint8_t *img = malloc((size_t)W * H), *touched = calloc((size_t)wb * hb, 1);
-    memcpy(img, g_orig, (size_t)W * H);
-    memcpy(out, g_orig_blocks, (size_t)wb * hb * 8);
+    uint32_t sheet = icon_sheet(cur), per = cur->cols * cur->rows;
+    memcpy(img, g_orig + (size_t)sheet * W * H, (size_t)W * H);
+    memcpy(out, g_orig_blocks + (size_t)sheet * wb * hb * 8, (size_t)wb * hb * 8);
     uint32_t sw = cur->cellw + 1, sh = cur->cellh + 1;  // a cell and the line after it
     Canvas c = {calloc((size_t)sw * sh, sizeof(float)), (int)sw, (int)sh};
     int drawn = 0;
     for (uint32_t m = 0; style != STYLE_GAME && m < cur->nmap; m++) {
         int slot = slot_of_code(cur->map[m].code), g = (int)cur->map[m].glyph;
         if (slot < 0) slot = ds_slot_of_code(cur->map[m].code);
-        if (slot < 0 || (uint32_t)g >= cur->cols * cur->rows) continue;
-        uint32_t x0 = (uint32_t)g % cur->cols * sw, y0 = (uint32_t)g / cur->cols * sh;  // (y from the top)
+        if (slot < 0 || (uint32_t)g / per != sheet) continue;
+        uint32_t x0 = (uint32_t)g % per % cur->cols * sw, y0 = (uint32_t)g % per / cur->cols * sh;  // (y from the top)
         if (x0 + sw > W || y0 + sh > H) continue;
         bool ok = style == STYLE_KEYBOARD ? draw_key_icon(&c, g, slot) : draw_pad_icon(&c, g, slot, style);
         if (!ok) continue;
@@ -1467,23 +1494,21 @@ static void prebuild_kick(uint32_t gen) {
 
 static void pic_apply(int which, uint8_t *blocks, uint32_t wb, uint32_t hb);
 static void nx_apply(uint8_t *blocks, uint32_t wb, uint32_t hb);
-void kbprompts_apply(int which, uint32_t lv, uint8_t *blocks, uint32_t wb, uint32_t hb) {
+// The text font's sheets as the game has them (cur's: once, from their first upload)
+static void keep_originals(const uint8_t *blocks, uint32_t wb, uint32_t hb) {
+    if (g_orig) return;
+    size_t size = (size_t)wb * hb * 8 * cur->sheets;
+    uint8_t *o = sheet_texels(blocks, wb, hb, cur->sheets), *ob = malloc(size);
+    if (!o || !ob) { free(o); free(ob); return; }
+    memcpy(ob, blocks, size);
+    g_W = cur->w, g_H = cur->h, g_orig_blocks = ob, g_orig = o;
+}
+void kbprompts_apply(int which, uint32_t lv, uint32_t layer, uint8_t *blocks, uint32_t wb, uint32_t hb) {
     if (lv) return;
     if (which == NX_WHICH) { nx_apply(blocks, wb, hb); return; }
     if (which >= 2) { pic_apply(which - 2, blocks, wb, hb); return; }
     if (!cur || wb * 4 != cur->w || hb * 4 != cur->h) return;
-    if (!g_orig) {  // (the game's own texels: once, from its first upload)
-        uint8_t *o = malloc((size_t)cur->w * cur->h), *ob = malloc((size_t)wb * hb * 8);
-        if (!o || !ob) { free(o); free(ob); return; }
-        memcpy(ob, blocks, (size_t)wb * hb * 8);
-        for (uint32_t by = 0; by < hb; by++)
-            for (uint32_t bx = 0; bx < wb; bx++) {
-                uint8_t v[16];
-                bc4_decode(blocks + ((size_t)by * wb + bx) * 8, v);
-                for (int i = 0; i < 16; i++) o[(by * 4 + i / 4) * cur->w + bx * 4 + i % 4] = v[i];
-            }
-        g_W = cur->w, g_H = cur->h, g_orig_blocks = ob, g_orig = o;
-    }
+    if (!g_orig || layer != icon_sheet(cur)) return;
     uint32_t gen = kbprompts_generation();
     g_wb = wb, g_hb = hb;
     font_widths((int)(gen & 3));  // (the style shown - not in build: the other styles' sheets are built ahead too)
@@ -1643,6 +1668,7 @@ static struct {
     int state;  // 0 not read yet, 1 read
     uint64_t hash[NPICS];  // (level 0's blocks, deswizzled; 0: not found)
     uint32_t wb[NPICS], hb[NPICS], bpb[NPICS];  // (bpb: 16 BC5, 8 BC4)
+    uint32_t w[NPICS], h[NPICS];  // (in pixels: the blocks may hold up to 3 more across and down, never shown)
 } pics;
 static pthread_mutex_t g_pic_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -1654,7 +1680,8 @@ static uint64_t fnv64(const uint8_t *p, size_t n) {
 static uint64_t r64(const uint8_t *p) { return r32(p) | (uint64_t)r32(p + 4) << 32; }
 
 // A picture's level 0 in a BNTX file, deswizzled to rows of blocks (malloc'd); BC5 or BC4 (*bpb 16 or 8)
-static uint8_t *bntx_picture(const uint8_t *d, size_t n, const char *name, uint32_t *wb, uint32_t *hb, uint32_t *bpb) {
+static uint8_t *bntx_picture(const uint8_t *d, size_t n, const char *name, uint32_t *wb, uint32_t *hb, uint32_t *bpb,
+                             uint32_t *pw, uint32_t *ph) {
     size_t len = strlen(name);
     for (size_t i = 0; i + 0x100 <= n; i++) {
         if (memcmp(d + i, "BRTI", 4)) continue;
@@ -1664,7 +1691,7 @@ static uint8_t *bntx_picture(const uint8_t *d, size_t n, const char *name, uint3
         uint32_t fmt = r32(t + 0x1C), w = r32(t + 0x24), h = r32(t + 0x28), bhl = r32(t + 0x34);
         if ((fmt >> 8 != 0x1E && fmt >> 8 != 0x1D && fmt >> 8 != 0x1C) || bhl > 5 || pa + 8 > n) return NULL;
         uint64_t mip0 = r64(d + pa);
-        *wb = (w + 3) / 4, *hb = (h + 3) / 4, *bpb = fmt >> 8 == 0x1D ? 8 : 16;  // (BC5 / BC3: 16 bytes a block, BC4 8)
+        *pw = w, *ph = h, *wb = (w + 3) / 4, *hb = (h + 3) / 4, *bpb = fmt >> 8 == 0x1D ? 8 : 16;  // (BC5 / BC3: 16 bytes a block, BC4 8)
         size_t need = (size_t)(((*wb * *bpb + 63) / 64) * 64) * (((*hb + (8u << bhl) - 1) / (8u << bhl)) * (8u << bhl));
         if (mip0 > n || need > n - mip0) return NULL;
         uint8_t *lin = malloc((size_t)*wb * *hb * *bpb);
@@ -1698,10 +1725,10 @@ static void load_pics(void) {
         uint8_t *d = yaz0_decode(raw, n, &dn);
         const uint8_t *arc = d ? d : raw, *lyarc = sarc_find(arc, d ? dn : n, "layout.lyarc", &ln);
         const uint8_t *bntx = lyarc ? sarc_find(lyarc, ln, "timg/__Combined.bntx", &bn) : NULL;
-        uint32_t wb = 0, hb = 0, bpb = 0;
-        uint8_t *lin = bntx ? bntx_picture(bntx, bn, k_pics[k].name, &wb, &hb, &bpb) : NULL;
+        uint32_t wb = 0, hb = 0, bpb = 0, pw = 0, ph = 0;
+        uint8_t *lin = bntx ? bntx_picture(bntx, bn, k_pics[k].name, &wb, &hb, &bpb, &pw, &ph) : NULL;
         if (lin) {
-            pics.hash[k] = fnv64(lin, (size_t)wb * hb * bpb), pics.wb[k] = wb, pics.hb[k] = hb, pics.bpb[k] = bpb;
+            pics.hash[k] = fnv64(lin, (size_t)wb * hb * bpb), pics.wb[k] = wb, pics.hb[k] = hb, pics.bpb[k] = bpb, pics.w[k] = pw, pics.h[k] = ph;
             found++;
             free(lin);
         }
@@ -1959,7 +1986,7 @@ static bool pad_pic(const char *pn, int style, const uint8_t *blocks, uint32_t w
 static bool mode_pic(const char *pn, int style, const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t f, uint8_t *out) {
     int w = (int)wb * 4, h = (int)hb * 4, W = w * (int)f, H = h * (int)f, kind = strstr(pn, "01a") ? 1 : strstr(pn, "02a") ? 2 : 3;
     int players = kind == 1 ? 1 : 2, cx[2] = {kind == 1 ? 152 : kind == 2 ? 120 : 80, kind == 2 ? 280 : 224};
-    int styles[2] = {style, p2_style()};
+    int styles[2] = {players == 2 ? p1_style_two(style) : style, p2_style()};
     float cy = kind == 2 ? 198 : 192, half_w = 46, half_h = 31;
     size_t n = (size_t)W * H;
     float *g = malloc((size_t)w * h * sizeof *g), *c = malloc(n * sizeof *c), *A = malloc(n * sizeof *A), *L = malloc(n * sizeof *L);
@@ -2175,6 +2202,12 @@ static void pic_apply(int k, uint8_t *blocks, uint32_t wb, uint32_t hb) {
                 shade[p] = r[i] / 255.0f, cover[p] = g[i] / 255.0f;
             }
         }
+    // The new icon fits the coverage's box: what the blocks hold past the picture's edge isn't part of it (the A of the
+    // level book and the windows, 74 x 74 in blocks of 76: drawn for 76, its right and bottom were cut flat; owner
+    // 2026-12-10), and its last pixel on each side stays clear, so the round edge is soft there too
+    for (uint32_t y = 0; y < H; y++)
+        for (uint32_t x = 0; x < W; x++)
+            if (!x || !y || x + 1 >= pics.w[k] || y + 1 >= pics.h[k]) cover[(size_t)y * W + x] = 0;
     Canvas c = {shade, (int)W, (int)H};
     Inner in;
     bool drawn = false, kenney = false;  // (kenney: the coverage is the picture's too)

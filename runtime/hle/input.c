@@ -289,8 +289,10 @@ static bool ct_first_person(void) {
 }
 static bool ct_mouse_aims_first_person(void) { return atomic_load(&mouse_held) && ct_first_person(); }
 // The left button throws a turnip (ZR) rather than touching: in first person, where the mouse turns the view, and on a
-// minecart aimed with the cursor (captain_toad.c ct_truck_cursor_riding), where the throw goes to the cursor
+// minecart aimed with the cursor (captain_toad.c ct_truck_cursor_riding), where the throw goes to the cursor. The mouse
+// player 2's, in play always: ZR is player 2's touch at its cursor; the touch screen has no player.
 static bool ct_click_throws(void) {
+    if (input_p2_kbm() && game_is_captain_toad() && plat_now_ns() - atomic_load(&g_playing_ns) < 250000000ull) return true;
     extern bool ct_truck_cursor_riding(void);
     return ct_mouse_aims_first_person() || (game_is_captain_toad() && ct_truck_cursor_riding());
 }
@@ -319,11 +321,15 @@ float input_ct_wheel_take(void) {
     int m = atomic_exchange(&ct_wheel_milli, 0);
     return m && plat_now_ns() - atomic_load(&ct_wheel_ns) < 300000000ull ? m / 1000.0f : 0;
 }
-// The game's buttons Captain Toad's pointers add: a tap on the touchpad, the left button where it throws (ZR)
-static uint64_t ct_pointer_buttons(void) {
-    uint64_t b = touchpad_tap_buttons();
+// The game's button the mouse adds: the left button where it throws (ZR)
+static uint64_t ct_mouse_buttons(void) {
+    uint64_t b = 0;
     if (ct_click_throws() && held_key(BIND_MOUSE_LEFT) && !mouse_code_bound(BIND_MOUSE_LEFT)) b |= 1ull << BIND_ZR;
     return b;
+}
+// Player 1's buttons (its controller, and the keyboard and mouse while they aren't player 2's)
+static uint64_t player1_buttons(void) {
+    return game_pad_buttons() | touchpad_tap_buttons() | (input_p2_kbm() ? 0 : key_buttons | ct_mouse_buttons());
 }
 // The pointer (prototype; the pointer hooks): in a menu the pointer is free and shown, and its place in
 // the game's layout coordinates (1280 x 720, the origin in the middle, y up - the space the game's layouts use) is
@@ -388,9 +394,11 @@ bool input_pointer_visible(void) {
 // used last (a key, a click, the wheel or a real move; a controller's button or stick hands it back to the gyro) and the
 // pointer has been in the picture. runtime/hle/captain_toad.c puts the game's cursor there.
 static _Atomic bool kbm_last;
-bool input_kbm_last(void) { return atomic_load(&kbm_last); }
-bool input_ct_mouse_cursor(float *u, float *v) {
-    if (!ct_touch_mode() || !atomic_load(&kbm_last)) return false;
+// (player 1's: with the keyboard and mouse player 2's, player 1 has its controller only)
+bool input_kbm_last(void) { return atomic_load(&kbm_last) && !input_p2_kbm(); }
+// player: whose cursor asks (0, 1) - the one's who has the keyboard and mouse
+bool input_ct_mouse_cursor(int player, float *u, float *v) {
+    if (!ct_touch_mode() || !(player ? input_p2_kbm() : input_kbm_last())) return false;
     if (ct_mouse_aims_first_person()) { *u = *v = 0.5f; return true; }  // (first person: the middle)
     if (!atomic_load(&pointer_in_picture_ns)) return false;
     *u = (atomic_load(&pointer_lx) + 640) / 1280, *v = (360 - atomic_load(&pointer_ly)) / 720;
@@ -423,7 +431,8 @@ static bool touchpad_owns_mouse(const SDL_Event *e) {
         return false;
     if (e->type == SDL_EVENT_MOUSE_MOTION && e->motion.which == 0x7E57u) return false;  // (a test's: TEST_DEVICE)
     if ((e->type == SDL_EVENT_MOUSE_BUTTON_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_UP) && e->button.which == 0x7E57u) return false;
-    return atomic_load(&touchpad_down) || plat_now_ns() - atomic_load(&touchpad_touch_ns) < 250000000ull;
+    extern bool input_p2_touching(void);
+    return atomic_load(&touchpad_down) || plat_now_ns() - atomic_load(&touchpad_touch_ns) < 250000000ull || input_p2_touching();
 }
 static void touchpad_event(const SDL_Event *e) {
     if (pad && e->gtouchpad.which == SDL_GetGamepadID(pad)) atomic_store(&touchpad_touch_ns, plat_now_ns());
@@ -894,7 +903,7 @@ bool input_ct_gyro(void) {
     return g && g_settings.motion;
 }
 bool input_ct_cursor_aimable(void) {
-    if (atomic_load(&kbm_last) || atomic_load(&stick_cursor_on)) return true;
+    if (input_kbm_last() || input_p2_kbm() || atomic_load(&stick_cursor_on)) return true;
     // (the gyro, the touchpad, the stick: shown - the stick's too, owner 2026-12-07: shown only while ZL was held, the
     // game put it back in the middle each time it came back)
     return input_ct_aim() != 1 || pad;
@@ -1428,7 +1437,41 @@ static void use_pad(SDL_Gamepad *p) {
     motion_open();
 }
 
+// Two players (input_players.c): player 1's controller goes to player 2 - another one takes over, or the keyboard and
+// mouse alone; and back: the first controller there is
+void input_primary_leave(uint32_t id) {
+    if (!pad || SDL_GetGamepadID(pad) != id) return;
+    pad = NULL;
+    atomic_store(&primary_id, 0);
+    atomic_store(&shake_pad_down, false);
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    for (int i = 0; i < n && !pad; i++) if (ids[i] != id) use_pad(SDL_GetGamepadFromID(ids[i]));
+    SDL_free(ids);
+    if (!pad) {
+        note_family(), motion_open();
+        kbprompts_note_device(true), atomic_store(&kbm_last, true);
+        LOG("[input] player 1: the keyboard and mouse\n");
+    }
+    recompute_pad();
+}
+void input_primary_fill(void) {
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    for (int i = 0; i < n && !pad; i++) use_pad(SDL_GetGamepadFromID(ids[i]));
+    SDL_free(ids);
+    recompute_pad();
+}
+
 void input_p2_test_primary(uint32_t id) { use_pad(SDL_GetGamepadFromID(id)); }
+
+// The device used last, for the icons (player 1's) and the mouse's pointer. With the keyboard and mouse player 2's both
+// are in use at once: the icons stay the controller's, and the controller doesn't put the pointer away.
+static void note_keyboard(void) { if (!input_p2_kbm()) kbprompts_note_device(true); }
+static void note_controller(void) {
+    kbprompts_note_device(false);
+    if (!input_p2_kbm()) pointer_note_device(true), atomic_store(&kbm_last, false);
+}
 
 void input_handle_event(const SDL_Event *e) {
     if (touchpad_owns_mouse(e)) return;  // (the DualSense's touchpad as the desktop's mouse: touchpad_event)
@@ -1454,7 +1497,7 @@ void input_handle_event(const SDL_Event *e) {
         if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat &&
             !(e->key.scancode >= SDL_SCANCODE_LCTRL && e->key.scancode <= SDL_SCANCODE_RGUI) &&
             !(e->key.scancode >= SDL_SCANCODE_F1 && e->key.scancode <= SDL_SCANCODE_F12))
-            kbprompts_note_device(true), pointer_note_device(true), atomic_store(&kbm_last, true);
+            note_keyboard(), pointer_note_device(true), atomic_store(&kbm_last, true);
         if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F9 && !e->key.repeat) g_debug_frame_request = 1;
         if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F8 && !e->key.repeat && getenv("CTOAD_DEBUG_EXP")) {
             extern _Atomic int g_dbg_exp;  // (runtime/nvn/vulkan/exec.c: which switch is off, diagnostics)
@@ -1503,9 +1546,7 @@ void input_handle_event(const SDL_Event *e) {
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         if ((!pad || SDL_GetGamepadID(pad) != e->gbutton.which) && !input_p2_assigned())
             use_pad(SDL_GetGamepadFromID(e->gbutton.which));
-        kbprompts_note_device(false);
-        pointer_note_device(true);
-        atomic_store(&kbm_last, false);
+        note_controller();
         // SDL's live state may already contain the release when its queued press is handled.
         if (pad && SDL_GetGamepadID(pad) == e->gbutton.which) {
             uint64_t buttons = 0;
@@ -1518,7 +1559,7 @@ void input_handle_event(const SDL_Event *e) {
         // Fall through to refresh the live state and sticks.
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: case SDL_EVENT_GAMEPAD_BUTTON_UP:
         if (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && abs(e->gaxis.value) > 16000)
-            kbprompts_note_device(false), pointer_note_device(true), atomic_store(&kbm_last, false);
+            note_controller();
         recompute_pad();
         {   // the shake button (Controls: "Shake button"): held -> the game sees a shaken controller (hid_sixaxis_states)
             int b = g_settings.motion_shake_pad;
@@ -1545,14 +1586,14 @@ void input_handle_event(const SDL_Event *e) {
         if (mouse_held) {
             mouse_add(e->motion.xrel, e->motion.yrel);
             if (fabsf(e->motion.xrel) + fabsf(e->motion.yrel) > 2) {  // (not a jitter)
-                kbprompts_note_device(true);
+                note_keyboard();
                 if (ct_first_person()) atomic_store(&kbm_last, true);  // (the mouse aims: the cursor in the middle)
             }
         }
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:  // (bound like keys: input_bind.h)
         if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
-            kbprompts_note_device(true), pointer_note_device(false), atomic_store(&kbm_last, true);
+            note_keyboard(), pointer_note_device(false), atomic_store(&kbm_last, true);
         if (e->button.button >= SDL_BUTTON_LEFT && e->button.button <= SDL_BUTTON_X2) {
             keys_down[BIND_MOUSE_LEFT + e->button.button - SDL_BUTTON_LEFT] = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
             recompute_keyboard();
@@ -1566,7 +1607,7 @@ void input_handle_event(const SDL_Event *e) {
             menu_wheel_notch(!up);
             ct_wheel_turn((e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1) * e->wheel.y);
             recompute_keyboard();
-            kbprompts_note_device(true);
+            note_keyboard();
             pointer_note_device(false);
             atomic_store(&kbm_last, true);
         }
@@ -1901,15 +1942,28 @@ extern bool menu_input_captured(void);  // runtime/ui/menu.mm: overlay menu or n
 // kp::isPadTriggerRightStick, the cursor always shown), so that click doesn't reach the game while the mouse aims it
 // (the keyboard and mouse in use, or the cursor still where the mouse left it). Not in first person (the minecart).
 // Plus re-centres it as well, but Plus also pauses: captain_toad.c ct_plus_trig answers no to that one check instead.
-bool input_ct_no_recentre(void) {
-    extern bool ct_cursor_mouse_placed(void);
-    return ct_touch_mode() && !ct_first_person() && (atomic_load(&kbm_last) || ct_cursor_mouse_placed());
+bool input_ct_no_recentre(int player) {
+    extern bool ct_cursor_mouse_placed(int player);
+    return ct_touch_mode() && !ct_first_person() &&
+           ((player ? input_p2_kbm() : input_kbm_last()) || ct_cursor_mouse_placed(player));
 }
 static uint64_t ct_no_recentre(uint64_t b) {
-    if (input_ct_no_recentre()) b &= ~(1ull << BIND_RSTICK);
+    if (input_ct_no_recentre(0)) b &= ~(1ull << BIND_RSTICK);
     return b;
 }
-uint64_t input_buttons_now(void) { return ct_no_recentre((menu_input_captured() ? 0 : key_buttons | game_pad_buttons() | ct_pointer_buttons()) | script_buttons); }
+// The keyboard and mouse as player 2 (input_players.c)
+uint64_t input_kbm_buttons(void) {
+    if (menu_input_captured()) return 0;
+    return (key_buttons | ct_mouse_buttons()) & ~(input_ct_no_recentre(1) ? 1ull << BIND_RSTICK : 0);
+}
+static int32_t clamp_axis(int32_t v);
+void input_kbm_sticks(int32_t v[4], bool menu) {
+    int32_t mrx = 0, mry = 0;
+    mouse_stick(&mrx, &mry);  // (sampled even under a menu: its movement there is dropped, not saved up)
+    v[0] = menu ? 0 : clamp_axis(key_lx), v[1] = menu ? 0 : clamp_axis(key_ly);
+    v[2] = menu ? 0 : clamp_axis(key_rx + mrx), v[3] = menu ? 0 : clamp_axis(key_ry + mry);
+}
+uint64_t input_buttons_now(void) { return ct_no_recentre((menu_input_captured() ? 0 : player1_buttons()) | script_buttons); }
 
 static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }
 
@@ -2002,7 +2056,7 @@ static void fill_state_raw(Cpu *c) {
         LOG("[input] watching controller object %llx\n", c->x[1] - 8);
     }
     bool menu = menu_input_captured();  // the overlay menu / name entry has the controls (typing there isn't for the game)
-    uint64_t b = ct_no_recentre((menu ? 0 : key_buttons | game_pad_buttons() | ct_pointer_buttons()) | script_buttons);
+    uint64_t b = ct_no_recentre((menu ? 0 : player1_buttons()) | script_buttons);
     {   // injected Plus: held for ~10 presented frames (the game polls several times per frame)
         extern uint64_t renderer_present_count(void);
         static uint64_t until;
@@ -2011,17 +2065,18 @@ static void fill_state_raw(Cpu *c) {
     }
     // The screenshot (Controls: "Screenshot", #123): the window's next picture as a PNG.
     if (atomic_exchange(&shot_pad_pressed, false) | atomic_exchange(&shot_key_pressed, false)) input_screenshot();
-    int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx) + script_lx), ly = clamp_axis((menu ? 0 : key_ly + pad_ly) + script_ly);
+    const int kb = !input_p2_kbm();  // (the keyboard and mouse player 2's: not here)
+    int32_t lx = clamp_axis((menu ? 0 : kb * key_lx + pad_lx) + script_lx), ly = clamp_axis((menu ? 0 : kb * key_ly + pad_ly) + script_ly);
     int32_t dir_lx = lx, dir_ly = ly;  // (the stick-direction buttons below: the game's menus read them)
     int32_t mrx = 0, mry = 0;
-    mouse_stick(&mrx, &mry);  // (sampled even under a menu: its movement there is dropped, not saved up)
+    if (kb) mouse_stick(&mrx, &mry);  // (sampled even under a menu: its movement there is dropped, not saved up)
     {   // CTOAD_LOG_MOUSE=1: the mouse's right stick as the game reads it
         static int lm = -1, n;
         if (lm < 0) lm = getenv("CTOAD_LOG_MOUSE") != NULL;
         if (lm && (mrx || mry) && n++ % 20 == 0) LOG("[input] mouse camera: right stick %d %d%s\n", mrx, mry, menu ? " (menu up: dropped)" : "");
     }
-    int32_t rx = clamp_axis((menu ? 0 : key_rx + pad_rx + mrx) + script_rx);
-    int32_t ry = clamp_axis((menu ? 0 : key_ry + pad_ry + mry) + script_ry);
+    int32_t rx = clamp_axis((menu ? 0 : kb * key_rx + pad_rx + mrx) + script_rx);
+    int32_t ry = clamp_axis((menu ? 0 : kb * key_ry + pad_ry + mry) + script_ry);
     // stick directions also appear as buttons (bits 16-23)
     if (dir_lx < -16000) b |= 1ull << 16;
     if (dir_ly > 16000) b |= 1ull << 17;
@@ -2116,10 +2171,11 @@ HLE_FUNC("_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoER
          hid_show_controller_support) {
     uint8_t *out = (uint8_t *)(uintptr_t)c->x[0];
     const uint8_t *arg = (const uint8_t *)(uintptr_t)c->x[1];
-    // (two players asked for and none assigned: the other connected controller becomes player 2 - input_p2_candidate)
+    // (two players asked for and none assigned: the device chosen for player 2 becomes it - input_p2_candidate)
     if (!input_p2_id() && arg && (int8_t)arg[1] >= 2 && !arg[5] && input_p2_candidate()) {
-        LOG("[input] ShowControllerSupport: two players - controller %u assigned to player 2\n", input_p2_candidate());
-        input_p2_assign(input_p2_candidate());
+        extern void input_p2_take_candidate(void);
+        LOG("[input] ShowControllerSupport: two players - device %u assigned to player 2\n", input_p2_candidate());
+        input_p2_take_candidate();
         // (the event thread connects it at its next pass: waited for here - up to a second - as the Switch's applet
         // blocks the game too; answered at once, the game checked the controllers before player 2 was there, took the
         // assist mode for failed and went back to one player)
