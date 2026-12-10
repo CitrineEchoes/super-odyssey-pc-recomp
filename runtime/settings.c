@@ -529,7 +529,7 @@ void settings_load(void) {
 void settings_save(void) {
     FILE *f = fopen(SETTINGS_FILE, "w");
     if (!f) { LOG("[settings] cannot write %s\n", SETTINGS_FILE); return; }
-    fprintf(f, "# Captain Toad PC Recomp settings (edited from the in-game menu: F1, Esc, or the controller's Home button)\n");
+    fprintf(f, "# Captain Toad PC Recomp settings (edited from the in-game menu: F1, Esc, or the controller's Create + Options / View + Menu)\n");
     fprintf(f, "window_mode = %s\n", window_modes[g_settings.window_mode]);
     fprintf(f, "display_resolution = %s\n", display_modes[g_settings.display_resolution]);
     if (g_settings.display_w) fprintf(f, "display_size = %dx%d\n", g_settings.display_w, g_settings.display_h);

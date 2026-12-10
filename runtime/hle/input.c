@@ -162,6 +162,12 @@ static bool stick_cursor_mode(void) {
 }
 
 // Controller buttons (and the triggers as buttons) -> Switch buttons through g_bind_pad; the sticks stay the sticks.
+static _Atomic uint64_t pad_back, pad_start;  // (pad_buttons' bits from Back / Start alone)
+// pad_buttons for the game, Back and Start held back for the menu's shortcut (runtime/ui/menu.mm)
+static uint64_t game_pad_buttons(void) {
+    extern uint64_t menu_middle_buttons(int player, uint64_t b, uint64_t back, uint64_t start);
+    return host_test || test_pad ? pad_buttons : menu_middle_buttons(0, pad_buttons, pad_back, pad_start);
+}
 static void recompute_pad(void) {
     uint32_t host = test_pad;
     if (pad && !host_test) {
@@ -174,6 +180,12 @@ static void recompute_pad(void) {
     for (int i = 0; i < BIND_PAD_COUNT; i++)
         if (g_bind_pad[i] >= 0 && g_bind_pad[i] < PADB_HOST_COUNT && (host >> g_bind_pad[i] & 1) &&
             !bind_action_owns_pad(g_bind_pad[i])) b |= 1ull << i;  // (an extra action's button isn't a game button)
+    uint64_t middle[2] = {0, 0};  // (pressed or not: a short press reaches the game after it was let go)
+    for (int i = 0; i < BIND_PAD_COUNT; i++)
+        if (!bind_action_owns_pad(g_bind_pad[i]))
+            middle[0] |= (uint64_t)(g_bind_pad[i] == SDL_GAMEPAD_BUTTON_BACK) << i,
+            middle[1] |= (uint64_t)(g_bind_pad[i] == SDL_GAMEPAD_BUTTON_START) << i;
+    atomic_store(&pad_back, middle[0]), atomic_store(&pad_start, middle[1]);
     // (Captain Toad: pressing the touchpad in touches at the gyro cursor - ZR, the game's touch in the TV mode - unless
     // the touchpad button is bound to something)
     if (host >> SDL_GAMEPAD_BUTTON_TOUCHPAD & 1) {
@@ -1897,7 +1909,7 @@ static uint64_t ct_no_recentre(uint64_t b) {
     if (input_ct_no_recentre()) b &= ~(1ull << BIND_RSTICK);
     return b;
 }
-uint64_t input_buttons_now(void) { return ct_no_recentre((menu_input_captured() ? 0 : key_buttons | pad_buttons | ct_pointer_buttons()) | script_buttons); }
+uint64_t input_buttons_now(void) { return ct_no_recentre((menu_input_captured() ? 0 : key_buttons | game_pad_buttons() | ct_pointer_buttons()) | script_buttons); }
 
 static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }
 
@@ -1990,7 +2002,7 @@ static void fill_state_raw(Cpu *c) {
         LOG("[input] watching controller object %llx\n", c->x[1] - 8);
     }
     bool menu = menu_input_captured();  // the overlay menu / name entry has the controls (typing there isn't for the game)
-    uint64_t b = ct_no_recentre((menu ? 0 : key_buttons | pad_buttons | ct_pointer_buttons()) | script_buttons);
+    uint64_t b = ct_no_recentre((menu ? 0 : key_buttons | game_pad_buttons() | ct_pointer_buttons()) | script_buttons);
     {   // injected Plus: held for ~10 presented frames (the game polls several times per frame)
         extern uint64_t renderer_present_count(void);
         static uint64_t until;

@@ -287,7 +287,7 @@ bool bind_capture_event(const SDL_Event *e) {
         assign(dev, cap_slot, (e->wheel.y > 0) != (e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) ? BIND_WHEEL_UP : BIND_WHEEL_DOWN);
         return true;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-        // Home / Guide opens the menu. A controller button while a keyboard cell waits: the controller's binding of the
+        // (Home / Guide: the system's or Steam's.) A controller button while a keyboard cell waits: the controller's binding of the
         // same input instead (as a key in a controller cell above), where the controller has that input
         if (e->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE || e->gbutton.button >= SDL_GAMEPAD_BUTTON_COUNT) return true;
         if (dev != BIND_DEV_PAD && cap_slot >= BIND_PAD_COUNT) return true;

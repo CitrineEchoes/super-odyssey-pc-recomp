@@ -193,7 +193,7 @@ extern "C" void controls_bindings_draw(float scale) {
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", tr("Bindings apply to the game only. Menus keep a fixed layout (A / Cross or Enter selects, "
                                  "B / Circle or Esc goes back), and the in-game menu always opens with F1 or Esc, or "
-                                 "the controller's Back + Start held together, or its Home / Guide button - so this page "
+                                 "the controller's Create + Options (View + Menu, - and +) pressed together - so this page "
                                  "can't be locked out. The game's button icons follow the controller bindings."));
     ImGui::PopTextWrapPos();
 }

@@ -454,6 +454,41 @@ extern "C" bool menu_overlay_lockfree(void) { return !capturing() && (!menu_stat
 // The game gets no input while this is true (runtime/hle/input.c): menu or name entry up.
 extern "C" bool menu_input_captured(void) { return capturing(); }
 
+// The controller's two small middle buttons together (Create + Options, View + Menu, - and +) open and close the menu
+// (owner 2026-12-09: not the PlayStation / Xbox button, it opens Steam). One always lands before the other, and alone it
+// is the game's (+ pauses): each waits CHORD_NS before the game gets it; with the other pressed the game gets neither
+// until both are let go. A shorter press reaches the game when it is let go, for TAP_NS.
+static const uint64_t CHORD_NS = 70000000ull, TAP_NS = 50000000ull;
+static struct { std::atomic<uint64_t> down[2], up[2]; std::atomic<bool> chord; } g_middle[2];  // (by player; 0: Back, 1: Start)
+extern "C" uint32_t input_p2_id(void);  // (hle/input_players.c)
+static void middle_event(int player, int which, bool down) {
+    auto &m = g_middle[player];
+    (down ? m.down : m.up)[which].store(plat_now_ns());
+    bool held[2];
+    for (int i = 0; i < 2; i++) held[i] = m.down[i].load() > m.up[i].load();
+    if (held[0] && held[1]) m.chord = true;
+    else if (!held[0] && !held[1]) {
+        if (m.chord.exchange(false)) for (int i = 0; i < 2; i++) m.down[i] = 0, m.up[i] = 0;  // (nor a late tap)
+    }
+}
+static void middle_reset(void) {
+    for (auto &m : g_middle) { m.chord = false; for (int i = 0; i < 2; i++) m.down[i] = 0, m.up[i] = 0; }
+}
+// A player's buttons for the game: `back` / `start`, the bits only those two buttons give.
+extern "C" uint64_t menu_middle_buttons(int player, uint64_t b, uint64_t back, uint64_t start) {
+    auto &m = g_middle[player != 0];
+    const uint64_t now = plat_now_ns(), bits[2] = {back, start};
+    for (int i = 0; i < 2; i++) {
+        const uint64_t d = m.down[i].load(), u = m.up[i].load();
+        if (m.chord.load() || (d > u && now < d + CHORD_NS)) b &= ~bits[i];
+        else if (d <= u) {  // (let go)
+            if (d && u - d < CHORD_NS && now < u + TAP_NS) b |= bits[i];
+            else b &= ~bits[i];
+        }
+    }
+    return b;
+}
+
 bool menu_handle_event(const SDL_Event *e) {
     rec_event(e);
     if (e->type == SDL_EVENT_DISPLAY_ADDED || e->type == SDL_EVENT_DISPLAY_REMOVED) {
@@ -466,6 +501,7 @@ bool menu_handle_event(const SDL_Event *e) {
     if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         g_app_unfocused = true;  // (the audio's Mute in background)
         back_pad = start_pad = 0;
+        middle_reset();
         for (bool &held : stick_down) held = false;
         if (capturing()) reset_menu_events();
         return false;  // also clear the game's input
@@ -473,6 +509,7 @@ bool menu_handle_event(const SDL_Event *e) {
     if (e->type == SDL_EVENT_GAMEPAD_REMOVED) {
         if (back_pad == e->gdevice.which) back_pad = 0;
         if (start_pad == e->gdevice.which) start_pad = 0;
+        middle_reset();
         if (capturing()) reset_menu_events();
         return false;
     }
@@ -542,8 +579,9 @@ bool menu_handle_event(const SDL_Event *e) {
         }
         if (e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK && (down || back_pad == pad)) back_pad = down ? pad : 0;
         if (e->gbutton.button == SDL_GAMEPAD_BUTTON_START && (down || start_pad == pad)) start_pad = down ? pad : 0;
-        if (down && !typing && !g_setup.load() &&
-            ((!chord && back_pad && back_pad == start_pad) || e->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE)) {
+        if (e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK || e->gbutton.button == SDL_GAMEPAD_BUTTON_START)
+            middle_event(pad == input_p2_id(), e->gbutton.button == SDL_GAMEPAD_BUTTON_START, down);
+        if (down && !typing && !g_setup.load() && !chord && back_pad && back_pad == start_pad) {
             if (!g_quit_prompt.load()) set_open(!g_open.load());
             return true;
         }
@@ -2114,7 +2152,7 @@ static void tab_about(void) {
     }
     opt_section("Menu");
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", tr("Open / close this menu:  F1, Esc, the controller's Home / Xbox / PlayStation button, or Back + Start"));
+    ImGui::TextDisabled("%s", tr("Open / close this menu:  F1, Esc, or both together on the controller: Create + Options, View + Menu, - and +"));
     ImGui::TextDisabled("%s", tr("Select:  A / Cross  (Enter)        Back:  B / Circle  (Esc)        Switch tabs:  L / R  (Q / E)"));
     ImGui::TextDisabled("%s", tr("Fullscreen:  F11 / Alt+Enter"));
     ImGui::PopTextWrapPos();

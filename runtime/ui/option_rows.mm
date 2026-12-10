@@ -132,8 +132,7 @@ void opt_section(const char *title) {
             dl->AddRectFilled(ImVec2(p.x, p.y + y), ImVec2(x1, fminf(p.y + y + 1, p.y + h)),
                               ov_col((int)(50 + (29 - 50) * t), (int)(52 + (30 - 52) * t), (int)(56 + (33 - 56) * t)));
         }
-        // (owner 2026-12-06: its edges grey, not the mockup's orange; no bar on its left)
-        dl->AddRectFilled(p, ImVec2(p.x + tabw - cut, p.y + ln), ov_col(255, 255, 255, 0.25f));
+        // (owner: the line under it grey, not the mockup's orange; no bar on its left, nor an edge on top - 2026-12-09)
         ov_text(dl, f, fs, ImVec2(p.x + 2 * u + 10 * u, p.y + ln + 4 * u + (lh - fs) * 0.5f), ov_col(212, 214, 219), n.c_str());
         dl->AddRectFilled(ImVec2(p.x, p.y + h), ImVec2(p.x + w, p.y + h + ln), ov_col(255, 255, 255, 0.18f));
         ImGui::Dummy(ImVec2(w, h + ln));

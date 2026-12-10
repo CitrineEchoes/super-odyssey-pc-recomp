@@ -184,6 +184,14 @@ static void read_pad(void) {
         atomic_store(&tp_clicked, true);
         if (game_is_captain_toad() && g_settings.touchpad_cursor && !tp_bound) b |= 1ull << BIND_ZR;
     }
+    {   // (Back and Start held back for the menu's shortcut: runtime/ui/menu.mm)
+        extern uint64_t menu_middle_buttons(int player, uint64_t b, uint64_t back, uint64_t start);
+        uint64_t back = 0, start = 0;
+        for (int i = 0; i < BIND_PAD_COUNT; i++)
+            back |= (uint64_t)(g_bind_pad[i] == SDL_GAMEPAD_BUTTON_BACK) << i,
+            start |= (uint64_t)(g_bind_pad[i] == SDL_GAMEPAD_BUTTON_START) << i;
+        b = menu_middle_buttons(1, b, back, start);
+    }
     atomic_store(&buttons, b);
     for (int pair = 0; pair < 2; pair++) {
         float x = SDL_GetGamepadAxis(p2, (SDL_GamepadAxis)(pair * 2)) / 32767.0f;

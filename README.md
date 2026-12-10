@@ -39,7 +39,7 @@ Only folder installs are supported: no NSP / XCI packages and no mods.
 
 ## Settings
 
-Open the menu with **F1** or **Esc** (controller: Home / Guide button, or Back + Start). It looks like the game's
+Open the menu with **F1** or **Esc** (controller: Create + Options, View + Menu or - and +, pressed together). It looks like the game's
 course book: the categories are coloured dividers along the top (L / R or Q / E switch them), the options are on the
 left page, and the right page shows the game itself and what the selected option does.
 
