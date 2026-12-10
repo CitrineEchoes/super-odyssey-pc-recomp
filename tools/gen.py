@@ -495,20 +495,31 @@ ORIGINAL_WRAPPERS_BY_BUILD = {
     # not re-centred on Plus while the mouse aims it (ct_plus_trig); TouchEffect::tryShowEffect - the cursor brought back
     # from its fade when the mouse moves it (ct_touch_effect_show); al::sendMsgScreenPointTarget - what the cursor is on that
     # isn't solid, coins and plants, for the R2 trigger (ct_screen_point); al::GraphicsStressDirector::getBufferSizeX / Y - every
-    # level's scene at the full size (ct_buffer_size_x / _y)
+    # level's scene at the full size (ct_buffer_size_x / _y); ct_wide_*: the picture's shape, runtime/hle/ct_wide.c - the
+    # camera's projection, the layouts', the 2D effects', and the places the game finds for its layouts
     '8f75c9b8b7ff69d9': {0x7000128bd0: 'ct_drc_diff_angle', 0x700027dfb0: 'ct_is_multi',
                          0x7000324f10: 'ct_touch_trig', 0x70002d73c0: 'ct_quality_control',
                          0x70000cbfb0: 'ct_guide_type', 0x70000cbea0: 'ct_guide_type',
                          0x7000274f80: 'ct_plus_trig', 0x70000e58b0: 'ct_touch_effect_show',
                          0x7000390150: 'ct_screen_point',
-                         0x70002d71f0: 'ct_buffer_size_x', 0x70002d72c0: 'ct_buffer_size_y'},
+                         0x70002d71f0: 'ct_buffer_size_x', 0x70002d72c0: 'ct_buffer_size_y',
+                         0x700056fff0: 'ct_wide_projection', 0x7000413b10: 'ct_wide_drawinfo',
+                         0x7000400130: 'ct_wide_effect_2d', 0x7000404d20: 'ct_wide_effect_draw',
+                         0x7000391f20: 'ct_wide_layout_pos', 0x7000392ff0: 'ct_wide_layout_pos',
+                         0x7000392110: 'ct_wide_layout_pos', 0x7000393090: 'ct_wide_layout_pos',
+                         0x7000392210: 'ct_wide_layout_pos', 0x70003ee820: 'ct_wide_layout_pos'},
     # 1.4.2: the same functions (runtime/hle/captain_toad.c ct_at)
     '41eae379c103e9a5': {0x7000128bd0: 'ct_drc_diff_angle', 0x700027dfd0: 'ct_is_multi',
                          0x7000324f30: 'ct_touch_trig', 0x70002d73e0: 'ct_quality_control',
                          0x70000cbfb0: 'ct_guide_type', 0x70000cbea0: 'ct_guide_type',
                          0x7000274fa0: 'ct_plus_trig', 0x70000e58b0: 'ct_touch_effect_show',
                          0x70003900b0: 'ct_screen_point',
-                         0x70002d7210: 'ct_buffer_size_x', 0x70002d72e0: 'ct_buffer_size_y'},
+                         0x70002d7210: 'ct_buffer_size_x', 0x70002d72e0: 'ct_buffer_size_y',
+                         0x700056ff50: 'ct_wide_projection', 0x7000413a70: 'ct_wide_drawinfo',
+                         0x7000400090: 'ct_wide_effect_2d', 0x7000404c80: 'ct_wide_effect_draw',
+                         0x7000391e80: 'ct_wide_layout_pos', 0x7000392f50: 'ct_wide_layout_pos',
+                         0x7000392070: 'ct_wide_layout_pos', 0x7000392ff0: 'ct_wide_layout_pos',
+                         0x7000392170: 'ct_wide_layout_pos', 0x70003ee780: 'ct_wide_layout_pos'},
 }
 
 

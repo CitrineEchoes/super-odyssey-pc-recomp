@@ -1154,6 +1154,7 @@ extern "C" void input_stick_now(int right, float *x, float *y);  // runtime/hle/
 extern "C" void input_motion_calibrate(void);
 extern "C" int input_motion_calibration(void);
 extern "C" double output_scale_dynamic_factor(void);
+extern "C" float ct_wide_shape(void);  // (hle/ct_wide.c)
 extern "C" double output_game_w(void), output_game_h(void);  // runtime/nvn/output_scale.c (1920 x 1080 docked)
 extern "C" bool vk_prepare_requested(void);       // runtime/nvn/vulkan/device.c (the menu's Compile shaders)
 extern "C" void vk_prepare_request(bool on);
@@ -1442,6 +1443,17 @@ static void tab_display(void) {
             g_want_window_apply.store(true);
         }
     }
+    {
+        static const int order[] = {ASPECT_16_9, ASPECT_FILL, ASPECT_16_10, ASPECT_21_9, ASPECT_32_9};
+        static const char *asp[] = {"16:9", "Match display", "16:10", "21:9", "32:9"};
+        int pos = 0;
+        for (int i = 0; i < 5; i++) if (order[i] == g_settings.aspect) pos = i;
+        opt_choice("Aspect ratio", &pos, asp, 5, 0,
+                   "The picture's shape. 16:9: the Switch's. Match display: your screen's own, without black bars. 16:10 shows more "
+                   "above and below; 21:9 and 32:9 show more at the sides. Where your screen's shape is another, black bars fill the "
+                   "rest. Changes at once.");
+        g_settings.aspect = order[pos];
+    }
     {   // (hle/ct_fps.c. Listed in order; the setting keeps its numbers: FPS_* in settings.h)
         static const int order[] = {FPS_60, FPS_72, FPS_80, FPS_90, FPS_100, FPS_120, FPS_AUTO};
         static char autolab[48];
@@ -1475,7 +1487,7 @@ static void tab_display(void) {
         }
     }
 #endif
-    // (Captain Toad: no Screen shape section - the picture's shape, field of view, wide HUD and dynamic resolution are
+    // (Captain Toad: the picture's shape is hle/ct_wide.c's, below; field of view, wide HUD and dynamic resolution are
     // Odyssey's own code, not ported, settings.c keeps them at the Switch's; and no Console mode: always docked, the TV
     // mode the cursor, the mouse and the touchpad are made for - owner 2026-12-05)
 #ifndef __APPLE__
@@ -1516,7 +1528,7 @@ static void tab_graphics(void) {
     {
         ImGuiIO &io = ImGui::GetIO();
         double dw = io.DisplaySize.x * io.DisplayFramebufferScale.x, dh = io.DisplaySize.y * io.DisplayFramebufferScale.y;
-        double shape = 1.0;  // (the game's 16:9)
+        double shape = ct_wide_shape();
         // (the start page and the configuration program: no game yet - the sizes the game will render at, on the
         // display and in the picture shape it will use (as device.c), not this page's window and 16:9. #161: a 3840 x 1600
         // screen saw 3840 x 2160 here and 3840 x 1600 in the game for the same choice; the configuration program's
@@ -1528,10 +1540,7 @@ static void tab_graphics(void) {
             if (m && m->w > 0 && m->h > 0) {
                 dw = m->w * (m->pixel_density > 0 ? m->pixel_density : 1.0f), dh = m->h * (m->pixel_density > 0 ? m->pixel_density : 1.0f);
 #ifndef __APPLE__
-                double win = (dw / dh) / (16.0 / 9.0);
-                int a = g_settings.aspect >= 0 && g_settings.aspect < ASPECT_COUNT ? g_settings.aspect : ASPECT_16_9;
-                shape = a == ASPECT_FILL ? (fabs(win - 1.0) > 0.005 ? win : 1.0) : ASPECT_K[a];
-                if (a != ASPECT_FILL && fabs(shape / win - 1.0) < 0.03) shape = fabs(win - 1.0) > 0.005 ? win : 1.0;
+                shape = settings_aspect_shape(dw, dh);
 #endif
             }
         }

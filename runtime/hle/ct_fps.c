@@ -220,7 +220,9 @@ static uint64_t st_ns, st_frames, st_ticks, st_wait;
 
 static void forget_all(void) { camera_restore(), models_forget(), memset(cams, 0, sizeof cams), last_scene = last_kit = 0; }
 
+void ct_wide_frame(void);  // (ct_wide.c: the picture's shape changes between frames)
 static void proc_frame(Cpu *c) {
+    ct_wide_frame();
     int hz = ct_fps_hz();
     frame_no++;
     if (hz <= 60) {

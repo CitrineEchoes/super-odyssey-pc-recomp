@@ -631,6 +631,7 @@ void ct_plus_trig(Cpu *c, GuestFn original) {
 // drawn in the "2D CursorPost" group again - without a touch (the argument itself shrank the circle, as a press:
 // owner 2026-12-09). Still, it fades as before. Wrapped by the generator (a direct call from DrcAssistDirector::update).
 static _Atomic uint64_t mouse_effect, mouse_moved_ns;
+void ct_wide_cursor(Cpu *c, GuestFn original);  // (ct_wide.c: its place in a picture that isn't 16:9)
 void ct_touch_effect_show(Cpu *c, GuestFn original) {
     uint64_t fx = c->x[0];
     if (ct_main_base && fx && fx == atomic_load(&mouse_effect) && plat_now_ns() - atomic_load(&mouse_moved_ns) < 100000000ull &&
@@ -650,7 +651,7 @@ void ct_touch_effect_show(Cpu *c, GuestFn original) {
             c->x[0] = save[0], c->x[1] = save[1], c->x[2] = save[2], c->x[3] = save[3], c->x[30] = lr;
         }
     }
-    original(c);
+    ct_wide_cursor(c, original);
 }
 void ct_drc_diff_angle(Cpu *c, GuestFn original) {
     extern bool input_ct_mouse_cursor(float *u, float *v);
@@ -1039,7 +1040,6 @@ void ct_settings(void) {  // (also after the menu's Restore defaults)
 #ifndef __APPLE__
     if (g_settings.upscaler != UPSCALE_FSR1) g_settings.upscaler = UPSCALE_BILINEAR;
 #endif
-    g_settings.aspect = ASPECT_16_9;
     g_settings.bloom_quality = 0;
     g_settings.motion_blur = true;
     g_settings.shadow_soft = 0;
@@ -1361,9 +1361,11 @@ static void guide_appear_install(Module *m) {
 }
 
 void ct_fps_boot(void);  // (ct_fps.c)
+void ct_wide_boot(void);  // (ct_wide.c)
 void ct_boot(void) {
     ct_settings();
     ct_fps_boot();
+    ct_wide_boot();
     {   // (the names and the "VR" string checked: another build leaves the menu as it is)
         Module *mm = loader_module("main");
         static const char *const gfn[6] = {"_ZNK11ButtonGroup21getSelectedButtonNameEv", "_ZN11ButtonGroup5resetEv",

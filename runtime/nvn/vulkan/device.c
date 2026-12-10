@@ -1970,7 +1970,8 @@ static uint64_t brake_until;          // the brake (present_brake): no in-betwee
 
 // Render scale + placement in the window: runtime/nvn/output_scale.c (Video tab "Internal resolution"), from the window
 // image's size (vk_frame_begin remakes it when the window changed); no GPU timer here (-1): dynamic resolution goes by
-// the frame time. The image is 16:9 (bars in other window shapes).
+// the frame time. The image has the shape "Aspect ratio" asks for, bars in a window of another (hle/ct_wide.c draws the
+// game for it, from its next frame: ct_wide_shape).
 static bool frame_placement(float v[4], float pv[8]) {
     {   // (Frame rate: Match display - settings.c) the display's refresh, now and then (the window may move)
         static unsigned n;
@@ -1981,7 +1982,18 @@ static bool frame_placement(float v[4], float pv[8]) {
     memset(pv, 0, 8 * sizeof *pv);
     if (dw <= 0 || dh <= 0) return false;
     OutScale os;
-    output_scale(dw, dh, 1.0f, SDL_GetTicksNS() / 1e9, -1, &os);
+    extern void ct_wide_want(float k);
+    extern float ct_wide_shape(void);
+    static double wide_test = -1;  // CTOAD_WIDE=<aspect / 16:9>[@frame] (tests): the shape, from that frame on
+    static long wide_from;
+    if (wide_test < 0) {
+        const char *e = getenv("CTOAD_WIDE");
+        wide_test = e ? atof(e) : 0;
+        wide_from = e && strchr(e, '@') ? atol(strchr(e, '@') + 1) : 0;
+    }
+    if (wide_test > 0) ct_wide_want((long)total_frames >= wide_from ? (float)wide_test : 1.0f);
+    else ct_wide_want((float)settings_aspect_shape(dw, dh));
+    output_scale(dw, dh, ct_wide_shape(), SDL_GetTicksNS() / 1e9, -1, &os);
     {   // (the mouse pointer in the game's menus: where the picture is - runtime/hle/input.c)
         extern void input_set_picture(double vx, double vy, double vw, double vh, double dw, double dh);
         input_set_picture(os.vx, os.vy, os.vw, os.vh, dw, dh);

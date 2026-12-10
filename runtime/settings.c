@@ -709,6 +709,14 @@ int settings_fps_hz(int frame_rate) {
     }
     return frame_rate >= 0 && frame_rate < FPS_AUTO ? hz[frame_rate] : 60;
 }
+// (a fixed shape within 3% of the window's is the window's: 21:9 is 64:27 = 2.37, a 3840 x 1600 screen 2.40 - 3793 wide with
+// bars at the sides)
+double settings_aspect_shape(double dw, double dh) {
+    int a = g_settings.aspect >= 0 && g_settings.aspect < ASPECT_COUNT ? g_settings.aspect : ASPECT_16_9;
+    double win = dw > 0 && dh > 0 ? (dw / dh) / (16.0 / 9.0) : 1.0;
+    double k = a == ASPECT_FILL || fabs(ASPECT_K[a] / win - 1.0) < 0.03 ? win : ASPECT_K[a];
+    return fabs(k - 1.0) > 0.005 ? k : 1.0;
+}
 int settings_game_hz(void) { return settings_fps_hz(g_settings.frame_rate); }
 
 // "Restore defaults" (#173; the configuration program and the start page): every setting back to the first-start one,
