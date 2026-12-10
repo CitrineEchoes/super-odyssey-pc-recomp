@@ -1,8 +1,8 @@
-// Captain Toad PC Recomp's look (runtime/ui): one palette for the start page, the menu, its option rows, the Controls
+// CaptainRecomp's look (runtime/ui): one palette for the start page, the menu, its option rows, the Controls
 // page, the on-screen keyboard. Since 0.4.1 (owner 2026-11-17: "same black and red, just more modern and easy to use"):
 // solid charcoal panels and surfaces, white text with a calm grey for the secondary, and red as the colour of action -
 // the primary button filled red, the selected row and sidebar entry tinted red with a red bar on their left.
-// (The icon keeps its pipe green: tools/make_icon.py.)
+// (The icon is the captain's cap, docs/icon: the owner's drawing, 2026-12-09.)
 #pragma once
 #include "imgui.h"
 #include <math.h>
@@ -54,7 +54,7 @@ static inline ImU32 theme_u32(ImVec4 c, float alpha = -1) {
 #define kTextOff theme_u32(kTextOffV)
 #define kGold theme_u32(kGoldV)
 
-// The icon's pipe (tools/make_icon.py) in a square of `size` at p: a green pipe with its wider lip, a light stripe and
+// The old icon's pipe (no longer the icon) in a square of `size` at p: a green pipe with its wider lip, a light stripe and
 // a dark shade, and a small gold star above it. bg: the colour behind it (unused, kept for the callers).
 static inline void theme_logo(ImDrawList *dl, ImVec2 p, float size, ImU32 col, ImU32 bg) {
     (void)bg;

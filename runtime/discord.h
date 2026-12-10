@@ -1,4 +1,4 @@
-// Discord Rich Presence (runtime/discord.c): "Playing Captain Toad PC Recomp" on the player's profile.
+// Discord Rich Presence (runtime/discord.c): "Playing CaptainRecomp" on the player's profile.
 #pragma once
 #ifdef __cplusplus
 extern "C" {

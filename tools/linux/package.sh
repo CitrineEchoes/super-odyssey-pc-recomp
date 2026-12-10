@@ -1,7 +1,7 @@
 #!/bin/bash
 # tools/linux/package.sh <x86_64|aarch64> (inside the amd64 build container, tools/linux/appimage.sh): the app built
 # against build/linux/<arch>/deps and the game code generator helper (tools/linux/gen_helper.sh) put together as an
-# AppDir and packed by appimagetool: build/dist/Captain Toad PC Recomp-<version>-linux-<arch>.AppImage.
+# AppDir and packed by appimagetool: build/dist/CaptainRecomp-<version>-linux-<arch>.AppImage.
 # Shipped next to the executable (usr/bin, where runtime/paths.c rt_resource looks): what the setup page builds the
 # game code with on the player's machine (runtime/gamebuild.c: ctoadgen/, zig/ from tools/fetch_zig.sh,
 # gamelib-src/), the window icon, the menu font, the shader list, licences. No game code: that's built from the
@@ -17,7 +17,7 @@ W=$L/deps-build
 B=$L/game
 APPDIR=$L/AppDir
 VERSION=$(sed -n 's/.*"ProductVersion", "\(.*\)"/\1/p' runtime/platform/windows.rc | tr -d '\r')  # (tr: a CRLF checkout left a carriage return in the file name)
-OUT="build/dist/Captain Toad PC Recomp-$VERSION-linux-$ARCH.AppImage"
+OUT="build/dist/CaptainRecomp-$VERSION-linux-$ARCH.AppImage"
 JOBS=$(nproc)
 
 tools/linux/build_deps.sh "$ARCH"
@@ -80,7 +80,7 @@ cp "$SP"/capstone-*.dist-info/LICENSE.TXT "$D/Capstone-BSD.txt" 2>/dev/null || t
 cp "$SP"/lz4-*.dist-info/licenses/LICENSE "$D/python-lz4-BSD.txt" 2>/dev/null || true
 cp /usr/share/doc/python3.12/copyright "$D/Python-PSF.txt" 2>/dev/null || true
 cat > "$D/README.txt" <<'EOF'
-Captain Toad PC Recomp - third-party components in this AppImage and their licences
+CaptainRecomp - third-party components in this AppImage and their licences
 - SDL 3.4.16 (zlib) - SDL3-zlib.txt
 - libarchive/bsdtar 3.8.11 (BSD; translation package extraction) - libarchive.txt
 - FFmpeg 9.0.2, an LGPL-only build, linked dynamically (usr/lib) - FFmpeg-LGPL-2.1.txt; source:

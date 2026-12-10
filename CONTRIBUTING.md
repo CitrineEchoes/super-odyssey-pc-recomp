@@ -1,4 +1,4 @@
-# Contributing to Captain Toad PC Recomp
+# Contributing to CaptainRecomp
 
 Bug reports, testing on different hardware and code contributions are welcome.
 

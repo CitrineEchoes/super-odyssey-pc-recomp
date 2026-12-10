@@ -1,18 +1,17 @@
-# Captain Toad PC Recomp
+# CaptainRecomp
 
-**Captain Toad PC Recomp** is a native PC port of *Captain Toad: Treasure Tracker* (Nintendo Switch, versions 1.4 and
-1.4.2)
-for Linux and Windows. It is made by static recompilation and built on your PC from your own copy of
+**CaptainRecomp** is a native PC port of *Captain Toad: Treasure Tracker* (Nintendo Switch, version
+1.4.2) for Linux and Windows. It is made by static recompilation and built on your PC from your own copy of
 the game.
 
 > [!IMPORTANT]
 > **You must bring your own game.** This project contains **no game files, no game code and no assets**: only the
 > installer and the source code. To play, you need the **`exefs` and `romfs` folders of your own copy of Captain
-> Toad: Treasure Tracker 1.4 or 1.4.2**, already extracted (the update applied). Instructions for getting game files are not
+> Toad: Treasure Tracker 1.4.2**, already extracted (the update applied). Instructions for getting game files are not
 > provided.
 
 > [!NOTE]
-> Work in progress. Versions 1.4 and 1.4.2 boot, and the title screen and the levels run at 60 FPS on Linux. Windows
+> Work in progress. Version 1.4.2 boots, and the title screen and the levels run at 60 FPS on Linux. Windows
 > still has to be checked. What is done and what comes next: [docs/CAPTAIN-TOAD.md](docs/CAPTAIN-TOAD.md).
 
 ## Install
@@ -21,7 +20,7 @@ the game.
    you own, not Program Files).
 2. The installer asks for:
    1. **Your game**: the folder that holds the extracted **`exefs`** and **`romfs`** folders of your own Captain Toad:
-      Treasure Tracker 1.4 or 1.4.2. `exefs` holds `main`, `main.npdm` and `sdk`; `romfs` holds folders such as `StageData`
+      Treasure Tracker 1.4.2. `exefs` holds `main`, `main.npdm` and `sdk`; `romfs` holds folders such as `StageData`
       and `SystemData`.
    2. **Install the game to**: where the game data, saves and shaders go.
 3. Press **Install**. It copies the game data, recompiles the game code for your PC (a few minutes) and prepares the
@@ -35,7 +34,7 @@ Only folder installs are supported: no NSP / XCI packages and no mods.
 - Linux (x86-64) or Windows 10 / 11 (x64)
 - A 64-bit CPU (AVX2 recommended; CPUs without it work, slower), a GPU with Vulkan 1.3 and an up-to-date driver
 - 8 GB RAM (16 GB recommended)
-- The extracted `exefs` and `romfs` folders of your own Captain Toad: Treasure Tracker 1.4 or 1.4.2
+- The extracted `exefs` and `romfs` folders of your own Captain Toad: Treasure Tracker 1.4.2
 
 ## Settings
 

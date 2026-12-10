@@ -1,4 +1,4 @@
-# Captain Toad PC Recomp build
+# CaptainRecomp build
 # Windows: MSYS2 UCRT64 (see docs/BUILD-windows.md), clang + Vulkan renderer: `make gen`, then `make -j16`.
 # Linux: clang + Vulkan renderer; macOS: Homebrew clang/SDL3/FFmpeg, Metal renderer (both untested with Captain Toad).
 UNAME := $(shell uname -s)
@@ -408,7 +408,7 @@ dlls: $(EXE)
 	ldd $(EXE) | awk '/ucrt64/ && !/vulkan-1/ {print $$3}' | sort -u | xargs -I{} cp -u {} $(dir $(EXE))
 
 # ---------------------------------------------------------------- release (Windows)
-# build/dist/Captain Toad PC Recomp-<version>-windows.zip, top folder "Captain Toad PC Recomp/": the exe and the DLLs it loads (runs
+# build/dist/CaptainRecomp-<version>-windows.zip, top folder "CaptainRecomp/": the exe and the DLLs it loads (runs
 # without MSYS2), what the setup page builds the game code with on the player's machine (runtime/gamebuild.c) - the
 # generator (make gen-helper), zig (tools/fetch_zig.sh, slimmed by tools/zig_slim.sh: its runtime built ahead of time),
 # gamelib-src/ and the exe's import library - the shader list, the menu font, README and LICENSE. No game code and no
@@ -419,7 +419,7 @@ dlls: $(EXE)
 # (all from a clean checkout: .github/workflows/build.yml does exactly this).
 VERSION  := $(shell grep 'APP_VERSION' runtime/version.h | cut -d'"' -f2)
 RC_VERSION := $(shell grep 'ProductVersion' runtime/platform/windows.rc | cut -d'"' -f4)
-DIST     := build/dist/Captain Toad PC Recomp
+DIST     := build/dist/CaptainRecomp
 WIN_B    := build/win-release
 ifeq ($(PLATFORM),windows)
 PY312    ?= py -3.12
@@ -453,7 +453,7 @@ build/gen-venv/.ok:
 
 # ---------------------------------------------------------------- release (macOS, Linux)
 # macOS: make deps (SDL3, LGPL FFmpeg, a relocatable Python - for macOS APP_MIN+), make gen-helper, tools/fetch_zig.sh,
-# make dmg -> build/dist/Captain Toad PC Recomp-<version>-macOS.dmg (Apple Silicon, ad-hoc signed).
+# make dmg -> build/dist/CaptainRecomp-<version>-macOS.dmg (Apple Silicon, ad-hoc signed).
 # Linux: make appimage (podman, Ubuntu 22.04 containers: tools/linux/appimage.sh) -> build/dist/...-linux-x86_64.AppImage.
 APP_MIN  := 15.0
 APP_B    := build/mac15
@@ -497,8 +497,8 @@ dist:
 	    sort -u | xargs -I{} cp -u {} "$(DIST)/"
 	! ls "$(DIST)" | grep -iE 'x264|x265|xvid|postproc'  # (no GPL codec libraries in the release)
 	tools/dist_check_paths.sh "$(DIST)"  # (no path of this machine inside: debug info, caches, logs)
-	cd build/dist && /c/Windows/System32/tar.exe -a -cf "Captain Toad PC Recomp-$(VERSION)-windows.zip" "Captain Toad PC Recomp"
-	@echo "build/dist/Captain Toad PC Recomp-$(VERSION)-windows.zip"
+	cd build/dist && /c/Windows/System32/tar.exe -a -cf "CaptainRecomp-$(VERSION)-windows.zip" "CaptainRecomp"
+	@echo "build/dist/CaptainRecomp-$(VERSION)-windows.zip"
 
 .PHONY: all gen gen-objs runtime-objs dlls configure-exe deps-windows gen-helper dist deps app dmg appimage print-cc
 

@@ -33,7 +33,7 @@ HLE_FUNC("_ZN2nn3web19ShowOfflineHtmlPageEPNS0_26OfflineHtmlPageReturnValueERKNS
     menu_notice_run("Not available on PC",
                     "This is a page of the game's built-in manual (like the Action Guide). On the Switch the console's "
                     "web browser shows it, from a part of the game that isn't in the files you dumped (exefs and romfs) "
-                    "- so Captain Toad PC Recomp can't show it.");
+                    "- so CaptainRecomp can't show it.");
     if (c->x[0]) *(uint64_t *)(uintptr_t)c->x[0] = 1;
     c->x[0] = 0;
 }

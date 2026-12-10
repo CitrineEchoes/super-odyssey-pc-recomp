@@ -1,4 +1,4 @@
-// Captain Toad PC Recomp entry: load modules, set up the kernel, run nn::init::Start on the main thread.
+// CaptainRecomp entry: load modules, set up the kernel, run nn::init::Start on the main thread.
 #include <SDL3/SDL.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -254,7 +254,7 @@ int main(int argc, char **argv) {
         // them; a Recomp Launcher player's log, 2026-11-20, skipped the start page and setup without saying why)
         char line[512] = "";
         for (int i = 1; i < argc && strlen(line) < sizeof line - 64; i++) snprintf(line + strlen(line), sizeof line - strlen(line), " %s", argv[i]);
-        static const char *const vars[] = {"CTOAD_NO_CONFIG", "CTOAD_CONFIG", "CTOAD_PREPARE", "CTOAD_PRECOMPILE",
+        static const char *const vars[] = {"CTOAD_NO_CONFIG", "CTOAD_PREPARE", "CTOAD_PRECOMPILE",
                                            "CTOAD_DATA_ROOT", "CTOAD_SETTINGS", "CTOAD_HIDDEN"};
         for (size_t i = 0; i < sizeof vars / sizeof *vars && strlen(line) < sizeof line - 64; i++)
             if (getenv(vars[i])) snprintf(line + strlen(line), sizeof line - strlen(line), " %s=%s", vars[i], getenv(vars[i]));
@@ -352,7 +352,7 @@ int main(int argc, char **argv) {
     // version of the app (an update): the setup page (runtime/ui/setup.mm) - the player's own files copied in, the game
     // code recompiled here. A source checkout has extracted/ and build/ctoad_game.* already.
     if (!setup_ready(root) && !setup_run(root)) return 0;
-    if (!config_run()) return 0;  // (the configuration page: settings, then Play or Exit - runtime/ui/setup.mm)
+    if (!config_run()) return 0;  // (only if there's something to ask: shaders to compile, the last crash - runtime/ui/setup.mm)
     // (a source checkout: the RomFS image made from extracted/romfs first if it isn't there yet, as --build-romfs)
     {
         char dir[1100], out[1100], why[256];

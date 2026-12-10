@@ -1,4 +1,4 @@
-# Captain Toad PC Recomp on Linux (experimental)
+# CaptainRecomp on Linux (experimental)
 
 > **Experimental.** Work in progress: expect rough edges, and please report what you find (see the end of this page).
 
@@ -8,12 +8,12 @@ in Ubuntu 22.04 containers).
 
 You need a Vulkan 1.3 driver (Mesa RADV / ANV / NVK, or NVIDIA's), a 64-bit x86 CPU (AVX2 recommended; older ones
 work, slower), a few GB of free space, and the extracted **`exefs`** and **`romfs`** folders of your own copy of
-Captain Toad: Treasure Tracker, version 1.4 or 1.4.2 (the update already applied).
+Captain Toad: Treasure Tracker, version 1.4.2 (the update already applied).
 
 ## Installing
 
-    chmod +x "Captain Toad PC Recomp-<version>-linux-x86_64.AppImage"
-    "./Captain Toad PC Recomp-<version>-linux-x86_64.AppImage"
+    chmod +x "CaptainRecomp-<version>-linux-x86_64.AppImage"
+    "./CaptainRecomp-<version>-linux-x86_64.AppImage"
 
 The installer asks for the folder that holds your game's extracted `exefs` and `romfs` folders, and where to install.
 Then it builds the game code for your PC (a few minutes) and prepares the

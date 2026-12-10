@@ -1,4 +1,4 @@
-# Building Captain Toad PC Recomp on Windows (x86-64)
+# Building CaptainRecomp on Windows (x86-64)
 
 ## One-time setup
 Run in PowerShell from the repo root:

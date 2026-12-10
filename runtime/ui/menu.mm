@@ -311,7 +311,7 @@ static double zoom_progress(void) { return fmin(1.0, fmax(0.0, (zoom_now() - g_z
 static bool overlay_mode(void);
 static void set_open_now(bool open);
 static void set_open(bool open) {
-    if (overlay_mode() && vk_menu_can_zoom()) {
+    if (overlay_mode() && !g_setup.load() && vk_menu_can_zoom()) {
         if (open && g_open.load() && g_zoom_dir.load() == -1) {  // closing: back the way it came
             g_zoom_t0 = zoom_now() - (1 - zoom_progress()) * kZoomSec, g_zoom_dir = 1;
             return;
@@ -840,7 +840,7 @@ static void theme_captain_toad(void) {
 // black, grey text, the gold accent. The book of 2026-12-04 (dividers, pages, the page turn) is gone; the live
 // picture and the zoom into it stay (owner: the picture at the bottom right).
 bool g_ov;
-static bool overlay_mode(void) { return game_is_captain_toad() && !g_setup.load(); }
+static bool overlay_mode(void) { return game_is_captain_toad() || g_setup.load(); }  // (the start pages too, setup.mm: no game is loaded yet)
 static void theme_overlay(void) {
     Theme &t = g_theme;
     t.Panel = THEME_RGB(0, 0, 0, 1);              // --bg
@@ -911,12 +911,14 @@ static void style_colors(void) {
 }
 
 
+static ImFont *g_font_digits;  // 0-9 and %, large: the installer's percentage (setup.mm)
+ImFont *menu_font_digits(void) { return g_font_digits ? g_font_digits : g_menu_font_big; }
 // The fonts: the menu's and the overlays', each with the menu language's own script merged in (Korean, Chinese).
 // Again when the menu's language changes (menu_render: the atlas rebuilt, its texture uploaded again).
 static void load_fonts(void) {
     ImGuiIO &io = ImGui::GetIO();
     io.Fonts->Clear();
-    g_font = g_font_big = g_menu_font = g_menu_font_big = NULL;
+    g_font = g_font_big = g_menu_font = g_menu_font_big = g_font_digits = NULL;
     ImFontConfig cfg;
     cfg.OversampleH = 2;
     // The menu in another language (runtime/ui/i18n.h): its script merged into each font right after that font (ImGui
@@ -991,6 +993,8 @@ static void load_fonts(void) {
         if (g_menu_font) merge(36);
         g_menu_font_big = io.Fonts->AddFontFromFileTTF(menu_font, 58, &cfg);
         if (g_menu_font_big) merge(58);
+        static const ImWchar digits[] = {'%', '%', '0', '9', 0};
+        g_font_digits = io.Fonts->AddFontFromFileTTF(menu_font, 140, &cfg, digits);
     }
     if (!g_font) g_font = io.Fonts->AddFontDefault();
     if (!g_font_big) g_font_big = g_font;
@@ -2817,7 +2821,9 @@ static void hint_bar(float scale, bool in_game) { menu_hint_bar(scale, in_game ?
 // The in-game menu's footer (the mockup's .options-footer): the hints centred, 24 px apart, each its key caps (light,
 // 13 px - the text's height, owner 2026-12-06; a controller's own buttons) 7 px before what they do, 13 px text, 12 px under the page. (Owner 2026-12-06: the
 // mockup's Reset All / Reset Category / right-click Back are not added - the hints stay the menu's own.)
-static void hint_bar_ov(float scale) {
+// mode: 0 / 1 the menu's (the settings view of the start page too), 2 the start page's Home (Select, Play), 3 the install and
+// shader pages (Move, Select), 4 the same with Back, 5 with Left / Right (buttons side by side) - setup.mm; all centred
+static void hint_bar_ov(float scale, int mode = 0) {
     ImGuiContext *g = ImGui::GetCurrentContext();
     bool pad = hint_force() >= 0 ? hint_force() < 3 : g->NavInputSource == ImGuiInputSource_Gamepad;
     int fam = !pad ? 0 : hint_force() >= 0 ? hint_force() : input_pad_family();
@@ -2829,8 +2835,17 @@ static void hint_bar_ov(float scale) {
     const char *back = g_sidebar_focused || !g->NavCursorVisible ? "Close" : "Back";
     const char *items[5][2];
     int n = 0;
-    bool layout = g_tab == 14;  // (the Layout page: its own tabs, the controllers' drawings - controls_ui.mm)
-    if (pad) {
+    bool layout = g_tab == 14 && mode < 2;  // (the Layout page: its own tabs, the controllers' drawings - controls_ui.mm)
+    if (mode >= 2) {  // (the start pages: setup.mm)
+        if (pad) {
+            items[n][0] = fam == 2 ? "Cross" : "A", items[n++][1] = "Select";
+            if (mode == 2) items[n][0] = fam == 2 ? "Options" : fam == 1 ? "Menu" : "Plus", items[n++][1] = "Play";
+        } else {
+            items[n][0] = mode == 5 ? "Left / Right" : "Up / Down", items[n++][1] = "Move";
+            items[n][0] = "Enter", items[n++][1] = "Select";
+        }
+        if (mode == 4) items[n][0] = !pad ? "Esc" : fam == 2 ? "Circle" : "B", items[n++][1] = "Back";
+    } else if (pad) {
         const char *ok = fam == 2 ? "Cross" : "A", *no = fam == 2 ? "Circle" : "B";
         items[n][0] = fam == 2 ? "L1 / R1" : fam == 1 ? "LB / RB" : "L / R", items[n++][1] = "Category";
         if (layout) items[n][0] = fam == 2 ? "L2 / R2" : fam == 1 ? "LT / RT" : "ZL / ZR", items[n++][1] = "Controller";
@@ -2868,7 +2883,7 @@ static void hint_bar_ov(float scale) {
     ImGui::Dummy(ImVec2(w, hint_bar_height(scale)));
 }
 void menu_hint_bar(float scale, int mode) {
-    if (g_ov && mode == 0) { hint_bar_ov(scale); return; }
+    if (g_ov) { hint_bar_ov(scale, mode); return; }
     ImGuiContext *g = ImGui::GetCurrentContext();
     bool pad = hint_force() >= 0 ? hint_force() < 3 : g->NavInputSource == ImGuiInputSource_Gamepad;
     ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -3090,9 +3105,9 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     if (g_ctx->NavWindowingToggleLayer && g_ctx->NavWindowingToggleKey == ImGuiKey_None && !g_ctx->NavWindowingTarget)
         g_ctx->NavWindowingToggleLayer = false;
     // fonts are built at 34/56 px for a ~1080 px tall output; scale to the window. The menu and overlays at 68% of
-    // that (a menu over about 40% of the game's picture); the installer page at full size.
-    extern bool setup_config_shown(void);  // (the configuration page: the menu's tabs, a little larger than in play)
-    float scale = (float)(th / 1080.0) * (setup ? (setup_config_shown() ? 0.8f : 1.0f) : 0.68f);
+    // that (a menu over about 40% of the game's picture); the start pages (the installer, the configuration page: the
+    // menu's tabs) a little larger than in play.
+    float scale = (float)(th / 1080.0) * (setup ? 0.8f : 0.68f);
     if (scale < 0.45f) scale = 0.45f;
     io.FontGlobalScale = scale;
 
@@ -3114,8 +3129,8 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImGui::GetStyle().MouseCursorScale = fmaxf(1.0f, scale / 0.68f);
         style_scale = scale;
     }
-    // the in-game menu's look (the owner's mockup) while it is open; the start page and the rest keep the book's palette
-    g_ov = open && !setup && overlay_mode();
+    // the in-game menu's look (the owner's mockup) while it is open and on the start pages (setup.mm); the rest keep the book's palette
+    g_ov = (open || setup) && overlay_mode();
     if (g_ov) theme_overlay();
     else theme_captain_toad();
     style_colors();

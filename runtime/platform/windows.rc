@@ -15,9 +15,9 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "Captain Toad PC Recomp contributors"
-            VALUE "FileDescription", "Captain Toad PC Recomp"
-            VALUE "ProductName", "Captain Toad PC Recomp"
+            VALUE "CompanyName", "CaptainRecomp contributors"
+            VALUE "FileDescription", "CaptainRecomp"
+            VALUE "ProductName", "CaptainRecomp"
             VALUE "InternalName", "CaptainToadRecomp"
             VALUE "FileVersion", "1.0.0"
             VALUE "ProductVersion", "1.0.0"

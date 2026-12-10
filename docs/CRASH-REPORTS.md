@@ -36,11 +36,11 @@ report is saved before the dialog opens, even if the player chooses Close.
 Linux: the error box (no buttons: zenity can hang) shows the
 reason and the report's path.
 
-Both: at the next start the start page shows once, even when "Show this screen
-at every start" is off, with a **THE GAME CRASHED LAST TIME** card: the reason,
-**Copy report text**, **Show report file**, Dismiss. Scripted runs
-(`CTOAD_NO_CONFIG=1`, `--play`) skip it. Later, **Copy last crash report** and
-**Show last crash report file** stay in the Quit page.
+Both: the next start shows one page before the game, once: **The game closed
+unexpectedly last time**, the reason, **Continue to the game**, **Copy the crash
+report** and **Show the report file**. Scripted runs
+(`CTOAD_NO_CONFIG=1`, `--play`) skip it. The reports stay in the
+`reports/` folder (the in-game menu doesn't list them).
 
 Files are `report-<UTC>-<process>-<sequence>.txt` under `reports/` beside the
 current file log. Without a file log, the game-data folder is used, or the

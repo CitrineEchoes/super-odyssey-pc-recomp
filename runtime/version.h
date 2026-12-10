@@ -4,6 +4,6 @@
 #define APP_VERSION "1.0.0"
 
 // Where updates come from: the GitHub repository ("owner/name") whose releases carry the Windows zip
-// (make dist: "Captain Toad PC Recomp-<version>-windows.zip"). Empty: no update checks (the menu says so); a fork sets its own.
+// (make dist: "CaptainRecomp-<version>-windows.zip"). Empty: no update checks (the menu says so); a fork sets its own.
 // CTOAD_UPDATE_REPO=<owner/name> overrides it (tests).
-#define APP_UPDATE_REPO ""  // (Captain Toad PC Recomp: no releases to check - no network request at start)
+#define APP_UPDATE_REPO ""  // (CaptainRecomp: no releases to check - no network request at start)

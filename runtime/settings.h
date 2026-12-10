@@ -190,7 +190,6 @@ typedef struct {
     bool online;         // the console has a network - nn::nifm says so, so the game's online features may run
                          // (hle/nifm.c; its sockets and lookups go through services/bsd.c, services/sfdnsres.c). Off by
                          // default: vanilla, as on a Switch with no connection. CTOAD_ONLINE=0/1 overrides it.
-    bool config_at_start;  // the configuration page before the game at every start (runtime/ui/setup.mm config_run)
     bool check_updates;  // look for a newer release at start (runtime/updater.c)
     char gpu[128];       // the graphics card by its Vulkan name, "" = automatic (nvn/vulkan/device.c; read at start;
                          // CTOAD_GPU=<index> overrides)

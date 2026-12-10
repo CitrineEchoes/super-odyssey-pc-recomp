@@ -1,4 +1,4 @@
-// Where Captain Toad PC Recomp keeps its files (runtime/paths.c).
+// Where CaptainRecomp keeps its files (runtime/paths.c).
 //
 // Data root: everything the app writes or the user brings - extracted/ (game files), save/, cache/ (shaders /
 // pipelines), fonts/ (system fonts), settings.ini. rt_paths_init() picks it and makes it the
@@ -9,7 +9,9 @@
 //   3. the folder chosen in the installer ("Install the game to", DATA_FOLDER_FILE: Windows, Linux), else
 //      macOS: ~/Library/Application Support/io.github.captaintoadrecomp (the .app bundle itself is never written to)
 //      Windows: the folder of the .exe (portable, no installer); refuses to start, with a message, if not writable
-//      Linux: $XDG_DATA_HOME/captain-toad-pc-recomp (~/.local/share/captain-toad-pc-recomp)
+//      Linux: portable too (owner 2026-12-09) - the folder of the AppImage file (or of the executable), where
+//      DATA_FOLDER_FILE sits as well; only if that can't be written: $XDG_DATA_HOME/captain-toad-pc-recomp
+//      (~/.local/share/captain-toad-pc-recomp). The GPU driver's shader caches go to <root>/cache/driver (Linux).
 //
 // Resources: files that ship with the app (helper programs, the window icon) - next to the executable (the
 // Windows folder, the .app's Contents/MacOS), in the .app's Contents/Resources, or in the source tree.
@@ -21,7 +23,7 @@
 extern "C" {
 #endif
 
-#define RT_APP_NAME "Captain Toad PC Recomp"  // (window title, message boxes)
+#define RT_APP_NAME "CaptainRecomp"  // (window title, message boxes)
 #define RT_BUNDLE_ID "io.github.captaintoadrecomp"
 #define RT_LINUX_DIR "captain-toad-pc-recomp"  // Linux: the data folder's and the settings folder's name
 
@@ -30,6 +32,9 @@ void rt_paths_init(void);         // first thing in main(), after plat_init
 // (RECOMPLAUNCHER_DATA) instead - unless the game is already set up in rule 3's folder (false, root left there).
 // (Linux's log uses it before rt_paths_init: the log goes where the data goes. Windows: after rt_paths_init only.)
 bool rt_launcher_data_root(char *root, size_t n);
+#ifdef __linux__
+bool rt_program_dir(char *out, size_t n);  // the folder the program sits in (an AppImage: the file's)
+#endif
 const char *rt_data_root(void);   // absolute
 // The installer's "Install the game to": the data root becomes dir (made if needed; the working directory too) and is
 // remembered in data-folder.txt - Windows next to the exe (removed again for the exe's own folder), Linux in

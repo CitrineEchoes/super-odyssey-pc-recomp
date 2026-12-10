@@ -91,10 +91,28 @@ bool rt_dev_mode(void) { return g_dev; }
 // Where the installer's "Install the game to" choice is kept (DATA_FOLDER_FILE): Windows next to the exe; Linux in
 // $XDG_CONFIG_HOME/captain-toad-pc-recomp (an AppImage's own folder is read-only), so the game can sit on another drive
 // or a handheld PC's SD card. false: not kept on this OS (macOS).
+#ifdef __linux__
+// The folder the program sits in (portable data, owner 2026-12-09: whatever the app makes stays next to it): an AppImage's own
+// folder - the file's, not its read-only mount - else the executable's. Usable before rt_paths_init.
+bool rt_program_dir(char *out, size_t n) {
+    char exe[1024];
+    const char *ai = getenv("APPIMAGE");
+    if (ai && *ai == '/') snprintf(out, n, "%s", ai);
+    else if (plat_exe_path(exe, sizeof exe)) snprintf(out, n, "%s", exe);
+    else return false;
+    char *s = strrchr(out, '/');
+    if (!s) return false;
+    *s = 0;
+    return out[0] != 0;
+}
+static bool program_dir_writable(char *out, size_t n) { return rt_program_dir(out, n) && writable(out); }
+#endif
 static bool data_folder_file(char *out, size_t n) {
 #ifdef _WIN32
     return g_exe_dir[0] && (size_t)snprintf(out, n, "%s" SEP DATA_FOLDER_FILE, g_exe_dir) < n;
 #elif defined(__linux__)
+    char pd[1024];
+    if (program_dir_writable(pd, sizeof pd)) return (size_t)snprintf(out, n, "%s/" DATA_FOLDER_FILE, pd) < n;  // (next to the program)
     const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
     if (xdg && *xdg == '/') return (size_t)snprintf(out, n, "%s/" RT_LINUX_DIR "/" DATA_FOLDER_FILE, xdg) < n;
     if (!home || !*home) return false;
@@ -121,9 +139,11 @@ bool rt_launcher_data_root(char *root, size_t n) {
 #ifdef _WIN32
     snprintf(root, n, "%s", named[0] ? named : g_exe_dir);
 #elif defined(__linux__)
-    // $XDG_DATA_HOME/captain-toad-pc-recomp, ~/.local/share/captain-toad-pc-recomp by default
+    // next to the program (portable); where it can't write: $XDG_DATA_HOME/captain-toad-pc-recomp, ~/.local/share/...
     const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    char pd[1024];
     if (named[0]) snprintf(root, n, "%s", named);
+    else if (program_dir_writable(pd, sizeof pd)) snprintf(root, n, "%s", pd);
     else if (xdg && *xdg == '/') snprintf(root, n, "%s/" RT_LINUX_DIR, xdg);
     else snprintf(root, n, "%s/.local/share/" RT_LINUX_DIR, home && *home ? home : "/tmp");
 #else
@@ -175,6 +195,16 @@ void rt_paths_init(void) {
         rt_fail(msg);
     }
     if (!getcwd(g_root, sizeof g_root)) snprintf(g_root, sizeof g_root, "%s", root);
+#ifdef __linux__
+    {   // the GPU driver's own shader caches too (by default under ~/.cache and ~/.nv): in this folder, so all of it is portable
+        char d[1200];
+        snprintf(d, sizeof d, "%s/cache/driver", g_root);
+        mkdirs(d);
+        setenv("__GL_SHADER_DISK_CACHE_PATH", d, 0);  // (NVIDIA)
+        setenv("MESA_SHADER_CACHE_DIR", d, 0);        // (Mesa: AMD, Intel)
+        setenv("CUDA_CACHE_PATH", d, 0);
+    }
+#endif
     fprintf(stderr, "[paths] data: %s\n", g_root);
 }
 

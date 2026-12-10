@@ -76,7 +76,7 @@ jobs:
         run: make -j4 dist
       - name: Contents
         run: |
-          cd "build/dist/Captain Toad PC Recomp"
+          cd "build/dist/CaptainRecomp"
           ls -la
           ls licenses
           du -sh .

@@ -1,6 +1,6 @@
 // The installer (setup.h): shown at the first start, drawn by the menu (menu.mm calls setup_draw in setup mode, with
 // its ImGui context, fonts and input) over the pixel-art backdrop (backdrop.mm). The player picks:
-//   - the game: their own Captain Toad: Treasure Tracker 1.4 or 1.4.2, as an extracted folder (exefs + romfs, the update already
+//   - the game: their own Captain Toad: Treasure Tracker 1.4.2, as an extracted folder (exefs + romfs, the update already
 //     applied). Only that: no NSP / XCI files, no prod.keys, no separate update, no mods (the owner's decision);
 //   - the install folder (default: this program's folder; another one gets a copy of the program first).
 // A thread then does the work: the code modules into the data root's extracted/exefs, the RomFS image
@@ -28,6 +28,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"  // (SetFocusID, NavCursorVisible: the start page's cursor)
 #include "theme.h"
+#include "option_rows.h"
 #include "i18n.h"
 #include "backdrop.h"
 
@@ -37,7 +38,6 @@
 #endif
 #include "menu.h"
 #include "setup.h"
-#include "steam_shortcut.h"
 
 #ifndef __APPLE__
 #endif
@@ -156,17 +156,52 @@ static int g_notice_row = -1;
 
 enum { ROW_GAME, ROW_DEST };
 
+// The chosen game folder, checked as soon as it is chosen (its own thread: a big folder takes a moment to look through),
+// so a problem shows there and not after Install. The work checks it again: the folder can change meanwhile.
+struct GameCheck {
+    bool ok = false;
+    std::string exefs, romfs, version;  // (version: of a copy that is known, right or wrong)
+    std::string head, hint;             // not ok: what is wrong, what is needed
+    double need_gb = 0;                 // free space the install needs
+};
+static GameCheck check_game(const std::string &src);
+enum { CK_NONE, CK_BUSY, CK_BAD, CK_OK };
+static std::atomic<int> g_ck{CK_NONE};
+static GameCheck g_check;  // (g_lock)
+static unsigned g_ck_seq;  // (g_lock) the newest choice: an older one's answer is dropped
+
+static void check_done(const GameCheck &c, unsigned seq) {
+    pthread_mutex_lock(&g_lock);
+    if (seq == g_ck_seq) g_check = c, g_ck = c.ok ? CK_OK : CK_BAD;
+    pthread_mutex_unlock(&g_lock);
+    if (!c.ok) LOG("[setup] not usable: %s - %s\n", c.head.c_str(), c.hint.c_str());
+}
+struct CheckJob { std::string path; unsigned seq; };
+static void *check_thread(void *a) {
+    CheckJob *j = (CheckJob *)a;
+    check_done(check_game(j->path), j->seq);
+    delete j;
+    return NULL;
+}
 static void choose_game(const std::string &p) {
+    LOG("[setup] game: %s\n", p.c_str());
     pthread_mutex_lock(&g_lock);
     g_pick_game = p;
     g_notice.clear(), g_notice_row = -1;
-    if (!is_dir(p)) {  // (a file dropped or typed in: game files like NSP / XCI aren't read)
-        g_notice = "Choose a folder: the extracted game with its exefs and romfs (game files like NSP or XCI can't be used).";
-        g_notice_row = ROW_GAME;
-        g_pick_game.clear();
-    }
+    unsigned seq = ++g_ck_seq;
+    g_check = GameCheck();
+    g_ck = CK_BUSY;
     pthread_mutex_unlock(&g_lock);
-    LOG("[setup] game: %s\n", p.c_str());
+    CheckJob *j = new CheckJob{p, seq};
+    pthread_t th;
+    if (pthread_create(&th, NULL, check_thread, j) == 0) pthread_detach(th);
+    else check_thread(j);
+}
+static void forget_game(void) {  // (back to the first step)
+    pthread_mutex_lock(&g_lock);
+    g_pick_game.clear(), g_ck_seq++, g_ck = CK_NONE;
+    g_notice.clear(), g_notice_row = -1;
+    pthread_mutex_unlock(&g_lock);
 }
 
 static void SDLCALL picked_game(void *, const char *const *files, int) {
@@ -186,6 +221,8 @@ static std::atomic<int> g_state{ST_IDLE};
 static std::string g_root;                  // where the game files go (the data root's extracted/)
 static std::string g_step, g_fail_head, g_fail_hint;
 static std::atomic<float> g_frac{0};
+static int g_phase, g_fail_phase;           // game data, game code, graphics: the one being done, the one that failed
+static bool g_data_done;
 static uint64_t g_t0;                       // when the work started (time left)
 static bool g_code_only;                    // the files are there: only the game code (a new version of the app)
 static bool g_prepared_here;                // a shader preparation finished in this process (restart_after_prep)
@@ -202,6 +239,7 @@ static void set_step(const char *s) {
 
 static void fail(const char *head, const std::string &hint) {
     pthread_mutex_lock(&g_lock);
+    g_fail_phase = g_phase;
     g_fail_head = head;
     g_fail_hint = hint;
     pthread_mutex_unlock(&g_lock);
@@ -209,18 +247,23 @@ static void fail(const char *head, const std::string &hint) {
     g_state = ST_FAILED;
 }
 
-// the bar: game files 0 - 0.25, game code 0.25 - 0.55, shaders 0.55 - 1
+// the bar's phases: game files, game code, shaders - their ends by the time each takes (2026-12-10, a 20-thread laptop: 7 s,
+// 103 s, 295 s), so the time left shown is about right; at 0.25 / 0.55 it said 2 minutes with 5 to go
+static const float kBarData = 0.05f, kBarCode = 0.28f;
 static void data_progress(uint64_t done, uint64_t total) {
-    if (total) g_frac = 0.25f * (float)((double)done / (double)total);
+    if (total) g_frac = kBarData * (float)((double)done / (double)total);
 }
 static void code_progress(double f, const char *step) {
-    g_frac = (g_code_only ? 0 : 0.25f) + (g_code_only ? 1.0f : 0.30f) * (float)f;
+    g_frac = (g_code_only ? 0 : kBarData) + (g_code_only ? 1.0f : kBarCode - kBarData) * (float)f;
     static const char *last;
     if (step != last) last = step, set_step(step);
 }
 static void shader_progress(int phase, int done, int total) {
     float f = total ? (float)done / (float)total : 0;
-    g_frac = phase == 2 ? 0.85f + 0.15f * f : 0.55f + 0.30f * f;
+    // (0 translating, 1 compiling: nearly all of it, 2 the recorded pipelines: seconds without a release's seed)
+    static const float ends[] = {kBarCode, 0.30f, 0.98f, 1};
+    int p = phase < 0 ? 0 : phase > 2 ? 2 : phase;
+    g_frac = fmaxf(g_frac.load(), ends[p] + (ends[p + 1] - ends[p]) * f);  // (never back)
     char s[96];
     snprintf(s, sizeof s, phase == 2 ? "Compiling pipelines  %d / %d" : "Compiling shaders  %d / %d", done, total);
     pthread_mutex_lock(&g_lock);
@@ -241,40 +284,52 @@ static bool copy_file_to(const std::string &src, const std::string &dst) {
     return fclose(out) == 0 && ok;
 }
 
-// The game files from an extracted folder (exefs + romfs, the update applied).
-static bool files_from_folder(const std::string &root, const std::string &src) {
-    set_step("Looking for the game files...");
-    std::string exefs, romfs, package;
+// Is this folder the player's game (exefs + romfs, the update applied)? Its messages say what was found and what is
+// needed, never how to get it (the owner's decision, as the README's).
+static GameCheck check_game(const std::string &src) {
+    GameCheck c;
+    auto no = [&](const std::string &head, const char *hint) { c.head = head, c.hint = hint; return c; };
+    if (!is_dir(src)) return no("That isn't a folder", "Choose the folder that has exefs and romfs inside. NSP and XCI files can't be used.");
+    std::string package;
     g_scan_errno = 0;
-    find_game(src, 0, exefs, romfs, package);
-    LOG("[setup] exefs: %s, romfs: %s\n", exefs.empty() ? "(none)" : exefs.c_str(), romfs.empty() ? "(none)" : romfs.c_str());
-    if (exefs.empty() || romfs.empty()) {
-        if (!package.empty()) fail("That folder holds a game file", "Game files like NSP or XCI can't be used: extract your "
-                                    "game (with update 1.4 or 1.4.2 applied) and choose the folder with its exefs and romfs.");
-        else if (g_scan_errno == EPERM || g_scan_errno == EACCES) fail("No access to that folder", "Copy the game files to a folder you own and choose that.");
-        else fail("No game files found there", "Choose the folder with the extracted game (exefs and romfs), with update 1.4 or 1.4.2 applied.");
-        return false;
+    find_game(src, 0, c.exefs, c.romfs, package);
+    LOG("[setup] exefs: %s, romfs: %s\n", c.exefs.empty() ? "(none)" : c.exefs.c_str(), c.romfs.empty() ? "(none)" : c.romfs.c_str());
+    if (c.exefs.empty() || c.romfs.empty()) {
+        if (!package.empty()) return no("That folder has an NSP or XCI file", "Those can't be used. Choose a folder that has exefs and romfs inside.");
+        if (g_scan_errno == EPERM || g_scan_errno == EACCES) return no("That folder can't be read", "Choose a folder you have access to.");
+        if (!c.exefs.empty()) return no("The romfs folder is missing", "Choose a folder that has both exefs and romfs inside.");
+        if (!c.romfs.empty()) return no("The exefs folder is missing", "Choose a folder that has both exefs and romfs inside.");
+        return no("The game isn't in that folder", "Choose the folder that has exefs and romfs inside.");
     }
-    if (loader_peek_game((exefs + "/main").c_str()) == GAME_OTHER) {
-        fail("Wrong version of the game", "Captain Toad PC Recomp runs versions 1.4 and 1.4.2 of Captain Toad: Treasure Tracker "
-                                          "(the extracted folder with the update already applied; 1.0 is a 32-bit program "
-                                          "it can't run).");
-        return false;
+    std::string mine = norm(std::string(rt_data_root()) + "/" + g_root);
+    if (!norm(c.exefs).compare(0, mine.size(), mine) || !norm(c.romfs).compare(0, mine.size(), mine))
+        return no("That is CaptainRecomp's own folder", "Choose the folder with your own copy of the game.");
+    if (const char *v = loader_peek_any_version((c.exefs + "/main").c_str())) c.version = !strcmp(v, "1.4") ? "1.4.0" : v;
+    if (loader_peek_game((c.exefs + "/main").c_str()) == GAME_OTHER) {
+        if (c.version.empty()) return no("This isn't version 1.4.2 of Captain Toad", "Choose a folder with version 1.4.2 of the game.");
+        char h[96];
+        snprintf(h, sizeof h, tr("This copy is version %s"), c.version.c_str());
+        return no(h, "CaptainRecomp needs version 1.4.2 of the game.");
     }
-    if (!file_exists(exefs + "/sdk")) { fail("Game files incomplete", "exefs has no sdk. Extract the game files again."); return false; }
-    std::string mine = norm(std::string(rt_data_root()) + "/" + root);
-    if (!norm(exefs).compare(0, mine.size(), mine) || !norm(romfs).compare(0, mine.size(), mine)) {
-        fail("No game files found there", "Choose the folder with your own extracted game, not this program's copy.");
-        return false;
-    }
-    uint64_t rbytes = romfs_dir_bytes(romfs.c_str());
-    double need = (double)rbytes / 1e9 + 6, have = free_gb(rt_data_root());
+    if (!file_exists(c.exefs + "/sdk")) return no("This copy is incomplete", "The sdk file is missing from exefs. Choose a folder with the complete game.");
     // (Odyssey's checks - a MovieData folder, a 5.5 GB romfs - are gone: Captain Toad 1.4's romfs has no videos and
     // holds ~1.6 GB. Which game and version it is was checked on main above.)
-    if (have >= 0 && have < need) {
+    c.need_gb = (double)romfs_dir_bytes(c.romfs.c_str()) / 1e9 + 6;
+    c.ok = true;
+    return c;
+}
+
+// The game files from the player's folder.
+static bool files_from_folder(const std::string &root, const std::string &src) {
+    set_step("Looking for the game files...");
+    GameCheck c = check_game(src);
+    if (!c.ok) { fail(c.head.c_str(), c.hint); return false; }
+    const std::string &exefs = c.exefs, &romfs = c.romfs;
+    double have = free_gb(rt_data_root());
+    if (have >= 0 && have < c.need_gb) {
         char h[300];
         snprintf(h, sizeof h, "Installing needs about %.0f GB free on this drive. Free some space or choose another "
-                              "install folder.", ceil(need));
+                              "install folder.", ceil(c.need_gb));
         fail("Not enough free space", h);
         return false;
     }
@@ -293,7 +348,7 @@ static bool files_from_folder(const std::string &root, const std::string &src) {
         fail("Setup didn't finish", std::string("Writing the game data failed: ") + why);
         return false;
     }
-    g_frac = 0.25f;
+    g_frac = kBarData;
     return true;
 }
 
@@ -302,13 +357,16 @@ static void *work(void *) {
     g_frac = 0;
     g_t0 = plat_now_ns();
     g_cancel = 0;
+    g_data_done = g_code_only, g_phase = 1;
     if (!gamebuild_available()) {
-        fail("The game code builder is missing", "Download Captain Toad PC Recomp again and keep everything in its folder "
+        fail("The game code builder is missing", "Download CaptainRecomp again and keep everything in its folder "
                                                  "together (the zig and ctoadgen folders).");
         return NULL;
     }
     if (!g_code_only) {
+        g_phase = 0;
         if (!files_from_folder(root, g_job_game)) return NULL;
+        g_data_done = true, g_phase = 1;
     }
     set_step("Recompiling the game code...");
     // (one thread left free, #186: with every one compiling, the PC froze until it was done; the shader preparation
@@ -320,11 +378,9 @@ static void *work(void *) {
         LOG("[setup] game code: %s\n", why);
         if (strstr(why, "(the zig folder) doesn't run"))  // (#121: a damaged zig.exe - gamebuild.c asks it first)
             fail("The game code builder can't run", "Its compiler (zig\\zig.exe) is probably damaged. Download the "
-                 "release again, extract it with Windows' Extract All or 7-Zip, and check that your antivirus didn't "
-                 "quarantine or change the zig folder.");
+                 "release again, extract all of it, and check that your antivirus didn't change the zig folder.");
         else
-            fail("The game code didn't build", "Make sure there's about 2 GB free and try again. If it happens again, "
-                 "report it with CaptainToadRecomp.log.");
+            fail("The game code couldn't be converted", "Make sure there's about 2 GB free and try again.");
         return NULL;
     }
     if (!setup_ready(root.c_str())) { fail("Game files incomplete", "Choose your game again."); return NULL; }
@@ -332,7 +388,7 @@ static void *work(void *) {
     if (!g_code_only && !g_cli) {  // (the launcher's step has no window or GPU: the game prepares them at its first start)
         // (a release's pipeline seed, if it has one, is unpacked by vk_prepare_install: nvn/vulkan/device.c prep_seed)
         set_step("Compiling shaders...");
-        g_frac = 0.55f;
+        g_frac = kBarCode;
         int code = vk_prepare_install(shader_progress, &g_cancel);
         if (code == -1) return NULL;  // (the window was closed)
         g_prepared_here = code == 0;
@@ -354,7 +410,7 @@ static void *work(void *) {
 // and only the game code is built, if it isn't current. The shaders are left to the game's first start (its own page).
 // Done: a file in the launcher's data folder (recomplauncher.json prepare.done), wherever the game's data is.
 static void cli_progress_print(float f, const std::string &step) {
-    if (!g_code_only && f < 1) f /= 0.55f;  // (the installer's bar: files and code up to 0.55, then shaders - not here)
+    if (!g_code_only && f < 1) f /= kBarCode;  // (the installer's bar: files and code up to there, then shaders - not here)
     char line[600];
     snprintf(line, sizeof line, "progress %.2f %s", f < 0 ? 0 : f > 1 ? 1 : f, step.c_str());
     plat_parent_line(line);  // (the launcher's stdout, also when the log took ours)
@@ -433,10 +489,10 @@ static void restart_after_prep(void) {
         if (SDL_Window *w = ui_window()) SDL_HideWindow(w);
 #ifdef _WIN32
         _putenv_s("CTOAD_NO_CONFIG", "1");
-        _putenv_s("CTOAD_CONFIG", ""), _putenv_s("CTOAD_PREP_PAGE_TEST", "");  // (tests' switches: the page again)
+        _putenv_s("CTOAD_PREP_PAGE_TEST", "");  // (a test's switch: the page again)
 #else
         setenv("CTOAD_NO_CONFIG", "1", 1);
-        unsetenv("CTOAD_CONFIG"), unsetenv("CTOAD_PREP_PAGE_TEST");
+        unsetenv("CTOAD_PREP_PAGE_TEST");
 #endif
         plat_exec(NULL);
         LOG("[setup] the new process didn't start: playing on in this one\n");
@@ -456,7 +512,7 @@ static void start_work(void) {
 // ------------------------------------------------------------------ the page (render thread, menu.mm)
 enum { DLG_NONE, DLG_GAME_FOLDER, DLG_DEST };
 static std::atomic<int> g_want_dialog{DLG_NONE};  // (dialogs open on the main thread)
-static std::atomic<bool> g_want_install{false}, g_want_play{false};
+static std::atomic<bool> g_want_install{false}, g_want_play{false}, g_want_retry{false}, g_want_folder{false};
 
 // The primary button (0.4.1): filled red, white text; size.x > 0: that width. The controller / keyboard cursor on it:
 // a white outline (red on red wouldn't show).
@@ -466,9 +522,9 @@ static bool accent_button(const char *label, float scale, bool enabled = true, I
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kAccentHotV);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, kAccentDeepV);
     ImGui::PushStyleColor(ImGuiCol_NavCursor, kTextV);
-    ImGui::PushStyleColor(ImGuiCol_Text, kTextV);
+    ImGui::PushStyleColor(ImGuiCol_Text, g_ov ? ImVec4(0.04f, 0.04f, 0.04f, 1) : kTextV);  // (the menu's gold takes dark ink)
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(34 * scale, 14 * scale));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10 * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, (g_ov ? 3 : 10) * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
     bool r = ImGui::Button(tr(label), size);
     ImGui::PopStyleVar(3);
@@ -476,26 +532,18 @@ static bool accent_button(const char *label, float scale, bool enabled = true, I
     ImGui::EndDisabled();
     return r && enabled;
 }
-// The secondary button: a charcoal surface, lighter under the mouse; the cursor on it: a red outline
+// The secondary button: dark grey, light text (in the menu's look; it was the course book's cream, unreadable there)
 static bool plain_button(const char *label, float scale, ImVec2 size = ImVec2(0, 0)) {
-    ImGui::PushStyleColor(ImGuiCol_Button, kSurfaceV);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kSurfaceHoverV);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, kAccentDeepV);
+    ImGui::PushStyleColor(ImGuiCol_Button, g_ov ? ImVec4(1, 1, 1, 0.10f) : kSurfaceV);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, g_ov ? ImVec4(1, 1, 1, 0.17f) : kSurfaceHoverV);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, g_ov ? ImVec4(1, 1, 1, 0.24f) : kAccentDeepV);
+    ImGui::PushStyleColor(ImGuiCol_Text, g_ov ? ImVec4(0.9f, 0.9f, 0.9f, 1) : kTextV);
     ImGui::PushStyleColor(ImGuiCol_NavCursor, kAccentV);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(34 * scale, 14 * scale));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10 * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, (g_ov ? 3 : 10) * scale);
     bool r = ImGui::Button(tr(label), size);
     ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(4);
-    return r;
-}
-static bool small_button(const char *label, float scale) {
-    ImGui::PushStyleColor(ImGuiCol_Button, kSurfaceHoverV);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(16 * scale, 7 * scale));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5 * scale);
-    bool r = ImGui::Button(tr(label));
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(5);
     return r;
 }
 
@@ -512,72 +560,328 @@ static std::string fit(std::string s, float w) {
     return "...";
 }
 
-// one choice: its label and the chosen value (or a hint) on the left, the buttons on the right
-// CTOAD_SETUP_DOCS=1 (a screenshot for the documentation): the page as the documentation describes it - the game
-// as its extracted folder, then the install folder; nothing else changes
-static bool setup_docs_view(void) {
-    static int on = -1;
-    if (on < 0) on = getenv("CTOAD_SETUP_DOCS") != NULL;
-    return on;
-}
-static void row(const char *label, const std::string &value, const char *empty, float colw, float scale, int which,
-                const std::string &notice, int notice_row, bool off = false) {
-    // Two columns: the label and the value (or a hint) on the left, wrapped before the buttons; the buttons on the
-    // right, their right edge on the column's, centred on the left column's height. A thin line between rows.
-    float pad = 2 * 16 * scale, gap = ImGui::GetStyle().ItemSpacing.x, colgap = 24 * scale;
-    float btnw = ImGui::CalcTextSize(which == ROW_GAME ? "Folder" : "Change...").x + pad;
-    (void)gap;
-    float btnh = ImGui::GetFontSize() + 2 * 7 * scale;
-    float leftw = colw - btnw - colgap;
-    ImGui::Dummy(ImVec2(0, 10 * scale));
-    float top = ImGui::GetCursorPosY();
-    float x0 = ImGui::GetCursorPosX();
-    ImGui::PushTextWrapPos(x0 + leftw);
-    ImGui::PushStyleColor(ImGuiCol_Text, off ? kTextOffV : kTextV);
-    ImGui::TextUnformatted(tr(label));  // (#153: the rows' labels and hints translated)
-    ImGui::PopStyleColor();
-    ImGui::PushStyleColor(ImGuiCol_Text, value.empty() ? kTextOffV : kTextDimV);
-    ImGui::SetWindowFontScale(0.78f);
-    if (value.empty()) ImGui::TextWrapped("%s", tr(empty));
-    else ImGui::TextUnformatted(fit(value, leftw).c_str());
-    ImGui::SetWindowFontScale(1);
-    ImGui::PopStyleColor();
-    ImGui::PopTextWrapPos();
-    float bottom = ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y;
-    if (!off) {
-        float by = top + fmaxf(0, (bottom - top - btnh) * 0.5f);
-        ImGui::SetCursorPos(ImVec2(x0 + colw - btnw, by));
-        ImGui::PushID(which);
-        if (which == ROW_GAME) {
-            if (small_button("Folder", scale)) g_want_dialog = DLG_GAME_FOLDER;
-        } else if (small_button("Change...", scale)) {
-            g_want_dialog = DLG_DEST;
-        }
-        ImGui::PopID();
-        bottom = fmaxf(bottom, by + btnh);
-    }
-    ImGui::SetCursorPos(ImVec2(x0, bottom + 10 * scale));
-    ImVec2 lp = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddLine(lp, ImVec2(lp.x + colw, lp.y), IM_COL32(255, 255, 255, 22), 1.0f * scale);
-    ImGui::Dummy(ImVec2(0, 1 * scale));
-    if (notice_row == which && !notice.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.82f, 0.45f, 1));
-        ImGui::TextWrapped("%s", notice.c_str());
-        ImGui::PopStyleColor();
-    }
-}
-
-
 // ------------------------------------------------------------------ the configuration page (before the game boots)
-// Every start shows the settings first (the menu's tabs on the card), then Play or Exit - the settings that only take
-// effect at the next start (memory use, warm-up...) can be set before the game is there. "Show at start" turns it off;
-// the menu in play (F1, the controller's Select + Start) keeps every setting. Test runs and --play go straight in.
+// Until 2026-12-09 every start showed a page first (Play, Settings, Exit). The owner removed it: the menu in play has
+// every setting, so a start goes straight into the game. What is left here shows only when there is something to ask or
+// say: the shaders need compiling, or the last session crashed. --configure (the configuration program) uses it too.
 static std::atomic<bool> g_config{false};
-static std::atomic<int> g_config_result{0};  // 1: Play, 2: Exit
+static std::atomic<int> g_config_result{0};  // 1: the game, 2: exit
 bool setup_config_shown(void) { return g_config.load(); }
 void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool, void (*prelaunch)(float));
 
-// ---- the shader preparation on this page (no window of its own): asked for when Play is pressed and a full
+
+// ---- the start pages in the in-game menu's look (theme.h g_ov): the name and the version in a header over a hairline,
+// the content as the menu's own two panes (option_rows.h: rows on the left, the description of the one the cursor is on
+// on the right), the key hints at the bottom. The install page (below) and the shader preparation use them.
+void menu_hint_bar(float scale, int mode);
+float menu_hint_bar_height(float scale);
+static const char *const k_app_name = "CaptainRecomp";
+static void page_header(float w, const char *game_version) {
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImFont *f = ImGui::GetFont();
+    float u = ov_unit(), fs = 19 * u, ln = ov_line(u);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    // the project's icon (docs/icon, runtime/ui/prompts/captain_recomp.png: black, so it sits on the page's black), then the name
+    float x0 = p.x, ih = fs * 1.9f, iw;
+    p.x -= 0.113f * ih;  // (the picture's empty edge: the cap itself starts at the margin)
+    iw = menu_prompt_png(dl, ImVec2(p.x, p.y + fs * 0.5f - ih * 0.5f), ih, "captain_recomp");
+    p.x = iw > 0 ? p.x + iw + 8 * u : x0;
+    ov_text(dl, f, fs, p, ov_col(OV_ACCENT), k_app_name, 0.02f, true);
+    float fs2 = 12 * u, y = p.y + (fs - fs2) * 0.5f + 1 * u;  // (the versions at the far right)
+    char sub[160];
+    snprintf(sub, sizeof sub, "%s %s", tr("Version"), APP_VERSION);
+    if (game_version && *game_version) snprintf(sub + strlen(sub), sizeof sub - strlen(sub), "   %s %s", tr("Game"), game_version);
+    ov_text(dl, f, fs2, ImVec2(x0 + w - ov_text_w(f, fs2, sub, 0), y), ov_col(154, 156, 161), sub);
+    float ly = ImGui::GetCursorScreenPos().y + fs + 12 * u;
+    dl->AddRectFilled(ImVec2(ImGui::GetCursorScreenPos().x, ly), ImVec2(ImGui::GetCursorScreenPos().x + w, ly + ln), ov_col(255, 255, 255, 0.18f));
+    ImGui::Dummy(ImVec2(w, fs + 12 * u + ln));
+}
+// the key hints at the bottom (mode 2: as the start page's)
+// the cursor goes to the page's first row when the page changes (a state of its own: asking, compiling, done...)
+static void focus_on_change(int *last, int now) {
+    if (now != *last) opt_focus_first(true), *last = now;
+}
+static void page_hints(float scale, int mode = 3) {  // (4: with Back)
+    ImGuiIO &io = ImGui::GetIO();
+    float pad = 28 * scale;
+    ImGui::SetCursorScreenPos(ImVec2(pad, io.DisplaySize.y - menu_hint_bar_height(scale) - pad * 0.6f));
+    ImGui::BeginGroup();
+    ImGui::PushItemWidth(io.DisplaySize.x - 2 * pad);
+    menu_hint_bar(scale, mode);  // (centred, as the menu's)
+    ImGui::PopItemWidth();
+    ImGui::EndGroup();
+}
+// the page's area under the header, to just above the key hints (a line of room for `note`)
+static ImVec2 page_area(float scale, float u, float top, float pad_x, bool note) {
+    ImGuiIO &io = ImGui::GetIO();
+    float bottom = io.DisplaySize.y - menu_hint_bar_height(scale) - 28 * scale * 0.6f - (note ? 26 * u : 8 * u);
+    return ImVec2(io.DisplaySize.x - 2 * pad_x, fmaxf(60 * u, bottom - top));
+}
+// a progress: the title, a thin gold bar, a line under it; on the right the long note
+static void progress_block(float w, const char *title, float f, const char *line, const char *note) {
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImFont *fo = ImGui::GetFont();
+    float u = ov_unit();
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    float colw = fminf(w, fmaxf(w * 0.51f, 420 * u)), bh = 6 * u;
+    ov_text(dl, fo, 22 * u, ImVec2(p.x, p.y + 4 * u), ov_col(229, 229, 229), title, 0, true);
+    float y = p.y + 4 * u + 22 * u + 18 * u;
+    dl->AddRectFilled(ImVec2(p.x, y), ImVec2(p.x + colw, y + bh), ov_col(255, 255, 255, 0.12f));
+    dl->AddRectFilled(ImVec2(p.x, y), ImVec2(p.x + colw * fminf(fmaxf(f, 0), 1), y + bh), ov_col(OV_ACCENT));
+    y += bh + 12 * u;
+    ov_text(dl, fo, 13.5f * u, ImVec2(p.x, y), ov_col(216, 216, 216), line);
+    if (note && *note) {
+        ImGui::SetCursorScreenPos(ImVec2(p.x + colw + 46 * u, p.y + 6 * u));
+        ImGui::PushTextWrapPos(p.x + w);
+        ImGui::PushStyleColor(ImGuiCol_Text, ov_col(216, 216, 216));
+        ImGui::TextUnformatted(note);
+        ImGui::PopStyleColor();
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::SetCursorScreenPos(ImVec2(p.x, y + 13.5f * u * 1.55f + 18 * u));
+    ImGui::Dummy(ImVec2(w, 0));
+}
+
+// ---- the frame of the installer's pages and the crash notice (owner 2026-12-10): the header and the key hints at the full
+// width, each with a hairline; the steps and the content in a narrower column in the middle. The page is always 489 units
+// high (menu.mm: the scale follows the height), so these places hold at any size; only the width changes.
+static const float kFrameTop = 26, kFrameSteps = 74, kFrameBody = 146, kFrameFoot = 441;
+static void pg_column(float *x, float *w) {  // (a squarer window: narrower margins, with room for the end steps' names)
+    float u = ov_unit(), sw = ImGui::GetIO().DisplaySize.x;
+    *w = fminf(sw - 2 * 26 * u, 669 * u), *x = (sw - *w) * 0.5f;
+}
+static void pg_header(float padx, const char *game_version) {
+    ImGui::SetCursorPos(ImVec2(padx, kFrameTop * ov_unit()));
+    ImGui::BeginGroup();
+    page_header(ImGui::GetIO().DisplaySize.x - 2 * padx, game_version);
+    ImGui::EndGroup();
+}
+// mode: menu_hint_bar's; note: this line instead of the keys
+static void pg_footer(float scale, float padx, int mode, const char *note = NULL) {
+    float u = ov_unit(), sw = ImGui::GetIO().DisplaySize.x, y = kFrameFoot * u;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(ImVec2(padx, y), ImVec2(sw - padx, y + ov_line(u)), ov_col(255, 255, 255, 0.18f));
+    if (note) {
+        ImFont *f = ImGui::GetFont();
+        float fs = 13 * u;
+        dl->AddText(f, fs, ImVec2((sw - f->CalcTextSizeA(fs, FLT_MAX, 0, note).x) * 0.5f, y + 15 * u), ov_col(154, 156, 161), note);
+        return;
+    }
+    ImGui::SetCursorScreenPos(ImVec2(padx, y + 2 * u));
+    ImGui::BeginGroup();
+    ImGui::PushItemWidth(sw - 2 * padx);
+    menu_hint_bar(scale, mode);
+    ImGui::PopItemWidth();
+    ImGui::EndGroup();
+}
+
+// ---- the installer's parts (owner 2026-12-09, from overlay-menu/installer-mockups.html: one thing at a time, the steps
+// on top). Sizes are the mockup's, in ov_unit()s.
+enum { IC_FOLDER, IC_CHECK, IC_CROSS, IC_PLUS, IC_RUN, IC_DOT };
+static const ImU32 kGoldCol = ov_col(OV_ACCENT), kBadCol = ov_col(255, 153, 140), kInkCol = ov_col(10, 10, 10);
+static const ImU32 kWhiteCol = ov_col(255, 255, 255), kBodyCol = ov_col(180, 183, 190), kDimCol = ov_col(154, 156, 161);
+static void pg_icon(ImDrawList *dl, int kind, ImVec2 c, float size, ImU32 col) {  // centred at c; drawn on a 24 grid
+    float k = size / 24, th = fmaxf(1, 2.2f * k);
+    auto at = [&](float x, float y) { return ImVec2(c.x + (x - 12) * k, c.y + (y - 12) * k); };
+    if (kind == IC_FOLDER) {
+        ImVec2 p[] = {at(2.5f, 5), at(9.5f, 5), at(11.5f, 8), at(21.5f, 8), at(21.5f, 19), at(2.5f, 19)};
+        dl->AddPolyline(p, 6, col, ImDrawFlags_Closed, th);
+    } else if (kind == IC_CHECK) {
+        ImVec2 p[] = {at(4, 12.5f), at(9.5f, 18), at(20, 7)};
+        dl->AddPolyline(p, 3, col, 0, th);
+    } else if (kind == IC_CROSS) {
+        dl->AddLine(at(5.5f, 5.5f), at(18.5f, 18.5f), col, th), dl->AddLine(at(18.5f, 5.5f), at(5.5f, 18.5f), col, th);
+    } else if (kind == IC_PLUS) {
+        dl->AddLine(at(12, 4), at(12, 20), col, th), dl->AddLine(at(4, 12), at(20, 12), col, th);
+    } else if (kind == IC_RUN) {
+        dl->AddTriangleFilled(at(7, 4.5f), at(19, 12), at(7, 19.5f), col);
+    } else {
+        dl->AddCircleFilled(c, 3 * k, col);
+    }
+}
+static float pg_w(float fs, const char *s) { return ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0, s).x; }
+static void pg_center(ImDrawList *dl, float cx, float y, float fs, ImU32 col, const char *s) {
+    dl->AddText(ImGui::GetFont(), fs, ImVec2(cx - pg_w(fs, s) * 0.5f, y), col, s);
+}
+// wrapped text with the mockup's line height (1.5); returns its height. dl NULL: measured only
+static float pg_wrap(ImDrawList *dl, ImVec2 at, float w, float fs, ImU32 col, const char *s, bool center = false) {
+    ImFont *f = ImGui::GetFont();
+    float y = 0, lh = fs * 1.5f;
+    for (const char *end = s + strlen(s); s < end;) {
+        const char *e = f->CalcWordWrapPositionA(fs / f->FontSize, s, end, w);
+        if (e < end && e > s && e[-1] == '.' && *e != ' ')  // (ImGui breaks after a full stop, also inside "1.4.2": back to the space)
+            for (const char *b = e; b > s; b--) if (*b == ' ') { e = b; break; }
+        if (e == s) e++;
+        if (dl) {
+            float x = center ? (w - f->CalcTextSizeA(fs, FLT_MAX, 0, s, e).x) * 0.5f : 0;
+            dl->AddText(f, fs, ImVec2(at.x + x, at.y + y + (lh - fs) * 0.5f), col, s, e);
+        }
+        y += lh;
+        for (s = e; s < end && (*s == ' ' || *s == '\n'); s++) {}
+    }
+    return y;
+}
+// An item of the page: its place, whether the cursor is on it, true when activated. The mouse moves the same cursor, so
+// only one item is ever lit. main: the one that gets the cursor when the page changes.
+static int g_pg_focus = 4;  // frames left of that: ImGui answers the old page's lost cursor a frame later, with the first item
+static bool pg_item(const char *id, ImVec2 at, ImVec2 size, bool enabled, bool main, bool *lit) {
+    ImGuiContext *g = ImGui::GetCurrentContext();
+    ImGui::SetCursorScreenPos(at);
+    ImGui::BeginDisabled(!enabled);
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));  // (drawn by the item itself)
+    bool r = ImGui::InvisibleButton(id, size, ImGuiButtonFlags_EnableNav);
+    ImGui::PopStyleColor();
+    ImGui::EndDisabled();
+    ImGuiID iid = ImGui::GetItemID();
+    ImVec2 md = ImGui::GetIO().MouseDelta;
+    bool over = enabled && ImGui::IsItemHovered() && (md.x || md.y);
+    if (enabled && ((main && (g_pg_focus || !g->NavId)) || (over && g->NavId != iid))) {
+        ImGui::SetFocusID(iid, ImGui::GetCurrentWindow());
+        if (over) g_pg_focus = 0;
+    }
+    if (g->NavId == iid) ImGui::SetNavCursorVisible(true);
+    *lit = enabled && g->NavId == iid;
+    return r && enabled;
+}
+static bool pg_button(const char *label, ImVec2 at, float w, bool enabled, bool main = true) {
+    float u = ov_unit(), h = 36 * u, fs = 14 * u;
+    bool lit;
+    bool r = pg_item(label, at, ImVec2(w, h), enabled, main, &lit);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImVec2 b(at.x + w, at.y + h);
+    dl->AddRectFilled(at, b, lit ? kWhiteCol : enabled ? ov_col(OV_ACCENT, 0.16f) : ov_col(255, 255, 255, 0.06f), 2 * u);
+    if (lit) {  // (the cursor: a white line, then a black one, inside the button's own edge - in line with the rest)
+        float o = 1.1f * u, o2 = 2.6f * u;
+        dl->AddRectFilled(ImVec2(at.x + o, at.y + o), ImVec2(b.x - o, b.y - o), kInkCol, 1.5f * u);
+        dl->AddRectFilled(ImVec2(at.x + o2, at.y + o2), ImVec2(b.x - o2, b.y - o2), kGoldCol, 1 * u);
+    }
+    pg_center(dl, at.x + w * 0.5f, at.y + (h - fs) * 0.5f, fs, lit ? kInkCol : enabled ? ov_col(245, 215, 127) : ov_col(125, 128, 135), tr(label));
+    return r;
+}
+// A wide card: an icon, a title and a line under it, what selecting it does on the right
+static const float kCardH = 68;
+static bool pg_card(const char *id, ImVec2 at, float w, int icon, ImU32 icol, const char *title, const char *line, const char *action,
+                    bool enabled = true, bool main = false) {
+    float u = ov_unit(), h = kCardH * u, ln = ov_line(u);
+    bool lit;
+    bool r = pg_item(id, at, ImVec2(w, h), enabled, main, &lit);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImVec2 b(at.x + w, at.y + h);
+    dl->AddRectFilled(at, b, lit ? ov_col(OV_ACCENT, 0.09f) : ov_col(255, 255, 255, 0.03f));
+    dl->AddRect(at, b, lit ? kGoldCol : ov_col(255, 255, 255, 0.16f), 0, 0, ln);
+    pg_icon(dl, icon, ImVec2(at.x + 33 * u, at.y + h * 0.5f), 30 * u, icol);
+    float aw = action ? pg_w(13 * u, action) : 0, tx = at.x + 64 * u, tw = b.x - 18 * u - aw - 20 * u - tx;
+    dl->PushClipRect(ImVec2(tx, at.y), ImVec2(tx + tw, b.y), true);
+    dl->AddText(ImGui::GetFont(), 13 * u, ImVec2(tx, at.y + h * 0.5f - 15.5f * u), ov_col(229, 229, 229), title);
+    dl->AddText(ImGui::GetFont(), 12 * u, ImVec2(tx, at.y + h * 0.5f + 3 * u), icol == kBadCol ? kBadCol : kDimCol, line);
+    dl->PopClipRect();
+    if (action) dl->AddText(ImGui::GetFont(), 13 * u, ImVec2(b.x - 18 * u - aw, at.y + (h - 13 * u) * 0.5f), ov_col(229, 229, 229), action);
+    return r;
+}
+// The steps, as wide as the content (the first circle at its left edge, the last at its right): four with a number, and two
+// without - what went wrong - always there: small and grey until it happens, then red (owner 2026-12-10)
+enum { ERR_NONE, ERR_GAME, ERR_INSTALL };
+static void pg_steps(ImVec2 at, float w, int now, int err) {
+    static const struct { const char *name; int n, err; } st[] = {  // (n: its number, or the step it follows)
+        {"Your game", 0, 0}, {"Invalid game", 0, ERR_GAME}, {"Confirm", 1, 0}, {"Install", 2, 0}, {"Install error", 2, ERR_INSTALL}, {"Play", 3, 0}};
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const int N = IM_ARRAYSIZE(st);
+    float u = ov_unit(), R = 11 * u, cy = at.y + R, th = 1.5f * u, px = 0, pr = 0;
+    for (int i = 0; i < N; i++) {
+        bool opt = st[i].err, hit = opt && st[i].err == err, done = !opt && (st[i].n < now || now == 3);
+        float cx = at.x + R + (w - 2 * R) * i / (N - 1), r = opt && !hit ? 8 * u : R;
+        if (i) {  // the line from the one before
+            float a = px + pr, b = cx - r;
+            if (hit) for (float x = a; x < b; x += 8 * u) dl->AddRectFilled(ImVec2(x, cy - th * 0.5f), ImVec2(fminf(x + 4 * u, b), cy + th * 0.5f), kBadCol);
+            else dl->AddRectFilled(ImVec2(a, cy - th * 0.5f), ImVec2(b, cy + th * 0.5f), (opt ? st[i].n < now : st[i].n <= now) ? kGoldCol : ov_col(58, 60, 65));
+        }
+        px = cx, pr = r;
+        ImVec2 c(cx, cy);
+        ImU32 name = ov_col(125, 128, 135);
+        char n[4];
+        snprintf(n, sizeof n, "%d", st[i].n + 1);
+        if (hit) {
+            dl->AddCircleFilled(c, r, kBadCol, 48);
+            pg_center(dl, cx, cy - 7 * u, 14 * u, kInkCol, "!");
+            name = kBadCol;
+        } else if (opt) {
+            ImU32 dim = ov_col(99, 102, 108);
+            for (int k = 0; k < 10; k++) {
+                float a0 = k * 6.2832f / 10;
+                dl->PathArcTo(c, r - 0.5f * u, a0, a0 + 0.36f, 6);
+                dl->PathStroke(dim, 0, ov_line(u));
+            }
+            pg_center(dl, cx, cy - 5.25f * u, 10.5f * u, dim, "!");
+            name = dim;
+        } else if (done) {
+            dl->AddCircleFilled(c, r, ov_col(OV_ACCENT, 0.14f), 48);
+            dl->AddCircle(c, r - th * 0.5f, kGoldCol, 48, th);
+            pg_icon(dl, IC_CHECK, c, 13 * u, kGoldCol);
+            name = ov_col(201, 203, 208);
+        } else if (st[i].n == now && !err) {
+            dl->AddCircleFilled(c, r, kGoldCol, 48);
+            pg_center(dl, cx, cy - 6 * u, 12 * u, kInkCol, n);
+            name = kWhiteCol;
+        } else {  // (the one an error stopped: gold, not done; the rest to come)
+            bool here = st[i].n == now;
+            dl->AddCircle(c, r - th * 0.5f, here ? kGoldCol : ov_col(84, 87, 93), 48, th);
+            pg_center(dl, cx, cy - 6 * u, 12 * u, here ? kGoldCol : ov_col(125, 128, 135), n);
+            if (here) name = ov_col(201, 203, 208);
+        }
+        float fs = (opt && !hit ? 11.5f : 12.5f) * u;
+        pg_center(dl, cx, at.y + 2 * R + 5 * u, fs, name, tr(st[i].name));
+    }
+}
+// A message about what went wrong: its place (at), as high as its text; returns the height
+static float pg_message(ImVec2 at, float w, const char *head, const char *hint) {
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    float u = ov_unit(), cx = at.x + w * 0.5f, tw = w - 120 * u;
+    float h = 80 * u + pg_wrap(NULL, ImVec2(0, 0), tw, 13 * u, 0, hint) + 14 * u;
+    dl->AddRectFilled(at, ImVec2(at.x + w, at.y + h), ov_col(255, 120, 100, 0.07f));
+    dl->AddRect(at, ImVec2(at.x + w, at.y + h), kBadCol, 0, 0, ov_line(u));
+    pg_icon(dl, IC_CROSS, ImVec2(cx, at.y + 29 * u), 30 * u, kBadCol);
+    pg_center(dl, cx, at.y + 52 * u, 20 * u, kWhiteCol, head);
+    pg_wrap(dl, ImVec2(cx - tw * 0.5f, at.y + 79 * u), tw, 13 * u, kBodyCol, hint, true);
+    return h;
+}
+// Three columns: a title and a few lines each, hairlines between (state: an icon and a word under it, kind -1: none)
+struct PgCol { const char *title, *text; std::string state; int icon; bool dim; };
+static void pg_columns(ImVec2 at, float w, const PgCol *c, float hmax = 0) {  // (hmax: at least this high)
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    float u = ov_unit(), cw = w / 3;
+    for (int i = 0; i < 3; i++) {
+        float x = at.x + cw * i + (i ? 20 * u : 0), tw = cw - (i ? 40 : 20) * u, a = c[i].dim ? 0.5f : 1;
+        dl->AddText(ImGui::GetFont(), 14 * u, ImVec2(x, at.y), ov_col(255, 255, 255, a), tr(c[i].title));
+        float h = 21 * u;
+        h += pg_wrap(dl, ImVec2(x, at.y + h), tw, 12.5f * u, ov_col(167, 169, 173, a), c[i].text);
+        if (!c[i].state.empty()) {
+            float fs = 12.5f * u, sw = pg_w(fs, c[i].state.c_str());
+            dl->AddText(ImGui::GetFont(), fs, ImVec2(x, at.y + h + 3 * u), ov_col(229, 229, 229, a), c[i].state.c_str());
+            pg_icon(dl, c[i].icon, ImVec2(x + sw + 12 * u, at.y + h + 3 * u + fs * 0.55f), 12 * u, c[i].dim ? ov_col(125, 128, 135) : kGoldCol);
+            h += fs * 1.5f + 3 * u;
+        }
+        hmax = fmaxf(hmax, h);
+    }
+    for (int i = 1; i < 3; i++)
+        dl->AddRectFilled(ImVec2(at.x + cw * i, at.y), ImVec2(at.x + cw * i + ov_line(u), at.y + hmax), ov_col(255, 255, 255, 0.16f));
+}
+// A dashed frame (the place to drop a folder)
+static void pg_dashed(ImDrawList *dl, ImVec2 a, ImVec2 b, ImU32 col, float th, float dash) {
+    for (float x = a.x; x < b.x; x += 2 * dash) {
+        float e = fminf(x + dash, b.x);
+        dl->AddRectFilled(ImVec2(x, a.y), ImVec2(e, a.y + th), col), dl->AddRectFilled(ImVec2(x, b.y - th), ImVec2(e, b.y), col);
+    }
+    for (float y = a.y; y < b.y; y += 2 * dash) {
+        float e = fminf(y + dash, b.y);
+        dl->AddRectFilled(ImVec2(a.x, y), ImVec2(a.x + th, e), col), dl->AddRectFilled(ImVec2(b.x - th, y), ImVec2(b.x, e), col);
+    }
+}
+static void pg_page_changed(int *last, int now) {
+    if (now != *last) *last = now, g_pg_focus = 4;
+    else if (g_pg_focus > 0) g_pg_focus--;
+}
+
+// ---- the shader preparation on this page (no window of its own): asked for at the start when a full
 // preparation is due (a fresh install, Compile shaders in the menu, a new translation), then run here with a progress
 // bar. Later: the game starts, and the next start asks again.
 #ifndef __APPLE__
@@ -587,10 +891,6 @@ extern "C" void vk_prepare_skip_this_start(void);
 enum { PREP_NONE, PREP_ASK, PREP_RUN, PREP_DONE };
 static std::atomic<int> g_prep{PREP_NONE}, g_prep_phase{0}, g_prep_done{0}, g_prep_total{0}, g_prep_code{0};
 static volatile int g_prep_cancel;
-static bool g_prep_stay;  // "Compile, play later" (#101): back to the start page when it is done, not into the game
-// (#101, second comment) the start page's own "Compile shaders" button: shown while a full preparation is due, so a
-// player sees it before pressing Play and can get the game ready without starting it
-static bool g_prep_due_home;
 static uint64_t g_prep_t0, g_prep_phase_t0;
 static int g_prep_last_phase = -1;
 static void prep_page_progress(int phase, int done, int total) {
@@ -614,228 +914,89 @@ static void prep_start(void) {
     if (pthread_create(&t, NULL, prep_page_work, NULL) == 0) pthread_detach(t);
     else { vk_prepare_skip_this_start(); g_prep = PREP_DONE; }
 }
-static void prep_card(float scale, ImFont *big, ImVec2 c0, float cardw, float cardh, float pad) {
-    float w = fminf(cardw - 2 * pad, 760 * scale);
-    ImVec2 p0(c0.x + (cardw - w) * 0.5f, c0.y + cardh * 0.24f);
-    ImGui::SetCursorScreenPos(p0);
-    ImGui::BeginGroup();
-    ImGui::PushTextWrapPos(p0.x + w);
-    ImGui::PushFont(big);
-    ImGui::TextUnformatted(tr(g_prep.load() == PREP_ASK ? "Compile the shaders now?" : "Compiling the shaders"));
-    ImGui::PopFont();
-    ImGui::Dummy(ImVec2(0, 8 * scale));
+static void prep_card(float scale) {
+    ImGuiIO &io = ImGui::GetIO();
+    float u = ov_unit(), padx = 28 * scale;  // (the header's margin: config_page)
+    ImVec2 area = page_area(scale, u, ImGui::GetCursorPosY() + 14 * u, padx, false);
+    ImGui::SetCursorPos(ImVec2(padx, ImGui::GetCursorPosY() + 14 * u));
+    ImGui::BeginChild("##prep", area, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoScrollbar);
+    static const char *const why = "The game's shaders are turned into ones your GPU runs, once, before playing. Without it they "
+                                   "are made the first time each one is needed, which shows as short stutters for a while. "
+                                   "It takes a few minutes and is only needed again after an update "
+                                   "that changes them, or when you ask for it in the menu.";
+    static int shown = -1;
+    focus_on_change(&shown, g_prep.load());
     if (g_prep.load() == PREP_ASK) {
-        ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
-        ImGui::TextWrapped("%s", tr("The game's shaders are turned into ones your GPU runs, once, before playing. Without it they "
-                           "are made the first time each one is needed, which shows as short stutters for a while. "
-                           "It takes a few minutes and is only needed again after an update "
-                           "that changes them, or when you ask for it in the menu."));
-        ImGui::PopStyleColor();
-        ImGui::Dummy(ImVec2(0, 18 * scale));
-        if (accent_button("Compile now", scale)) { g_prep_stay = false; prep_start(); }
-        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(-1);
-        ImGui::SameLine(0, 16 * scale);
-        if (accent_button("Compile, play later", scale)) { g_prep_stay = true; prep_start(); }
-        ImGui::SameLine(0, 16 * scale);
-        if (accent_button("Later", scale)) { g_prep_stay = false; vk_prepare_skip_this_start(); g_prep = PREP_DONE; }
+        opt_begin("##prep-ask", scale);
+        opt_section("Compile the shaders now?");
+        if (opt_button("Compile now", why)) prep_start();
+        if (opt_button("Later", "Starts without compiling. The shaders are made while you play, which shows as short stutters, and you are asked again at the next start.")) {
+            vk_prepare_skip_this_start(); g_prep = PREP_DONE;
+        }
+        opt_end();
     } else {
         int ph = g_prep_phase.load(), d = g_prep_done.load(), n = g_prep_total.load();
         uint64_t now = SDL_GetTicksNS();
         if (ph != g_prep_last_phase) g_prep_last_phase = ph, g_prep_phase_t0 = now;
         static const char *const steps[] = {"Step 1 of 3: translating the game's shaders", "Step 2 of 3: compiling them for your GPU",
                                             "Step 3 of 3: compiling the recorded pipelines"};
-        ImGui::TextUnformatted(tr(steps[ph >= 0 && ph <= 2 ? ph : 1]));
         float f = n > 0 ? (float)d / (float)n : 0;
-        ImGui::Dummy(ImVec2(0, 6 * scale));
-        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, kAccentV);
-        char ov[64];
-        snprintf(ov, sizeof ov, n > 0 ? "%d / %d" : tr("finding the game's shaders..."), d, n);
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * scale, 8 * scale));
-        ImGui::ProgressBar(f, ImVec2(w, 0), ov);
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor();
         double el = (now - g_prep_t0) / 1e9, pel = (now - g_prep_phase_t0) / 1e9;
-        char t[128];
+        char count[64], t[160], line[360];
+        if (n > 0) snprintf(count, sizeof count, "%d / %d", d, n);
+        else snprintf(count, sizeof count, "%s", tr("finding the game's shaders..."));
         if (f > 0.02f && pel > 3) {
             double left = pel / f - pel;
-            snprintf(t, sizeof t, "%d:%02d so far, about %d:%02d left in this step", (int)el / 60, (int)el % 60, (int)left / 60, (int)left % 60);
-        } else snprintf(t, sizeof t, "%d:%02d so far", (int)el / 60, (int)el % 60);
-        ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
-        ImGui::TextUnformatted(t);
-        ImGui::PopStyleColor();
-        ImGui::Dummy(ImVec2(0, 18 * scale));
-        if (accent_button(g_prep_stay ? "Stop" : "Stop and play", scale)) g_prep_cancel = 1;
-        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(-1);
-        ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
-        ImGui::TextWrapped("%s", tr(g_prep_stay ? "What is compiled so far is kept; the rest is made while you play. "
-                                                  "When it is done you are back on the start page."
-                                                : "What is compiled so far is kept; the rest is made while you play."));
-        ImGui::PopStyleColor();
+            snprintf(t, sizeof t, tr("%d:%02d so far, about %d:%02d left in this step"), (int)el / 60, (int)el % 60, (int)left / 60, (int)left % 60);
+        } else snprintf(t, sizeof t, tr("%d:%02d so far"), (int)el / 60, (int)el % 60);
+        snprintf(line, sizeof line, "%s   %s   %s", tr(steps[ph >= 0 && ph <= 2 ? ph : 1]), count, t);
+        progress_block(area.x, tr("Compiling the shaders"), f, line, NULL);
+        opt_begin("##prep-run", scale);  // (Stop as a row: its description - what stays - on the right)
+        if (opt_button("Stop and play", "What is compiled so far is kept; the rest is made while you play."))
+            g_prep_cancel = 1;
+        opt_end();
     }
-    ImGui::PopTextWrapPos();
-    ImGui::EndGroup();
+    ImGui::EndChild();
+    page_hints(scale);
+    (void)io;
 }
 #endif
 
-// The start page (0.4.1, owner 2026-11-17: the start option "awkward to use and to start the game"; "modern, more
-// controller and mouse and keyboard friendly"). Home first: the name, a large red Play with the cursor on it, Settings
-// and Exit under it, whether this page shows at start, and the settings that matter most at a glance. Settings: the
-// menu's own sidebar and pages, with Play and Back at the bottom. Start (or Enter on Home) plays from either view.
 bool menu_sidebar_focused(void);
 void menu_focus_sidebar(void);
 void menu_hint_bar(float scale, int mode);
 float menu_hint_bar_height(float scale);
-// The last session's crash (2026-11-19), at the next start: its reason, and the report's text copied or its file shown
-// for a bug report (on Linux the crash's own box can't have buttons, so this is where they are)
+// The last session's crash (2026-11-19), at the next start, once: its reason, and the report's text copied or its
+// file shown for a bug report (on Linux the crash's own box can't have buttons, so this is where they are)
 static char g_crash_path[1200], g_crash_reason[256];
 static bool g_crash_notice;
-static bool g_videos_missing;  // this install has no game videos (#124): they show black; the Home view says so
 static int g_crash_action;  // 1 copied (see diagnostics_copy_status), 2 shown, 3 not shown
-static void crash_notice(float scale, float w) {
-    if (!g_crash_notice) return;
+static void crash_page(float scale) {
+    static int shown = -1;
+    pg_page_changed(&shown, 1);
+    float u = ov_unit(), padx, w;
+    pg_column(&padx, &w);
+    float cx = padx + w * 0.5f, y = 98 * u;
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    ImVec2 p0 = ImGui::GetCursorScreenPos();
-    float in = 20 * scale;
-    dl->ChannelsSplit(2);
-    dl->ChannelsSetCurrent(1);
-    ImGui::SetCursorScreenPos(ImVec2(p0.x + in, p0.y + in * 0.8f));
-    ImGui::BeginGroup();
-    ImGui::PushTextWrapPos(p0.x + w - in);
-    ImGui::TextColored(kAccentV, "%s", tr("THE GAME CRASHED LAST TIME"));
-    ImGui::TextWrapped("%s", g_crash_reason);
-    ImGui::Dummy(ImVec2(0, 4 * scale));
-    if (small_button("Copy report text", scale)) g_crash_action = diagnostics_copy_report(g_crash_path) ? 1 : -1;
-    ImGui::SameLine();
-    if (small_button("Show report file", scale)) g_crash_action = diagnostics_show_report(g_crash_path) ? 2 : 3;
-    ImGui::SameLine();
-    bool dismiss = small_button("Dismiss", scale);
+    pg_center(dl, cx, y, 26 * u, kWhiteCol, tr("The game closed unexpectedly last time"));
+    y += 40 * u;
+    y += pg_wrap(dl, ImVec2(padx + w * 0.1f, y), w * 0.8f, 13 * u, kBodyCol, g_crash_reason, true) + 20 * u;
+    if (pg_button("Continue to the game", ImVec2(padx, y), w, true)) g_config_result = 1;
+    y += 36 * u + 26 * u;
     const char *a = strrchr(g_crash_path, '/'), *b = strrchr(g_crash_path, '\\');
     const char *name = a > b ? a + 1 : b ? b + 1 : g_crash_path;
-    char status[1400];
     int copy = diagnostics_copy_status();
-    if (g_crash_action == 1 && copy > 0) snprintf(status, sizeof status, "%s", tr("Copied: paste it into the bug report (Ctrl+V)."));
-    else if (g_crash_action == 1 && copy == 0) snprintf(status, sizeof status, "%s", tr("Copying..."));
-    else if (g_crash_action == 1 || g_crash_action == -1)
-        snprintf(status, sizeof status, "%s %s", tr("Could not copy. Attach the file instead:"), g_crash_path);
-    else if (g_crash_action == 2) snprintf(status, sizeof status, "%s %s", tr("Its folder is open: attach the file"), name);
-    else if (g_crash_action == 3) snprintf(status, sizeof status, "%s %s", tr("The report file:"), g_crash_path);
-    else snprintf(status, sizeof status, "%s", tr("To report it: copy the report's text and paste it into the bug report, or "
-                                                 "attach the file."));
-    ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
-    ImGui::TextWrapped("%s", status);
-    ImGui::PopStyleColor();
-    ImGui::PopTextWrapPos();
-    ImGui::EndGroup();
-    float y1 = ImGui::GetItemRectMax().y + in * 0.8f;
-    dl->ChannelsSetCurrent(0);
-    dl->AddRectFilled(p0, ImVec2(p0.x + w, y1), theme_u32(kSidebarV), 14 * scale);
-    dl->AddRect(p0, ImVec2(p0.x + w, y1), theme_u32(kAccentV, 0.6f), 14 * scale, 0, fmaxf(1, 1.5f * scale));
-    dl->ChannelsMerge();
-    ImGui::SetCursorScreenPos(ImVec2(p0.x, y1 + 14 * scale));
-    ImGui::Dummy(ImVec2(w, 0));
-    if (dismiss) g_crash_notice = false;
+    const char *cs = g_crash_action == 1 ? (copy > 0 ? "Copied: paste it into the bug report (Ctrl+V)." : copy == 0 ? "Copying..." : "Could not copy it. Attach the file instead.")
+                   : g_crash_action == -1 ? "Could not copy it. Attach the file instead." : "To report it: paste its text into the bug report.";
+    if (pg_card("copy", ImVec2(padx, y), w, g_crash_action == 1 && copy > 0 ? IC_CHECK : IC_PLUS, kGoldCol, tr("Copy the crash report"), tr(cs), tr("Copy")))
+        g_crash_action = diagnostics_copy_report(g_crash_path) ? 1 : -1;
+    y += (kCardH + 9) * u;
+    if (pg_card("show", ImVec2(padx, y), w, IC_FOLDER, kGoldCol, tr("Show the report file"), g_crash_action == 3 ? g_crash_path : name, tr("Open")))
+        g_crash_action = diagnostics_show_report(g_crash_path) ? 2 : 3;
+    pg_footer(scale, 28 * scale, 3);
 }
 
-static bool g_cfg_settings;      // the Settings view (else Home)
-static int g_cfg_focus = 1;      // put the cursor on Play (1) / Settings (2) next frame; 0: leave it
-static void home_view(float scale, ImFont *big, ImVec2 c0, float cardw, float cardh, float pad) {
-    float hint_h = menu_hint_bar_height(scale);
-    float colw = fminf(560 * scale, cardw * 0.42f), bw = colw;
-    float bh = ImGui::GetFontSize() + 2 * 14 * scale;
-    // the left column: the buttons, centred in the card's height
-    float stack = bh * 1.35f + 2 * (bh + 14 * scale) + 70 * scale;
-#ifndef __APPLE__
-    if (g_prep_due_home) stack += bh + 14 * scale + ImGui::GetFontSize() * 2.6f;
-#endif
-    if (g_videos_missing) stack += ImGui::GetFontSize() * 3.6f;
-    float y0 = c0.y + fmaxf(pad * 3.2f, (cardh - stack) * 0.5f);
-    ImGui::SetCursorScreenPos(ImVec2(c0.x + pad * 1.6f, y0));
-    ImGui::BeginGroup();
-    ImGui::PushFont(big);
-    if (accent_button("Play", scale, true, ImVec2(bw, bh * 1.35f))) g_config_result = 1;
-    ImGui::PopFont();
-    if (g_cfg_focus == 1) { ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow()); ImGui::SetNavCursorVisible(true); g_cfg_focus = 0; }
-    ImGui::Dummy(ImVec2(0, 6 * scale));
-#ifndef __APPLE__
-    if (g_prep_due_home) {  // (compiles, then this page again: Play starts at once)
-        if (plain_button("Compile shaders now", scale, ImVec2(bw, bh))) { g_prep_stay = true; prep_start(); }
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + bw);
-        ImGui::TextColored(kTextDimV, "%s", tr("The shaders need compiling (a new install or an update that changed them). "
-                                               "Do it now and play later, or press Play and choose then."));
-        ImGui::PopTextWrapPos();
-        ImGui::Dummy(ImVec2(0, 6 * scale));
-    }
-#endif
-    if (g_videos_missing) {
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + bw);
-        ImGui::TextColored(kTextDimV, "%s", tr("This install has none of the game's videos: they show black. To get them "
-                                               "back, delete the extracted folder and start again with your game files."));
-        ImGui::PopTextWrapPos();
-        ImGui::Dummy(ImVec2(0, 6 * scale));
-    }
-    if (plain_button("Settings", scale, ImVec2(bw, bh))) { g_cfg_settings = true; menu_focus_sidebar(); }
-    if (g_cfg_focus == 2) { ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow()); ImGui::SetNavCursorVisible(true); g_cfg_focus = 0; }
-    if (plain_button("Exit", scale, ImVec2(bw, bh))) g_config_result = 2;
-    ImGui::Dummy(ImVec2(0, 10 * scale));
-    ImGui::PushStyleColor(ImGuiCol_CheckMark, kTextV);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, kSurfaceV);
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, kAccentV);
-    ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
-    if (ImGui::Checkbox(tr("Show this screen at every start"), &g_settings.config_at_start)) settings_save();
-    ImGui::PopStyleColor(4);
-    ImGui::EndGroup();
-
-    // the right column: the settings that matter most, at a glance (Settings changes them)
-    float rx = c0.x + pad * 1.6f + colw + pad * 2.2f, rw = c0.x + cardw - pad * 1.6f - rx;
-    if (rw > 260 * scale) {
-        ImGui::SetCursorScreenPos(ImVec2(rx, g_crash_notice ? fminf(y0, c0.y + pad * 3.2f) : y0));
-        ImGui::BeginGroup();
-        crash_notice(scale, rw);
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        ImVec2 b0 = ImGui::GetCursorScreenPos();
-        float lh = ImGui::GetFontSize() * 1.75f;
-        static const char *const modes[] = {"Windowed", "Borderless", "Exclusive fullscreen"};
-        static const char *const aas[] = {"Off", "SMAA", "FXAA"};
-        static const char *const warm[] = {"Auto", "Normal", "Long"};
-        char fps[32], up[64];
-        snprintf(fps, sizeof fps, "%d FPS", settings_game_hz());
-        static const char *const tech[TEMPORAL_BACKEND_COUNT] = {"NVIDIA DLSS", "AMD FSR 3.1", "AMD FSR 4", "Intel XeSS", "AMD FSR 2"};
-        int tb = g_settings.temporal_backend;
-        snprintf(up, sizeof up, "%s", g_settings.temporal_off || tb < 0 || tb >= TEMPORAL_BACKEND_COUNT ? tr("Off") : tech[tb]);
-        struct { const char *k; const char *v; } rows[] = {
-            {"Display mode", tr(modes[g_settings.window_mode >= 0 && g_settings.window_mode < 3 ? g_settings.window_mode : 1])},
-            {"Frame rate", fps},
-            {"Upscale method", up},
-            {"Anti-aliasing", tr(aas[g_settings.antialias >= 0 && g_settings.antialias < 3 ? g_settings.antialias : 0])},
-            {"Warm-up at start", tr(warm[g_settings.warmup >= 0 && g_settings.warmup < 3 ? g_settings.warmup : 0])},
-        };
-        int n = (int)(sizeof rows / sizeof *rows);
-        float boxh = 30 * scale + ImGui::GetFontSize() * 1.6f + n * lh + lh * 0.6f + 20 * scale;
-        dl->AddRectFilled(b0, ImVec2(b0.x + rw, b0.y + boxh), theme_u32(kSidebarV), 14 * scale);
-        dl->AddRect(b0, ImVec2(b0.x + rw, b0.y + boxh), theme_u32(kLineV), 14 * scale, 0, fmaxf(1, scale));
-        ImGui::SetCursorScreenPos(ImVec2(b0.x + 24 * scale, b0.y + 20 * scale));
-        ImGui::TextColored(kTextDimV, "%s", tr("YOUR SETTINGS"));
-        ImGui::Dummy(ImVec2(0, 4 * scale));
-        for (int i = 0; i < n; i++) {
-            ImGui::SetCursorScreenPos(ImVec2(b0.x + 24 * scale, ImGui::GetCursorScreenPos().y));
-            ImVec2 p = ImGui::GetCursorScreenPos();
-            dl->AddText(p, kTextDim, tr(rows[i].k));
-            ImVec2 vs = ImGui::CalcTextSize(rows[i].v);
-            dl->AddText(ImVec2(b0.x + rw - 24 * scale - vs.x, p.y), kText, rows[i].v);
-            ImGui::Dummy(ImVec2(rw - 48 * scale, lh));
-        }
-        ImGui::SetCursorScreenPos(ImVec2(b0.x, b0.y + boxh + 14 * scale));
-        ImGui::EndGroup();
-    }
-    ImGui::SetCursorScreenPos(ImVec2(c0.x + pad, c0.y + cardh - hint_h - pad * 0.6f));
-    ImGui::BeginGroup();
-    ImGui::PushItemWidth(cardw - 2 * pad);
-    menu_hint_bar(scale, 2);
-    ImGui::PopItemWidth();
-    ImGui::EndGroup();
-}
-
-// The configuration program (--configure: Captain Toad Configuration.exe): this page's Settings view alone, no game
+// The configuration program (--configure: Captain Toad Configuration.exe): the menu's settings alone, no game
 static bool g_configure;
 // Restore defaults (#173): a confirmation, then settings.c settings_restore_switch (the old file kept as a backup)
 static int g_restore_dialog;     // 0 none, 1 asking
@@ -883,49 +1044,35 @@ static void config_page(float scale, ImFont *font, ImFont *big) {
     ImGui::Begin("##config", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                        ImGuiWindowFlags_NoBackground);
     ImGui::PushFont(font);
-    // (owner 2026-11-20: the start page fills the screen in pitch black, as the menu in game;
-    // the animated pixel-art backdrop stays for the installation page only - setup_page)
     float pad = 28 * scale;
     float cardw = io.DisplaySize.x, cardh = io.DisplaySize.y;
     ImVec2 c0(0, 0);
     ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, theme_u32(kPanelV));
-    // the header: the pipe, the name and the version; in Settings, "Settings" after it
-    ImGui::SetCursorPos(ImVec2(c0.x + pad, c0.y + pad * 0.8f));
-    ImGui::BeginGroup();
-    ImGui::PushFont(big);
-    {
-        float lh = ImGui::GetFontSize(), sz = lh * 1.15f;
-        ImVec2 lp = ImGui::GetCursorScreenPos();
-        theme_logo(ImGui::GetWindowDrawList(), ImVec2(lp.x, lp.y + lh * 0.5f - sz * 0.55f), sz, IM_COL32(59, 196, 90, 255), 0);
-        ImGui::Dummy(ImVec2(sz, lh));
-        ImGui::SameLine(0, lh * 0.4f);
-        ImGui::TextUnformatted(g_configure ? "Captain Toad Configuration" : g_cfg_settings ? tr("Settings") : "Captain Toad PC Recomp");
+    // the header: the name and the version (the game installed); in Settings, "Settings" after it
+    static const char *ver = loader_peek_version("extracted/exefs/main");  // (which game is installed: runtime/loader.c)
+    bool crash = !g_configure;
+#ifndef __APPLE__
+    if (g_prep.load() == PREP_ASK || g_prep.load() == PREP_RUN) crash = false;
+#endif
+    if (crash) pg_header(pad, ver);
+    else {
+        ImGui::SetCursorPos(ImVec2(c0.x + pad, c0.y + pad * 0.8f));
+        ImGui::BeginGroup();
+        page_header(cardw - 2 * pad, ver);
+        ImGui::EndGroup();
     }
-    ImGui::PopFont();
-    ImGui::SameLine(0, 14 * scale);
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8 * scale);
-    ImGui::TextColored(kTextDimV, "%s %s", tr("Version"), APP_VERSION);
-    {   // which game is installed (runtime/loader.c, from main's build id)
-        static const char *ver = loader_peek_version("extracted/exefs/main");
-        if (ver) {
-            ImGui::SameLine(0, 18 * scale);
-            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8 * scale);  // (on the version's line)
-            ImGui::TextColored(kTextDimV, "%s %s", tr("Game"), ver);
-        }
-    }
-    ImGui::EndGroup();
 #ifndef __APPLE__
     if (g_prep.load() == PREP_ASK || g_prep.load() == PREP_RUN) {  // (the shader preparation: this card only)
-        prep_card(scale, big, c0, cardw, cardh, pad);
+        prep_card(scale);
         ImGui::PopFont();
         ImGui::End();
         return;
     }
 #endif
-    bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
-    if (!g_cfg_settings) {
-        home_view(scale, big, c0, cardw, cardh, pad);
-    } else {
+    if (!g_configure) {
+        crash_page(scale);
+    } else {  // (the configuration program: the settings, saved and closed; no game)
+        bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
         float footer = ImGui::GetFontSize() + 2 * 14 * scale + menu_hint_bar_height(scale) + 30 * scale +
                        (g_restore_note[0] ? ImGui::GetFontSize() + 8 * scale : 0);
         float top = ImGui::GetCursorPosY() + 10 * scale;
@@ -934,15 +1081,9 @@ static void config_page(float scale, ImFont *font, ImFont *big) {
                           ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NavFlattened);
         menu_tabs_draw(scale, font, big, false, NULL);
         ImGui::EndChild();
-        // the footer: Play and Back, then the hint bar
+        // the footer: its buttons, then the hint bar
         ImGui::SetCursorPos(ImVec2(c0.x + pad, c0.y + cardh - footer + 8 * scale));
-        if (g_configure) {  // (the configuration program: saved and closed; no game, no Home)
-            if (accent_button("Save and close", scale)) g_config_result = 2;
-        } else {
-            if (accent_button("Play", scale)) g_config_result = 1;
-            ImGui::SameLine(0, 14 * scale);
-            if (plain_button("Back", scale)) { g_cfg_settings = false; g_cfg_focus = 2; }
-        }
+        if (accent_button("Save and close", scale)) g_config_result = 2;
         ImGui::SameLine(0, 14 * scale);
         if (plain_button("Restore defaults", scale)) g_restore_dialog = 1, g_restore_note[0] = 0;
         restore_dialog(scale);
@@ -954,13 +1095,10 @@ static void config_page(float scale, ImFont *font, ImFont *big) {
         ImGui::BeginGroup();
         menu_hint_bar(scale, 1);
         ImGui::EndGroup();
-        // B / Esc: in a page, back to the sidebar; on the sidebar, back to Home
-        if (!any_popup && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+        // B / Esc: in a page, back to the sidebar
+        if (!any_popup && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
             if (!menu_sidebar_focused() && ImGui::GetCurrentContext()->NavCursorVisible) menu_focus_sidebar();
-            else if (!g_configure) { g_cfg_settings = false; g_cfg_focus = 2; }
-        }
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false) && !g_configure) g_config_result = 1;
     ImGui::PopFont();
     ImGui::End();
 }
@@ -997,6 +1135,19 @@ static void page_frame(SDL_Window *w, const char *shot) {
 #endif
 }
 
+// SDL sends a controller's buttons only once it is opened: the game's input (input.c) opens them later, so these pages do
+// (owner 2026-11-16: they answered only mouse and keyboard). input.c finds them open and takes them over.
+static void pads_open(void) {
+    SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    for (int i = 0; ids && i < n; i++) SDL_OpenGamepad(ids[i]);
+    SDL_free(ids);
+}
+static void pad_added(const SDL_Event &e) {
+    if (e.type == SDL_EVENT_GAMEPAD_ADDED && !SDL_GetGamepadFromID(e.gdevice.which)) SDL_OpenGamepad(e.gdevice.which);
+}
+
 bool config_run(void) {
     // (test runs and --play: straight into the game)
     const char *skip_vars[] = {"CTOAD_NO_CONFIG", "CTOAD_INPUT", "CTOAD_HOST_INPUT", "CTOAD_WARP", "CTOAD_HIDDEN",
@@ -1019,19 +1170,13 @@ bool config_run(void) {
             LOG("[config] page skipped: %s is set%s\n", v, v == skip_vars[0] ? " (or --play)" : "");
             return true;
         }
-    // (the settings file read first: its "Show this screen at every start" was checked before ui_window_init read the
-    // file, so the default - shown - always won and unticking it did nothing, on every platform: issue #74, owner's
-    // handheld PC 2026-11-16)
     settings_load();
-    const char *force = getenv("CTOAD_CONFIG");  // (1: shown even when turned off; 0: never)
 #ifndef __APPLE__
-    bool prep_due = vk_prepare_due();  // (shown for that even when the page is turned off: no window of its own)
+    bool prep_due = vk_prepare_due() || getenv("CTOAD_PREP_PAGE_TEST");  // (no window of its own: asked here)
 #else
     bool prep_due = false;
 #endif
-    LOG("[config] show at start %d, shaders to prepare %d%s\n", g_settings.config_at_start, prep_due,
-        force ? " (CTOAD_CONFIG)" : "");
-    {   // the last session crashed (its notice not shown yet): this page shows once for it, even when turned off
+    {   // the last session crashed (its notice not shown yet): shown once
         bool seen = true;
         g_crash_notice = diagnostics_last_crash_info(g_crash_path, sizeof g_crash_path, g_crash_reason, sizeof g_crash_reason,
                                                      &seen) && !seen;
@@ -1040,54 +1185,34 @@ bool config_run(void) {
             diagnostics_last_crash_seen();
         }
     }
-    // (an install set up from a game folder without MovieData, before setup asked for it - #124)
-    g_videos_missing = setup_ready("extracted") && !is_dir("extracted/romfs/MovieData");
-    if (g_videos_missing) LOG("[config] this install has no game videos (extracted/romfs/MovieData): they show black\n");
-    if (force ? atoi(force) == 0 : !g_settings.config_at_start && !prep_due && !g_crash_notice) {
-        LOG("[config] page not shown (%s)\n", force ? "CTOAD_CONFIG=0" : "turned off, nothing to ask");
+    if (!prep_due && !g_crash_notice) {
+        LOG("[config] nothing to ask: straight into the game\n");
         return true;
     }
     ui_window_init();
 #ifndef __APPLE__
-    // (only the settings' shader variants due - a few seconds, device.c VARIANTS_MARK: no question, made right away;
-    // then the game, or back to this page when it is shown at every start)
-    bool variants_only = prep_due && vk_prepare_variants_only();
-    if (prep_due && !g_settings.config_at_start && !variants_only) g_prep = PREP_ASK;  // (straight to the question)
-    if (play_prep) { g_prep_stay = false; prep_start(); }  // (--play: no question, compiled, then the game)
-    else if (variants_only) { g_prep_stay = g_settings.config_at_start; prep_start(); }
-#ifndef __APPLE__
-    g_prep_due_home = prep_due;
-#endif
+    // --play, or only the settings' shader variants due (a few seconds, device.c VARIANTS_MARK): no question, made right
+    // away, then the game
+    bool prep_now = play_prep || (prep_due && vk_prepare_variants_only());
+    auto prep_begin = [&] { if (prep_now) prep_start(); else g_prep = PREP_ASK; };
+    if (prep_due && !g_crash_notice) prep_begin();
 #endif
     SDL_Window *w = ui_window();
-    LOG("[config] the configuration page before the game\n");
+    LOG("[config] a page before the game: %s%s\n", g_crash_notice ? "the last crash " : "", prep_due ? "the shaders" : "");
     g_config_result = 0;
     g_config = true;
     menu_setup_mode(true);
-    static const char *shot = getenv("CTOAD_CONFIG_SHOT");  // (test) <frame>: the page as build/config.png, then Play
-    if (getenv("CTOAD_MENU_TAB")) { extern int g_tab_request_ext; g_tab_request_ext = atoi(getenv("CTOAD_MENU_TAB")); }  // (tests: that tab)
-    if (const char *v = getenv("CTOAD_CONFIG_VIEW"); v && !strcmp(v, "settings")) g_cfg_settings = true, g_cfg_focus = 0;  // (tests)
+    static const char *shot = getenv("CTOAD_CONFIG_SHOT");  // (test) <frame>: the page as build/config.png, then the game
     long frame = 0;
     int result = 0;
-    {   // controllers: SDL sends their buttons only for opened ones - the game's input (input.c) opens them later, so the
-        // page answered only mouse and keyboard (owner 2026-11-16). input.c finds them open and takes them over.
-        SDL_InitSubSystem(SDL_INIT_GAMEPAD);
-        switch2_start();  // (Switch 2 controllers over Bluetooth: runtime/switch2.h)
-        int n = 0;
-        SDL_JoystickID *ids = SDL_GetGamepads(&n);
-        for (int i = 0; ids && i < n; i++) SDL_OpenGamepad(ids[i]);
-        SDL_free(ids);
-    }
-    {   // the controller's cursor on the first tab, as the menu in game (Down: its first setting; Start plays)
-        extern void menu_tabs_focus(bool first_tab);
-        menu_tabs_focus(false);  // (the tab the page opens on)
-    }
+    pads_open();
+    switch2_start();  // (Switch 2 controllers over Bluetooth: runtime/switch2.h)
     while (!result) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) result = 2;
             else {
-                if (e.type == SDL_EVENT_GAMEPAD_ADDED && !SDL_GetGamepadFromID(e.gdevice.which)) SDL_OpenGamepad(e.gdevice.which);
+                pad_added(e);
                 menu_handle_event(&e);
             }
         }
@@ -1104,32 +1229,6 @@ bool config_run(void) {
             next = (next > now && next - now < 100000000ull ? next : now) + 16666667ull;
         }
         frame++;
-        {   // CTOAD_CONFIG_PAD_TEST=1 (tests): a virtual controller appears at frame 30, moves down twice (90, 110: the
-            // menu's cursor, build/config_pad.png at 150) and presses Start at 180 (Play)
-            static int pad_test = -1;
-            if (pad_test < 0) pad_test = getenv("CTOAD_CONFIG_PAD_TEST") != NULL;
-            static SDL_Joystick *vj;
-            if (pad_test && frame == 30) {
-                SDL_VirtualJoystickDesc d;
-                SDL_INIT_INTERFACE(&d);
-                d.type = SDL_JOYSTICK_TYPE_GAMEPAD, d.naxes = 6, d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT, d.name = "test pad";
-                vj = SDL_OpenJoystick(SDL_AttachVirtualJoystick(&d));
-                LOG("[config] test controller %s\n", vj ? "attached" : SDL_GetError());
-            }
-            // (=quit, with CTOAD_CONFIG_VIEW=settings CTOAD_MENU_TAB=9: down to Quit to Desktop at 90, A at 130,
-            // build/config_quit.png at 160 - its confirmation - then Right and A at 200 / 240: the page closes, #133)
-            static int quit_test = -1;
-            if (quit_test < 0) quit_test = pad_test && !strcmp(getenv("CTOAD_CONFIG_PAD_TEST"), "quit");
-            int b = quit_test ? (frame == 90 ? SDL_GAMEPAD_BUTTON_DPAD_DOWN : frame == 130 || frame == 240 ? SDL_GAMEPAD_BUTTON_SOUTH :
-                                 frame == 200 ? SDL_GAMEPAD_BUTTON_DPAD_RIGHT : -1)
-                              : frame == 90 || frame == 110 ? SDL_GAMEPAD_BUTTON_DPAD_DOWN : frame == 180 ? SDL_GAMEPAD_BUTTON_START : -1;
-            if (vj && b >= 0) SDL_SetJoystickVirtualButton(vj, b, true);
-            if (vj && (frame == 95 || frame == 115 || frame == 135 || frame == 185 || frame == 205 || frame == 245)) {
-                for (int k = 0; k < SDL_GAMEPAD_BUTTON_COUNT; k++) SDL_SetJoystickVirtualButton(vj, k, false);
-            }
-            if (pad_test && frame == 150 && !quit_test) { page_frame(w, "build/config_pad.png"); continue; }
-            if (quit_test && frame == 160) { page_frame(w, "build/config_quit.png"); continue; }
-        }
         bool s = shot && frame == atol(shot);
 #ifndef __APPLE__
         // CTOAD_PREP_PAGE_TEST=1 (tests): the question at frame 60 (build/prep_ask.png), Compile now at 90, the progress
@@ -1138,13 +1237,10 @@ bool config_run(void) {
         static const char *pt = getenv("CTOAD_PREP_PAGE_TEST");
         const char *pshot = NULL;
         if (pt && !strcmp(pt, "play")) {
-            if (frame == 30 && g_prep.load() == PREP_NONE) g_prep = PREP_ASK;
-            if (frame == 90 && g_prep.load() == PREP_ASK) { g_prep_stay = false; prep_start(); }
+            if (frame == 90 && g_prep.load() == PREP_ASK) prep_start();
         } else if (pt) {
-            if (frame == 30 && g_prep.load() == PREP_NONE) g_prep = PREP_ASK;
             if (frame == 60) pshot = "build/prep_ask.png";
-            if (frame == 90 && g_prep.load() == PREP_ASK) { g_prep_stay = !strcmp(pt, "stay"); prep_start(); }
-            if (!strcmp(pt, "stay") && frame > 901 && g_prep.load() == PREP_NONE) { pshot = "build/prep_back.png"; result = 2; }
+            if (frame == 90 && g_prep.load() == PREP_ASK) prep_start();
             if (frame == 900) pshot = "build/prep_run.png";
             if (frame == 901) g_prep_cancel = 1;
         }
@@ -1154,17 +1250,11 @@ bool config_run(void) {
         if (s) result = 1;
         if (!result) result = g_config_result.exchange(0);
 #ifndef __APPLE__
-        // Play with a preparation due: the question first (the shot test: straight on)
-        if (result == 1 && !s && g_prep.load() == PREP_NONE && vk_prepare_due()) { g_prep = PREP_ASK; result = 0; }
+        // on from the crash notice with a preparation due: that first (the shot test: straight on)
+        if (result == 1 && !s && g_prep.load() == PREP_NONE && prep_due) { prep_begin(); result = 0; }
         static bool quit_after;  // (closed while compiling: it stops first, then the program exits)
         if (g_prep.load() == PREP_RUN && result == 2) { g_prep_cancel = 1; quit_after = true; result = 0; }
-        if (g_prep.load() == PREP_DONE && !result) {
-            if (g_prep_stay && !quit_after) {  // (compiled, not played: the start page again, Play starts the game)
-                g_prep_stay = false, g_prep = PREP_NONE, g_cfg_settings = false, g_cfg_focus = 1;
-                g_prep_due_home = g_prep_code.load() != 0;  // (stopped: still due, the button stays)
-                LOG("[config] shader compilation ended (code %d); back on the start page (play later)\n", g_prep_code.load());
-            } else result = quit_after ? 2 : 1;
-        }
+        if (g_prep.load() == PREP_DONE && !result) result = quit_after ? 2 : 1;
 #endif
     }
 #ifndef __APPLE__
@@ -1178,6 +1268,127 @@ bool config_run(void) {
     return result == 1;
 }
 
+// ---- the installer's steps (the folder, the confirmation, the work, done), each drawn from y over the width w
+ImFont *menu_font_digits(void);  // (menu.mm: the big percentage's)
+static void step_game(float x, float y, float w, int ck, const GameCheck &c, const std::string &game) {
+    float u = ov_unit(), cx = x + w * 0.5f;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    if (ck == CK_BAD) {  // (a folder dropped on this page is checked at once too)
+        y += pg_message(ImVec2(x, y), w, tr(c.head.c_str()), tr(c.hint.c_str())) + 16 * u;
+        if (pg_button("Choose another folder", ImVec2(x, y), w, true)) forget_game();
+        char found[600];
+        if (!c.version.empty()) snprintf(found, sizeof found, "Captain Toad: Treasure Tracker, %s %s.", tr("version"), c.version.c_str());
+        else snprintf(found, sizeof found, tr("No usable game in %s"), fit(game, w * 0.28f).c_str());
+        const PgCol err[3] = {{"What we found", found, "", 0, false},
+                              {"What is needed", tr("Your own copy of the game, version 1.4.2, in a folder with exefs and romfs."), "", 0, false},
+                              {"Your files", tr("Nothing was changed. You can choose another folder at any time."), "", 0, false}};
+        pg_columns(ImVec2(x, y + (36 + 20) * u), w, err);
+        return;
+    }
+    float h = 150 * u;
+    ImVec2 a(x, y), b(x + w, y + h);
+    bool lit, busy = ck == CK_BUSY;
+    if (pg_item("drop", a, ImVec2(w, h), !busy, true, &lit)) g_want_dialog = DLG_GAME_FOLDER;
+    dl->AddRectFilled(a, b, ov_col(OV_ACCENT, lit ? 0.09f : 0.03f));
+    pg_dashed(dl, a, b, lit ? kGoldCol : ov_col(255, 255, 255, 0.3f), 1.5f * u, 4 * u);
+    pg_icon(dl, IC_FOLDER, ImVec2(cx, y + 50 * u), 38 * u, kGoldCol);
+    pg_center(dl, cx, y + 79 * u, 20 * u, kWhiteCol, tr(busy ? "Checking your game..." : "Drop your game's folder here"));
+    pg_center(dl, cx, y + 106 * u, 13 * u, kBodyCol, tr(busy ? "This takes a moment" : "or select to browse for it"));
+    const PgCol info[3] = {{"Which folder", tr("The one with your own copy of Captain Toad 1.4.2, with the folders exefs and romfs inside."), "", 0, false},
+                           {"What happens", tr("The game is checked, copied and prepared for your PC. Only once, and it takes several minutes."), "", 0, false},
+                           {"Your files", tr("They are only read on this PC. Nothing is changed or uploaded."), "", 0, false}};
+    pg_columns(ImVec2(x, y + h + 20 * u), w, info);
+}
+static void step_confirm(float x, float y, float w, const GameCheck &c, const std::string &game, const std::string &dest, const std::string &notice) {
+    float u = ov_unit(), cx = x + w * 0.5f, textw = w - 200 * u;
+    char t[200], line[400];
+    snprintf(t, sizeof t, "Captain Toad: Treasure Tracker %s", c.version.c_str());
+    if (pg_card("game", ImVec2(x, y), w, IC_CHECK, kGoldCol, t, fit(game, textw).c_str(), tr("Change"))) g_want_dialog = DLG_GAME_FOLDER;
+    y += (kCardH + 9) * u;
+    double have = free_gb(dest.c_str());
+    bool room = have < 0 || have >= c.need_gb;
+    if (!notice.empty()) snprintf(line, sizeof line, "%s", tr(notice.c_str()));
+    else if (have < 0) snprintf(line, sizeof line, tr("Needs %.0f GB. Your saves are kept here too."), ceil(c.need_gb));
+    else if (!room) snprintf(line, sizeof line, tr("Needs %.0f GB and only %.0f GB are free. Choose a folder on another drive."), ceil(c.need_gb), floor(have));
+    else snprintf(line, sizeof line, tr("Needs %.0f GB, %.0f GB are free. Your saves are kept here too."), ceil(c.need_gb), floor(have));
+    bool bad = !room || !notice.empty();
+    std::string where = std::string(tr("Installs to")) + " " + fit(dest, textw - 90 * u);
+    if (pg_card("dest", ImVec2(x, y), w, bad ? IC_CROSS : IC_FOLDER, bad ? kBadCol : kGoldCol, where.c_str(), line, tr("Change"), true, !room)) g_want_dialog = DLG_DEST;
+    y += (kCardH + 22) * u;
+    if (pg_button("Install", ImVec2(x, y), w, room, room)) g_want_install = true;
+    y += (36 + 14) * u;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    pg_center(dl, cx, y, 13 * u, kDimCol, tr("It takes several minutes and is done only once."));
+    pg_center(dl, cx, y + 19.5f * u, 13 * u, kDimCol, tr("You can keep using your PC."));
+}
+static void step_busy(float x, float y, float w) {
+    float u = ov_unit(), cx = x + w * 0.5f, f = fminf(1, g_frac.load()), secs = (float)((plat_now_ns() - g_t0) / 1e9);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    char pct[16], line[200];
+    snprintf(pct, sizeof pct, "%.0f%%", f * 100);
+    ImFont *big = menu_font_digits();
+    float fs = 64 * u;
+    dl->AddText(big, fs, ImVec2(cx - big->CalcTextSizeA(fs, FLT_MAX, 0, pct).x * 0.5f, y + 10 * u), kGoldCol, pct);
+    y += 10 * u + fs + 10 * u;
+    int left = f > 0.04f ? (int)ceil(secs * (1 - f) / f / 60) : 0;
+    if (g_code_only) snprintf(line, sizeof line, "%s", tr("Getting the game ready for this version. A few minutes, only once."));
+    else if (left > 0) snprintf(line, sizeof line, tr("About %d min left. You can keep using your PC."), left);
+    else snprintf(line, sizeof line, "%s", tr("You can keep using your PC."));
+    pg_center(dl, cx, y, 13 * u, kBodyCol, line);
+    y += (13 + 18) * u;
+    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + 6 * u), ov_col(255, 255, 255, 0.12f));
+    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w * f, y + 6 * u), kGoldCol);
+    y += (6 + 20) * u;
+    if (g_code_only) return;  // (one phase: the game code)
+    static const float end[] = {kBarData, kBarCode, 1};  // (the bar's phases: data_progress, code_progress, shader_progress)
+    static const char *const names[] = {"Game data", "Game code", "Graphics"};
+    static const char *const what[] = {"Copying the levels, music and textures", "Converting it for your PC",
+                                       "Preparing them for your graphics card, so the game doesn't stutter"};
+    PgCol c[3];
+    for (int i = 0; i < 3; i++) {
+        float from = i ? end[i - 1] : 0;
+        int st = f >= end[i] ? 2 : f >= from ? 1 : 0;
+        char n[16];
+        snprintf(n, sizeof n, "%.0f%%", (f - from) / (end[i] - from) * 100);
+        c[i] = {names[i], tr(what[i]), st == 2 ? tr("Done") : st ? n : tr("Waiting"), st == 2 ? IC_CHECK : st ? IC_RUN : IC_DOT, !st};
+    }
+    pg_columns(ImVec2(x, y), w, c);
+}
+static void step_failed(float x, float y, float w, const std::string &head, const std::string &hint) {
+    float u = ov_unit();
+    y += pg_message(ImVec2(x, y), w, tr(head.c_str()), tr(hint.c_str())) + 16 * u;
+    float gap = 8 * u, lw = (w - gap) / 3;
+    if (pg_button("Choose another folder", ImVec2(x, y), lw, true, false)) g_code_only = false, forget_game(), g_state = ST_IDLE;
+    if (pg_button("Try again", ImVec2(x + lw + gap, y), w - lw - gap, true)) g_want_retry = true;
+    y += (36 + 20) * u;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const PgCol c[3] = {{"How far it got", "", "", 0, false},
+                        {"If it happens again", tr("Report the problem with CaptainToadRecomp.log, from the install folder."), "", 0, false},
+                        {"Your files", tr("Your copy of the game was not changed."), "", 0, false}};
+    pg_columns(ImVec2(x, y), w, c, 21 * u + 3 * 18.75f * u);
+    static const char *const names[] = {"Game data", "Game code", "Graphics"};
+    for (int i = 0; i < 3; i++) {  // (the phases, as the progress page names them)
+        int st = i == g_fail_phase ? 0 : i < g_fail_phase && (i > 0 || g_data_done) ? 1 : 2;
+        char t[120];
+        snprintf(t, sizeof t, "%s: %s", tr(names[i]), tr(st == 0 ? "failed" : st == 1 ? "done" : "not started"));
+        float fs = 12.5f * u, ly = y + 21 * u + i * 18.75f * u + 3 * u;
+        dl->AddText(ImGui::GetFont(), fs, ImVec2(x, ly), ov_col(167, 169, 173), t);
+        pg_icon(dl, st == 0 ? IC_CROSS : st == 1 ? IC_CHECK : IC_DOT, ImVec2(x + pg_w(fs, t) + 12 * u, ly + fs * 0.55f), 12 * u,
+                st == 0 ? kBadCol : st == 1 ? kGoldCol : ov_col(125, 128, 135));
+    }
+}
+static void step_done(float x, float y, float w) {
+    float u = ov_unit(), cx = x + w * 0.5f;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    pg_center(dl, cx, y + 14 * u, 30 * u, kWhiteCol, tr("Ready to play"));
+    pg_center(dl, cx, y + 54 * u, 13 * u, kDimCol, tr("In the game, Esc opens the menu. On a controller, press its two middle buttons together."));
+    y += 88 * u;
+    if (pg_button("Play", ImVec2(x, y), w, true)) g_want_play = true;
+    y += (36 + 22) * u;
+    if (pg_card("folder", ImVec2(x, y), w, IC_FOLDER, kGoldCol, tr("Open the game's folder"), fit(rt_data_root(), w - 200 * u).c_str(), tr("Open")))
+        g_want_folder = true;
+}
+
 void setup_draw(float scale, void *font_v, void *font_big_v) {
     ImFont *font = (ImFont *)font_v, *big = (ImFont *)font_big_v;
     if (g_config.load()) { config_page(scale, font, big); return; }
@@ -1185,126 +1396,39 @@ void setup_draw(float scale, void *font_v, void *font_big_v) {
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
     ImGui::Begin("##setup", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                                      ImGuiWindowFlags_NoBackground);
+                                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PushFont(font);
-    backdrop_draw(ImGui::GetBackgroundDrawList(), ImVec2(0, 0), io.DisplaySize, ImGui::GetTime());
+    // the install page, in the in-game menu's look (owner 2026-12-09): black, the name over a hairline, the steps, then
+    // one thing at a time
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, theme_u32(kPanelV));
+    float u = ov_unit(), padx = 28 * scale, x, w;  // (padx: the header's and the footer's margin, the menu's)
+    pg_column(&x, &w);
+    pg_header(padx, NULL);
 
-    // the card
-    float cardw = fminf(io.DisplaySize.x - 2 * 28 * scale, 1040 * scale), pad = 40 * scale;
-    float colw = cardw - 2 * pad;
-    // as tall as its content was last frame (at this scale), at most the window minus a margin: the rest scrolls
-    static float content_h;  // (unscaled)
-    float cardh = fminf(io.DisplaySize.y - 2 * 28 * scale, content_h > 0 ? content_h * scale + pad * 1.5f : 820 * scale);
-    ImVec2 c0((io.DisplaySize.x - cardw) * 0.5f, (io.DisplaySize.y - cardh) * 0.42f);
-    ImDrawList *bg = ImGui::GetWindowDrawList();
-    bg->AddRectFilled(ImVec2(c0.x + 6 * scale, c0.y + 8 * scale), ImVec2(c0.x + cardw + 6 * scale, c0.y + cardh + 8 * scale),
-                      IM_COL32(0, 0, 0, 90), 14 * scale);
-    bg->AddRectFilled(c0, ImVec2(c0.x + cardw, c0.y + cardh), theme_u32(kPanelV), 14 * scale);
-    bg->AddRect(c0, ImVec2(c0.x + cardw, c0.y + cardh), IM_COL32(255, 255, 255, 28), 14 * scale, 0, 2 * scale);
-    ImGui::SetCursorPos(ImVec2(c0.x + pad, c0.y + pad * 0.8f));
-    ImGui::BeginChild("##col", ImVec2(colw, cardh - pad * 1.4f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-    float textw = colw - (ImGui::GetScrollMaxY() > 0 ? ImGui::GetStyle().ScrollbarSize : 0);
-    ImGui::PushTextWrapPos(textw);
-
-    ImGui::PushFont(big);
-    {   // the icon's pipe, then the name
-        float lh = ImGui::GetFontSize(), sz = lh * 1.2f;
-        ImVec2 lp = ImGui::GetCursorScreenPos();
-        theme_logo(ImGui::GetWindowDrawList(), ImVec2(lp.x, lp.y + lh * 0.5f - sz * 0.55f), sz, IM_COL32(59, 196, 90, 255), 0);  // (the icon's pipe green)
-        ImGui::Dummy(ImVec2(sz, lh));
-        ImGui::SameLine(0, lh * 0.35f);
-        ImGui::TextUnformatted(tr("Captain Toad PC Recomp"));
-    }
-    ImGui::PopFont();
-    ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
-    ImGui::SetWindowFontScale(0.86f);
-    ImGui::TextUnformatted(tr("Captain Toad: Treasure Tracker, recompiled to run natively on PC - from your own copy of the game."));
-    ImGui::SetWindowFontScale(1);
-    ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0, 10 * scale));
-
-    int st = g_state.load();
-    std::string step, head, hint, game, dest, notice;
-    int notice_row;
+    std::string head, hint, game, dest, notice;
+    GameCheck c;
     pthread_mutex_lock(&g_lock);
-    step = g_step, head = g_fail_head, hint = g_fail_hint;
-    game = g_pick_game, dest = g_dest.empty() ? g_here : g_dest, notice = g_notice, notice_row = g_notice_row;
+    head = g_fail_head, hint = g_fail_hint;
+    game = g_pick_game, dest = g_dest.empty() ? g_here : g_dest;
+    if (g_notice_row == ROW_DEST) notice = g_notice;
+    c = g_check;
+    int ck = g_ck.load();
     pthread_mutex_unlock(&g_lock);
+    int st = g_state.load();
+    static int shown = -1;
+    pg_page_changed(&shown, st * 10 + (st == ST_IDLE ? ck : 0));
 
-    if (st == ST_BUSY) {
-        ImGui::TextUnformatted(tr(g_code_only ? "Getting the game code ready for this version." : "Installing."));
-        ImGui::Dummy(ImVec2(0, 12 * scale));
-        float f = g_frac.load();
-        ImVec2 p = ImGui::GetCursorScreenPos();
-        float h = 14 * scale;
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(p, ImVec2(p.x + colw, p.y + h), theme_u32(kSurfaceV), 4 * scale);
-        dl->AddRectFilled(p, ImVec2(p.x + colw * fminf(fmaxf(f, 0), 1), p.y + h), theme_u32(kTextV, 0.85f), 4 * scale);
-        ImGui::Dummy(ImVec2(colw, h));
-        ImGui::Dummy(ImVec2(0, 8 * scale));
-        char line[240];
-        double secs = (double)(plat_now_ns() - g_t0) / 1e9;
-        int left = f > 0.04f ? (int)ceil(secs * (1 - f) / f / 60) : 0;
-        if (left > 0) snprintf(line, sizeof line, tr("%s   %.0f%%   about %d min left"), tr(step.c_str()), f * 100, left);
-        else snprintf(line, sizeof line, "%s   %.0f%%", tr(step.c_str()), f * 100);
-        ImGui::TextUnformatted(line);
-        ImGui::Dummy(ImVec2(0, 18 * scale));
-        ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
-        ImGui::TextUnformatted(tr(g_code_only ? "This takes a few minutes, once."
-                                              : "This happens once: the game data is checked and written, the game code is "
-                                                "recompiled for this PC, and every shader is compiled ahead so the game "
-                                                "doesn't stutter later. You can keep using your PC meanwhile."));
-        ImGui::PopStyleColor();
-    } else if (st == ST_DONE) {
-        ImGui::TextUnformatted(tr("All set. The game is installed and its shaders are compiled."));
-        ImGui::Dummy(ImVec2(0, 24 * scale));
-        if (accent_button("Play", scale)) g_want_play = true;
-        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(-1);
-        steam_shortcut_draw(scale);
-    } else {
-        if (st == ST_FAILED) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.6f, 0.55f, 1));
-            ImGui::TextUnformatted(tr(head.c_str()));
-            ImGui::PopStyleColor();
-            ImGui::TextUnformatted(tr(hint.c_str()));
-            ImGui::Dummy(ImVec2(0, 6 * scale));
-        }
-        row("1. Your game: Captain Toad: Treasure Tracker", game,
-            "The folder with your extracted game (exefs and romfs), with update 1.4 or 1.4.2 already applied", textw, scale,
-            ROW_GAME, notice, notice_row);
-        row("2. Install the game to", dest, "", textw, scale, ROW_DEST, notice, notice_row);
-        ImGui::Dummy(ImVec2(0, 16 * scale));
-        if (accent_button(st == ST_FAILED ? "Try again" : "Install", scale, !game.empty()) && !setup_docs_view())
-            g_want_install = true;
-        ImGui::Dummy(ImVec2(0, 10 * scale));
-        ImGui::PushStyleColor(ImGuiCol_Text, kTextDimV);
-        ImGui::SetWindowFontScale(0.7f);
-        ImGui::TextUnformatted(tr("Nothing of the game is included, and nothing is uploaded anywhere: your game files are only "
-                                  "read on this PC. The install takes about the size of the game plus a few GB (the recompiled "
-                                  "code and the compiled shaders)."));
-        ImGui::SetWindowFontScale(1);
-        ImGui::PopStyleColor();
-    }
-    ImGui::PopTextWrapPos();
-    content_h = ImGui::GetCursorPosY() / scale;
-    ImGui::EndChild();
-
-    // footer
-    {
-        const char *t = "A fan project, not affiliated with or endorsed by Nintendo.";
-        float s = 0.72f;
-        ImGui::SetWindowFontScale(s);
-        ImVec2 ts = ImGui::CalcTextSize(t);
-        ImVec2 tp((io.DisplaySize.x - ts.x) * 0.5f, io.DisplaySize.y - ts.y - 14 * scale);
-        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(tp.x - 10 * scale, tp.y - 4 * scale),
-                                                  ImVec2(tp.x + ts.x + 10 * scale, tp.y + ts.y + 4 * scale),
-                                                  IM_COL32(0, 0, 0, 120), 6 * scale);
-        ImGui::SetCursorPos(tp);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 0.85f));
-        ImGui::TextUnformatted(t);
-        ImGui::PopStyleColor();
-        ImGui::SetWindowFontScale(1);
-    }
+    float y = kFrameBody * u;
+    int step = st == ST_DONE ? 3 : st == ST_BUSY || st == ST_FAILED ? 2 : ck == CK_OK ? 1 : 0;
+    if (!g_code_only) pg_steps(ImVec2(x, kFrameSteps * u), w, step, st == ST_FAILED ? ERR_INSTALL : st == ST_IDLE && ck == CK_BAD ? ERR_GAME : ERR_NONE);
+    if (st == ST_BUSY) step_busy(x, y, w);
+    else if (st == ST_FAILED) step_failed(x, y, w, head, hint);
+    else if (st == ST_DONE) { if (!g_code_only) step_done(x, y, w); }
+    else if (ck == CK_OK) step_confirm(x, y, w, c, game, dest, notice);
+    else step_game(x, y, w, ck, c, game);
+    bool back = st == ST_IDLE && ck == CK_OK;
+    if (back && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) forget_game();
+    pg_footer(scale, padx, back ? 4 : st == ST_FAILED ? 5 : 3, st == ST_BUSY ? tr("If you close this window, the installation stops.") : NULL);
     ImGui::PopFont();
     ImGui::End();
 }
@@ -1322,6 +1446,7 @@ bool setup_run(const char *root) {
         start_work();
     }
     menu_setup_mode(true);
+    pads_open();
     // (tests) the choices as given
     if (const char *p = getenv("CTOAD_SETUP_PICK"); p && *p) choose_game(p);
     if (const char *d = getenv("CTOAD_SETUP_DEST"); d && *d) g_dest = d;
@@ -1338,14 +1463,27 @@ bool setup_run(const char *root) {
                 menu_setup_mode(false);
                 return false;
             }
+            pad_added(e);
+            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && g_state.load() == ST_IDLE) choose_game(e.drop.data);  // (the folder dropped on the window)
             menu_handle_event(&e);
         }
         menu_apply_window_requests(w);
         bool busy = g_state.load() == ST_BUSY;
+        {   // (the bar against the clock, in the log: are its phases' shares right?)
+            static int tenth;
+            int t = (int)(g_frac.load() * 10);
+            if (busy && t > tenth) LOG("[setup] %d%% after %.0fs\n", t * 10, (double)(plat_now_ns() - g_t0) / 1e9);
+            tenth = t;
+        }
         switch (busy ? (int)DLG_NONE : g_want_dialog.exchange(DLG_NONE)) {
         case DLG_GAME_FOLDER: SDL_ShowOpenFolderDialog(picked_game, NULL, w, NULL, false); break;
         case DLG_DEST: SDL_ShowOpenFolderDialog(picked_dest, NULL, w, g_here.c_str(), false); break;
         default: break;
+        }
+        if (g_want_folder.exchange(false)) diagnostics_show_report((std::string(rt_data_root()) + "/extracted").c_str());
+        if (g_want_retry.exchange(false) && !busy) {
+            if (g_code_only) start_work();
+            else g_want_install = true;
         }
         if (g_want_install.exchange(false) && !busy) {
             pthread_mutex_lock(&g_lock);
@@ -1355,9 +1493,8 @@ bool setup_run(const char *root) {
             bool ok = true;
             if (!dest.empty() && norm(dest) != norm(g_here)) {
                 ok = rt_set_data_root(dest.c_str());
-                if (ok) g_here = rt_data_root(), g_dest.clear();
-                else g_notice = "That folder can't be used (Program Files needs admin rights). Choose a folder you own, "
-                                "e.g. in Documents or on another drive.", g_notice_row = ROW_DEST;
+                if (ok) g_here = rt_data_root(), g_dest.clear(), g_notice.clear(), g_notice_row = -1;
+                else g_notice = "That folder can't be used. Choose one you own, in Documents or on another drive.", g_notice_row = ROW_DEST;
             }
             pthread_mutex_unlock(&g_lock);
             if (ok) {
@@ -1369,6 +1506,12 @@ bool setup_run(const char *root) {
             LOG("[setup] done; exiting (CTOAD_SETUP_EXIT_WHEN_DONE)\n");
             menu_setup_mode(false);
             return false;
+        }
+        if (!g_code_only && shot && getenv("CTOAD_SETUP_STATE") && frame == 0) {  // (test) a page without the work: busy, failed, done
+            const char *t = getenv("CTOAD_SETUP_STATE");
+            g_t0 = plat_now_ns() - 180000000000ull, g_frac = 0.16f;
+            if (!strcmp(t, "failed")) g_data_done = true, g_phase = 1, fail("The game code couldn't be converted", "Make sure there's about 2 GB free and try again.");
+            else g_state = !strcmp(t, "busy") ? ST_BUSY : ST_DONE;
         }
         if (g_state.load() == ST_DONE && (g_code_only || g_want_play.exchange(false))) {
             if (!g_code_only && !getenv("CTOAD_WINDOW")) {  // a new install plays in fullscreen (the menu can change it)
@@ -1426,7 +1569,7 @@ bool setup_run(const char *root) {
 }
 
 // --configure (runtime/main.c): the configuration program - Captain Toad Configuration.exe on Windows, the AppImage's
-// and the Mac app's "Configure" action. The start page's Settings view alone in a 1280 x 800 window of its own: the
+// and the Mac app's "Configure" action. The menu's settings alone in a 1280 x 800 window of its own: the
 // same settings and settings.ini, no game (no live picture behind it), saved when closed. Tests:
 // CTOAD_CONFIGURE_SHOT=<frame> build/configure.png, then closed; CTOAD_CONFIGURE_RESET_TEST=<frame> the Restore
 // defaults question at that frame (build/configure_reset.png 30 frames on), answered Restore 10 later, the page after it
@@ -1442,16 +1585,9 @@ extern "C" void configure_run(void) {
     SDL_SetWindowTitle(w, "Captain Toad Configuration");
     g_config_result = 0;
     g_config = true;
-    g_cfg_settings = true, g_cfg_focus = 0;
     menu_setup_mode(true);
     if (getenv("CTOAD_MENU_TAB")) g_tab_request_ext = atoi(getenv("CTOAD_MENU_TAB"));
-    {   // controllers, as config_run
-        SDL_InitSubSystem(SDL_INIT_GAMEPAD);
-        int n = 0;
-        SDL_JoystickID *ids = SDL_GetGamepads(&n);
-        for (int i = 0; ids && i < n; i++) SDL_OpenGamepad(ids[i]);
-        SDL_free(ids);
-    }
+    pads_open();
     menu_tabs_focus(false);
     const char *shot_env = getenv("CTOAD_CONFIGURE_SHOT"), *reset_env = getenv("CTOAD_CONFIGURE_RESET_TEST");
     long shot = shot_env ? atol(shot_env) : -1, reset = reset_env ? atol(reset_env) : -1, frame = 0;
@@ -1461,7 +1597,7 @@ extern "C" void configure_run(void) {
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) result = 2;
             else {
-                if (e.type == SDL_EVENT_GAMEPAD_ADDED && !SDL_GetGamepadFromID(e.gdevice.which)) SDL_OpenGamepad(e.gdevice.which);
+                pad_added(e);
                 menu_handle_event(&e);
             }
         }

@@ -16,7 +16,8 @@ const char *g_game_version;
 // 1.0.0" instead of a crash)
 // (a version: its build id here, its moved addresses in hle/captain_toad.c ct_at, its wrapped functions in tools/gen.py)
 static const struct { Game game; const char *name, *version; uint8_t id[8]; bool dev; } KNOWN_GAMES[] = {
-    {GAME_CAPTAIN_TOAD, "Captain Toad: Treasure Tracker v1.4", "1.4", {0x8f, 0x75, 0xc9, 0xb8, 0xb7, 0xff, 0x69, 0xd9}, false},
+    // (1.4.0: not offered since 2026-12-09 - only 1.4.2 is built and tested; its support stays in the code, CTOAD_DEV_VERSIONS=1 turns it on)
+    {GAME_CAPTAIN_TOAD, "Captain Toad: Treasure Tracker v1.4", "1.4", {0x8f, 0x75, 0xc9, 0xb8, 0xb7, 0xff, 0x69, 0xd9}, true},
     {GAME_CAPTAIN_TOAD, "Captain Toad: Treasure Tracker v1.4.2", "1.4.2", {0x41, 0xea, 0xe3, 0x79, 0xc1, 0x03, 0xe9, 0xa5}, false},
 };
 static bool known(unsigned i) { return !KNOWN_GAMES[i].dev || getenv("CTOAD_DEV_VERSIONS"); }
@@ -185,6 +186,16 @@ static int peek_known(const char *nso_path) {  // (KNOWN_GAMES's index; -1: none
 Game loader_peek_game(const char *nso_path) {
     int i = peek_known(nso_path);
     return i < 0 ? GAME_OTHER : KNOWN_GAMES[i].game;
+}
+const char *loader_peek_any_version(const char *nso_path) {  // (a version that isn't offered too: the installer's message)
+    uint8_t h[0x60];
+    FILE *f = fopen(nso_path, "rb");
+    size_t n = f ? fread(h, 1, sizeof h, f) : 0;
+    if (f) fclose(f);
+    if (n != sizeof h || memcmp(h, "NSO0", 4)) return NULL;
+    for (unsigned i = 0; i < sizeof KNOWN_GAMES / sizeof KNOWN_GAMES[0]; i++)
+        if (!memcmp(h + 0x40, KNOWN_GAMES[i].id, sizeof KNOWN_GAMES[i].id)) return KNOWN_GAMES[i].version;
+    return NULL;
 }
 const char *loader_peek_version(const char *nso_path) {
     int i = peek_known(nso_path);

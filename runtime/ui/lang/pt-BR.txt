@@ -230,7 +230,7 @@ Bindings apply to the game only. Menus keep a fixed layout (A / Cross or Enter s
 The game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places: about 10-15% more FPS on a PC (132 -> 148 at 240 FPS). On by default. If you see flickering or broken objects, turn it off. ||| O jogo começa o próximo quadro assim que este é entregue à placa de vídeo, em vez de esperar a placa terminá-lo - o jogo e o desenho rodam lado a lado. Lugares pesados: cerca de 10-15% mais FPS num PC (132 -> 148 a 240 FPS). Ligado por padrão. Se vir objetos piscando ou quebrados, desligue.
 Discord ||| Discord
 Discord activity ||| Atividade no Discord
-Shows Captain Toad PC Recomp and the time played on your Discord profile, while the Discord app is open on this computer. Off: nothing is shown. Changes at once. ||| Mostra Captain Toad PC Recomp e o tempo de jogo no seu perfil do Discord, enquanto o app do Discord estiver aberto neste computador. Desligado: nada é mostrado. Muda na hora.
+Shows CaptainRecomp and the time played on your Discord profile, while the Discord app is open on this computer. Off: nothing is shown. Changes at once. ||| Mostra CaptainRecomp e o tempo de jogo no seu perfil do Discord, enquanto o app do Discord estiver aberto neste computador. Desligado: nada é mostrado. Muda na hora.
 Which screen the game shows on. ||| Em qual tela o jogo aparece.
 Your main screen. ||| Sua tela principal.
 A window, borderless full screen, or exclusive full screen. ||| Uma janela, tela cheia sem bordas ou tela cheia exclusiva.

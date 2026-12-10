@@ -230,7 +230,7 @@ Bindings apply to the game only. Menus keep a fixed layout (A / Cross or Enter s
 The game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places: about 10-15% more FPS on a PC (132 -> 148 at 240 FPS). On by default. If you see flickering or broken objects, turn it off. ||| 这一帧提交给显卡后，游戏立即开始下一帧，而不等待显卡画完——游戏逻辑与绘制并行运行。复杂场景：PC 上约多出 10-15% 的 FPS（240 FPS 下 132 提升到 148）。默认开启。如果出现闪烁或物体破损，请关闭。
 Discord ||| Discord
 Discord activity ||| Discord 动态
-Shows Captain Toad PC Recomp and the time played on your Discord profile, while the Discord app is open on this computer. Off: nothing is shown. Changes at once. ||| 当 Discord 应用在此电脑上运行时，在您的 Discord 个人资料中显示 Captain Toad PC Recomp 和游玩时长。关：不显示任何内容。立即生效。
+Shows CaptainRecomp and the time played on your Discord profile, while the Discord app is open on this computer. Off: nothing is shown. Changes at once. ||| 当 Discord 应用在此电脑上运行时，在您的 Discord 个人资料中显示 CaptainRecomp 和游玩时长。关：不显示任何内容。立即生效。
 Which screen the game shows on. ||| 游戏画面显示在哪个屏幕上。
 Your main screen. ||| 您的主屏幕。
 A window, borderless full screen, or exclusive full screen. ||| 窗口、无边框全屏或独占全屏。

@@ -93,14 +93,9 @@ extern "C" void prep_window_draw(SDL_Renderer *r, const char *phase, int done, i
     float pad = 26;
     ImGui::SetCursorPos(ImVec2(pad, pad - 4));
     ImGui::PushFont(g_title);
-    {   // the icon's pipe, then the title
-        float lh = ImGui::GetFontSize(), sz = lh * 1.1f;
-        ImVec2 lp = ImGui::GetCursorScreenPos();
-        theme_logo(dl, ImVec2(lp.x, lp.y + lh * 0.5f - sz * 0.55f), sz, IM_COL32(59, 196, 90, 255), 0);
-        ImGui::Dummy(ImVec2(sz, lh));
-        ImGui::SameLine(0, lh * 0.35f);
-        ImGui::TextUnformatted(total ? phase : "Preparing shaders");
-    }
+    ImGui::PushStyleColor(ImGuiCol_Text, ov_col(OV_ACCENT));  // (the menu's gold: the name's colour on the start pages)
+    ImGui::TextUnformatted(total ? phase : "Preparing shaders");
+    ImGui::PopStyleColor();
     ImGui::PopFont();
     ImGui::PushFont(g_body);
     ImGui::SetCursorPosX(pad);
@@ -109,12 +104,11 @@ extern "C" void prep_window_draw(SDL_Renderer *r, const char *phase, int done, i
     snprintf(line, sizeof line, "%d%%     %d / %d     %.0f s", pct, done, total, sec);
     ImGui::TextUnformatted(line);
     ImGui::Dummy(ImVec2(0, 6));
-    {   // the bar: the menu's row surface, filled white, a hairline round it
+    {   // the bar: a thin gold one on a dark track, as the start pages'
         ImVec2 p(pad, ImGui::GetCursorScreenPos().y);
-        float bw = io.DisplaySize.x - 2 * pad, bh = 14, f = total ? (float)done / (float)total : 0;
-        dl->AddRectFilled(p, ImVec2(p.x + bw, p.y + bh), theme_u32(kSurfaceV), 4);
-        if (f > 0) dl->AddRectFilled(p, ImVec2(p.x + bw * f, p.y + bh), theme_u32(kTextV, 0.9f), 4);
-        dl->AddRect(p, ImVec2(p.x + bw, p.y + bh), theme_u32(kLineV), 4);
+        float bw = io.DisplaySize.x - 2 * pad, bh = 8, f = total ? (float)done / (float)total : 0;
+        dl->AddRectFilled(p, ImVec2(p.x + bw, p.y + bh), ov_col(255, 255, 255, 0.12f));
+        if (f > 0) dl->AddRectFilled(p, ImVec2(p.x + bw * f, p.y + bh), ov_col(OV_ACCENT));
         ImGui::Dummy(ImVec2(bw, bh));
     }
     ImGui::Dummy(ImVec2(0, 8));

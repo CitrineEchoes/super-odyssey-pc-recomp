@@ -118,7 +118,6 @@ Settings g_settings = {
     .dsu = 0, .dsu_host = "127.0.0.1", .dsu_port = 26760, .dsu_slot = 0,
     .warmup = WARMUP_AUTO,  // (Long - every recorded pipeline ready before play - where the PC has the memory for it)
     .check_updates = true,
-    .config_at_start = true,
 };
 
 volatile bool g_app_unfocused;
@@ -486,7 +485,6 @@ void settings_load(void) {
         else if (!strcmp(key, "discord_presence")) g_settings.discord_presence = atoi(val) != 0;
         else if (!strcmp(key, "online")) g_settings.online = atoi(val) != 0;
         else if (!strcmp(key, "check_updates")) g_settings.check_updates = atoi(val) != 0;
-        else if (!strcmp(key, "config_at_start")) g_settings.config_at_start = atoi(val) != 0;
         else if (!strcmp(key, "mouse_menus")) g_settings.mouse_menus = atoi(val) != 0;
         else if (!strcmp(key, "adaptive_triggers")) g_settings.adaptive_triggers = atoi(val) != 0;
         else if (!strcmp(key, "touchpad_cursor")) g_settings.touchpad_cursor = atoi(val) != 0;
@@ -523,13 +521,13 @@ void settings_load(void) {
     if (g_settings.volume < 0) g_settings.volume = 0;
     if (g_settings.volume > 2) g_settings.volume = 2;
     settings_aniso_at_start();  // (latched now: the menu's changes apply at the next start)
-    LOG("[settings] loaded %s (show at start %d)\n", SETTINGS_FILE, g_settings.config_at_start);
+    LOG("[settings] loaded %s\n", SETTINGS_FILE);
 }
 
 void settings_save(void) {
     FILE *f = fopen(SETTINGS_FILE, "w");
     if (!f) { LOG("[settings] cannot write %s\n", SETTINGS_FILE); return; }
-    fprintf(f, "# Captain Toad PC Recomp settings (edited from the in-game menu: F1, Esc, or the controller's Create + Options / View + Menu)\n");
+    fprintf(f, "# CaptainRecomp settings (edited from the in-game menu: F1, Esc, or the controller's Create + Options / View + Menu)\n");
     fprintf(f, "window_mode = %s\n", window_modes[g_settings.window_mode]);
     fprintf(f, "display_resolution = %s\n", display_modes[g_settings.display_resolution]);
     if (g_settings.display_w) fprintf(f, "display_size = %dx%d\n", g_settings.display_w, g_settings.display_h);
@@ -648,7 +646,6 @@ void settings_save(void) {
     fprintf(f, "discord_presence = %d\n", g_settings.discord_presence);
     fprintf(f, "online = %d\n", g_settings.online);
     fprintf(f, "check_updates = %d\n", g_settings.check_updates);
-    fprintf(f, "config_at_start = %d\n", g_settings.config_at_start);
     fprintf(f, "mouse_menus = %d\n", g_settings.mouse_menus);
     fprintf(f, "adaptive_triggers = %d\n", g_settings.adaptive_triggers);
     fprintf(f, "touchpad_cursor = %d\n", g_settings.touchpad_cursor);
@@ -719,13 +716,13 @@ double settings_aspect_shape(double dw, double dh) {
 }
 int settings_game_hz(void) { return settings_fps_hz(g_settings.frame_rate); }
 
-// "Restore defaults" (#173; the configuration program and the start page): every setting back to the first-start one,
+// "Restore defaults" (#173; the configuration program): every setting back to the first-start one,
 // with the picture and the timing as the Switch's - only the window stays fullscreen at the display's resolution (the
 // first-start window already is). The two first-start extras the Switch doesn't have go off here: smooth gradients
 // (deband) and the early frame hand-off (early_fences). The shader warm-up
 // stays: it only prepares shaders before play, which the Switch's precompiled ones never need. Kept, as the player's own
 // and not the picture's: the controls (and the bindings, a file section of their own), the languages, the chosen
-// graphics card and display, the volume, the start page, update checks and Discord. The old file is kept beside it as
+// graphics card and display, the volume, update checks and Discord. The old file is kept beside it as
 // settings.backup-<date>.ini (the reset undone by renaming it back).
 static Settings g_first_start;
 __attribute__((constructor)) static void keep_first_start(void) { g_first_start = g_settings; }
@@ -791,7 +788,7 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     KEEP(motion_shake_threshold); KEEP(mouse_menus); KEEP(mouse_sensitivity);
     KEEP(mouse_sensitivity_y); KEEP(mouse_invert_x); KEEP(mouse_invert_y);
     KEEP(prompts); KEEP(language); KEEP(menu_language);
-    KEEP(monitor); KEEP(volume); KEEP(mute_unfocused); KEEP(config_at_start); KEEP(check_updates); KEEP(discord_presence);
+    KEEP(monitor); KEEP(volume); KEEP(mute_unfocused); KEEP(check_updates); KEEP(discord_presence);
     KEEP(online);
 #undef KEEP
     memcpy(g_settings.gpu, keep.gpu, sizeof keep.gpu);
