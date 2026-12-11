@@ -88,7 +88,6 @@ Hold it and move the right stick ||| Mantenlo y mueve el stick derecho
 Slide a finger on the touchpad ||| Desliza un dedo por el panel táctil
 Move the mouse ||| Mueve el ratón
 Hold the right button and move the mouse ||| Mantén el botón derecho y mueve el ratón
-Split (Joy-Con-style) ||| Dividido (tipo Joy-Con)
 Keyboard and Mouse ||| Teclado y ratón
 Mouse ||| Ratón
 Right button + mouse ||| Botón derecho + ratón

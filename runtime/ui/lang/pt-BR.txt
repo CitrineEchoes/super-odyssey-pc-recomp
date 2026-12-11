@@ -447,7 +447,6 @@ Hold it and move the right stick ||| Segure e mova o analógico direito
 Slide a finger on the touchpad ||| Deslize um dedo no touchpad
 Move the mouse ||| Mova o mouse
 Hold the right button and move the mouse ||| Segure o botão direito e mova o mouse
-Split (Joy-Con-style) ||| Dividido (tipo Joy-Con)
 Keyboard and Mouse ||| Teclado e mouse
 Right button + mouse ||| Botão direito + mouse
 Gyro ||| Giroscópio

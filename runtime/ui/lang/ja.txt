@@ -87,7 +87,6 @@ Hold it and move the right stick ||| 押したままRスティックを動かし
 Slide a finger on the touchpad ||| タッチパッドを指でなぞります
 Move the mouse ||| マウスを動かします
 Hold the right button and move the mouse ||| 右ボタンを押したままマウスを動かします
-Split (Joy-Con-style) ||| 分割 (Joy-Con型)
 Keyboard and Mouse ||| キーボードとマウス
 Mouse ||| マウス
 Right button + mouse ||| 右ボタン + マウス

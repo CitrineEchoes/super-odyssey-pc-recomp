@@ -87,7 +87,6 @@ Hold it and move the right stick ||| Tienilo premuto e muovi la levetta destra
 Slide a finger on the touchpad ||| Fai scorrere un dito sul touchpad
 Move the mouse ||| Muovi il mouse
 Hold the right button and move the mouse ||| Tieni premuto il pulsante destro e muovi il mouse
-Split (Joy-Con-style) ||| Diviso (tipo Joy-Con)
 Keyboard and Mouse ||| Tastiera e mouse
 Mouse ||| Mouse
 Right button + mouse ||| Pulsante destro + mouse

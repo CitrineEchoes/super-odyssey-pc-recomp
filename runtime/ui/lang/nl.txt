@@ -87,7 +87,6 @@ Hold it and move the right stick ||| Houd ingedrukt en beweeg de rechterstick
 Slide a finger on the touchpad ||| Veeg met een vinger over het touchpad
 Move the mouse ||| Beweeg de muis
 Hold the right button and move the mouse ||| Houd de rechterknop ingedrukt en beweeg de muis
-Split (Joy-Con-style) ||| Gesplitst (Joy-Con-stijl)
 Keyboard and Mouse ||| Toetsenbord en muis
 Mouse ||| Muis
 Right button + mouse ||| Rechterknop + muis
