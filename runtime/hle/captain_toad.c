@@ -227,6 +227,18 @@ static void subjective_update(Cpu *c) {
                 f[0x158 / 4], f[0x15c / 4], f[0x174 / 4], lo, hi);
     }
     original_subjective_update(c);
+    // (CTOAD_LOG_GYRO: the view the gyro turns, each 6 frames - the gyro's angles as the game has them (+0x14c pitch,
+    // yaw, roll), its base pose inverted (+0x11c, 3 x 3: taken at start and at the re-centre), re-centring (+0x1b3),
+    // the stick's yaw and pitch)
+    static int gl = -1;
+    static unsigned gn;
+    if (gl < 0) gl = getenv("CTOAD_LOG_GYRO") != NULL;
+    if (gl && guest_ptr(self, 0x1cc) && gn++ % 6 == 0) {
+        const float *f = (const float *)(uintptr_t)self, *b = f + 0x11c / 4;
+        LOG("[ct-view] t=%llu gyro %.2f %.2f %.2f base %.3f %.3f %.3f  %.3f %.3f %.3f  %.3f %.3f %.3f centring %d cursor %d stick %.2f %.2f\n",
+            (unsigned long long)(plat_now_ns() / 1000000), f[0x14c / 4], f[0x150 / 4], f[0x154 / 4], b[0], b[1], b[2], b[4], b[5],
+            b[6], b[8], b[9], b[10], ((const uint8_t *)(uintptr_t)self)[0x1b3], cursor, f[0x158 / 4], f[0x15c / 4]);
+    }
 }
 
 // The minecart's sight in the third-person view: Truck::control (virtual) starts SightMark's layout action each frame,
