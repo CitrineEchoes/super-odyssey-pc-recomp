@@ -320,7 +320,6 @@ OK ||| OK
 Audio ||| オーディオ
 Graphics ||| グラフィック
 Accessibility ||| アクセシビリティ
-Overlay ||| 画面表示
 Layout ||| 操作図
 Enter ||| Enter
 Left ||| 左

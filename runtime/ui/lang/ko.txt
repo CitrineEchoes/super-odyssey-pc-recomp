@@ -49,7 +49,6 @@ Sharpness ||| 선명도
 Image ||| 이미지
 Anisotropic filtering ||| 이방성 필터링
 Frame rate ||| 프레임 레이트
-Overlay ||| 오버레이
 Show FPS ||| FPS 표시
 Shows the frame rate in the top right corner. ||| 오른쪽 위 모서리에 프레임 레이트를 표시합니다.
 Performance overlay ||| 성능 오버레이
@@ -541,8 +540,8 @@ Hold it and move the right stick ||| 누른 채 오른쪽 스틱을 움직입니
 Slide a finger on the touchpad ||| 터치패드를 손가락으로 문지릅니다
 Move the mouse ||| 마우스를 움직입니다
 Hold the right button and move the mouse ||| 오른쪽 버튼을 누른 채 마우스를 움직입니다
-Arrow keys ||| 방향키
 Keyboard and Mouse ||| 키보드와 마우스
+Arrow keys ||| 방향키
 Right button + mouse ||| 오른쪽 버튼 + 마우스
 Gyro ||| 자이로
 Touchpad press ||| 터치패드 누르기

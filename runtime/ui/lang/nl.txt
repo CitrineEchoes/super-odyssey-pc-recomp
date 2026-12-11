@@ -320,7 +320,6 @@ OK ||| OK
 Audio ||| Audio
 Graphics ||| Grafisch
 Accessibility ||| Toegankelijkheid
-Overlay ||| Panelen
 Layout ||| Indeling
 Enter ||| Enter
 Left ||| Links

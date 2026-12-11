@@ -49,7 +49,6 @@ Sharpness ||| Nitidez
 Image ||| Imagem
 Anisotropic filtering ||| Filtragem anisotrópica
 Frame rate ||| Taxa de quadros
-Overlay ||| Overlay
 Show FPS ||| Mostrar FPS
 Shows the frame rate in the top right corner. ||| Mostra a taxa de quadros no canto superior direito.
 Performance overlay ||| Overlay de desempenho
@@ -447,8 +446,8 @@ Hold it and move the right stick ||| Segure e mova o analógico direito
 Slide a finger on the touchpad ||| Deslize um dedo no touchpad
 Move the mouse ||| Mova o mouse
 Hold the right button and move the mouse ||| Segure o botão direito e mova o mouse
-Arrow keys ||| Setas
 Keyboard and Mouse ||| Teclado e mouse
+Arrow keys ||| Setas
 Right button + mouse ||| Botão direito + mouse
 Gyro ||| Giroscópio
 Touchpad press ||| Pressionar o touchpad

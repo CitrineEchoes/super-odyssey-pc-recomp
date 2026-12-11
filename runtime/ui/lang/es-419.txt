@@ -320,7 +320,6 @@ OK ||| Aceptar
 Audio ||| Audio
 Graphics ||| Gráficos
 Accessibility ||| Accesibilidad
-Overlay ||| Paneles
 Layout ||| Esquema
 Enter ||| Intro
 Left ||| Izquierda

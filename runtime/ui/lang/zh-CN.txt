@@ -49,7 +49,6 @@ Sharpness ||| 锐化
 Image ||| 图像
 Anisotropic filtering ||| 各向异性过滤
 Frame rate ||| 帧率
-Overlay ||| 叠加层
 Show FPS ||| 显示 FPS
 Shows the frame rate in the top right corner. ||| 在右上角显示帧率。
 Performance overlay ||| 性能叠加层
@@ -447,8 +446,8 @@ Hold it and move the right stick ||| 按住并移动右摇杆
 Slide a finger on the touchpad ||| 用手指在触摸板上滑动
 Move the mouse ||| 移动鼠标
 Hold the right button and move the mouse ||| 按住右键并移动鼠标
-Arrow keys ||| 方向键
 Keyboard and Mouse ||| 键盘和鼠标
+Arrow keys ||| 方向键
 Right button + mouse ||| 右键 + 鼠标
 Gyro ||| 陀螺仪
 Touchpad press ||| 按下触摸板

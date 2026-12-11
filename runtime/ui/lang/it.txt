@@ -320,7 +320,6 @@ OK ||| OK
 Audio ||| Audio
 Graphics ||| Grafica
 Accessibility ||| Accessibilità
-Overlay ||| Pannelli
 Layout ||| Schema
 Enter ||| Invio
 Left ||| Sinistra

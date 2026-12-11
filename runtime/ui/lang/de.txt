@@ -320,7 +320,6 @@ OK ||| OK
 Audio ||| Audio
 Graphics ||| Grafik
 Accessibility ||| Bedienhilfen
-Overlay ||| Anzeigen
 Layout ||| Belegung
 Enter ||| Eingabe
 Left ||| Links

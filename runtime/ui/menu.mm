@@ -1710,9 +1710,8 @@ static void tab_graphics(void) {
 }
 
 // Overlay (a page of its own since 0.4.4, owner 2026-11-18): the FPS counter and the performance overlay
-static void tab_overlay(void) {
-    float scale = ImGui::GetFontSize() / 34;
-    opt_begin("##overlay", scale);
+// Performance's last sections (owner 2026-12-11: they were a tab of their own, Overlay)
+static void overlay_rows(void) {
     opt_section("Frame rate counter");
     opt_toggle("Show FPS", &g_settings.show_fps, false, "Shows the frame rate in the top right corner.");
     opt_section("Performance overlay");
@@ -1747,10 +1746,9 @@ static void tab_overlay(void) {
             opt_toggle(part.label, part.on, true, part.help);
         }
     }
-    opt_end();
 }
 
-// Performance: frame rate and the shaders (stutter)
+// Performance: the shaders (stutter), the frame rate counter and the performance overlay
 static void tab_performance(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##performance", scale);
@@ -1795,6 +1793,7 @@ static void tab_performance(void) {
     // (owner 2026-12-06: no Discord, Presets or Experimental sections - captain_toad.c ct_settings keeps those
     // options at their defaults)
 #endif
+    overlay_rows();
     opt_end();
 }
 
@@ -2410,11 +2409,11 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     // (ids: the pages below; 5-7 were Link's Awakening's and stay unused, so CTOAD_MENU_TAB numbers keep meaning;
     // the old Video page is Display (0), Graphics (3) and Performance (4) now)
     static const char *names[] = {"Display", "Audio", NULL, "Graphics", "Performance", NULL, NULL, NULL, "Accessibility", "Game",
-                                  "Updates", "Language", "Overlay", "Controls", "Layout"};
-    // Display, Graphics, Performance, Overlay, Audio, Controls, Accessibility, Language, Quit (2 was Mods; 10, Updates, left out:
+                                  "Updates", "Language", NULL, "Controls", "Layout"};
+    // Display, Graphics, Performance (with 12, Overlay, in it: owner 2026-12-11), Audio, Controls, Accessibility, Language, Quit (2 was Mods; 10, Updates, left out:
     // owner 2026-12-06)
     // (13 Controls, 8 Accessibility: owner 2026-12-06; 14 Layout, in game only: owner 2026-12-06)
-    static const int order[] = {0, 3, 4, 12, 1, 13, 14, 8, 11, 9};
+    static const int order[] = {0, 3, 4, 1, 13, 14, 8, 11, 9};
     for (int i : order)
         if ((i != 9 || !prelaunch) && (i != 14 || g_ov))
             tabs[ntabs++] = {names[i], i, true};
@@ -2622,7 +2621,6 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     case 0: tab_display(); break;
     case 3: tab_graphics(); break;
     case 4: tab_performance(); break;
-    case 12: tab_overlay(); break;
     case 1: tab_audio(); break;
     case 8: tab_about(); break;
     case 13: tab_controls(); break;
