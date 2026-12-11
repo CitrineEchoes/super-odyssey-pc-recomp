@@ -133,7 +133,9 @@ contributors (MIT license), and on what that project credits:
 - **[mkw-recomp](https://github.com/adriadam10/mkw-recomp)** by Adrià: the Switch 2 controller support over Bluetooth LE
   (`runtime/switch2*.c`, `switch2*.h`; MIT license). The Pro Controller 2's motion axes follow SDL's Switch 2 driver
   (zlib).
-- **SuperTreasure** by BelmanteGu: the method for frame rates above 60 (`runtime/hle/ct_fps.c`; MIT license).
+- **SuperTreasure** by BelmanteGu (MIT license): the frame rates above 60 are based on its method (which of the game's
+  functions to hold back and what to draw in between). The code (`runtime/hle/ct_fps.c`) was rewritten for this port, not
+  copied as it was.
 - **[RenHDrum](https://github.com/trzz1214/RenHDrum)**: the HD rumble on a DualSense (MIT or Apache 2.0).
 - **[Kenney](https://www.kenney.nl)**: the button icons (Input Prompts, CC0).
 - [Switchbrew](https://switchbrew.org) and [envytools](https://github.com/envytools/envytools): documentation of the
