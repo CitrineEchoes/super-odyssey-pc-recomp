@@ -12,6 +12,11 @@
 > [!NOTE]
 > Version 1.0.0 is for **Linux** (x86-64). The code also has a Windows build, but it hasn't been tested yet.
 
+> [!NOTE]
+> **Made with AI, tested by hand.** The code of this port was written by AI (Claude, through Claude Code), directed by the
+> maintainer, who tests it by playing the game. Not every level has been checked, so expect some bugs: reports are
+> welcome.
+
 ## What it has
 
 - The game at 60 FPS, with a choice of up to 120 FPS (the game's own speed doesn't change)
@@ -96,6 +101,16 @@ The install folder holds:
 
 Never share `extracted/`, `dlc/` or anything built from them: they're Nintendo's game.
 
+## Roadmap
+
+What comes after 1.0.0, in no fixed order and without dates:
+
+- **Windows**: testing the build and fixing what it needs
+- **AMD and Intel graphics cards**: testing on more PCs
+- **Two players**: the modes are in the code, switched off until they work well
+- **Automatic updates** from the program itself
+- Fixes for what players report
+
 ## Building from source
 
 - Linux: [docs/linux.md](docs/linux.md). The program is built in a container (`tools/linux/appimage.sh`, then
@@ -150,8 +165,6 @@ contributors (MIT license), and on what that project credits:
   2.0 with LLVM exception) and MinGW-w64 headers; the generator runs on [Python](https://www.python.org) (PSF license)
   with [Capstone](https://www.capstone-engine.org) (BSD), [Unicorn](https://www.unicorn-engine.org) (GPL 2.0) and
   [LZ4](https://github.com/python-lz4/python-lz4) (BSD). The release carries every licence in `licenses/`.
-
-The code of this port was written by AI (Claude, through Claude Code), directed and tested by the maintainer.
 
 ## Legal
 
