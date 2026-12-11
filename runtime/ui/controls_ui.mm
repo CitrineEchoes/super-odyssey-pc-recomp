@@ -1126,6 +1126,24 @@ extern "C" void controls_layout_page(void) {
                             : ImGui::IsKeyPressed(ImGuiKey_GamepadL2, false) || ImGui::IsKeyPressed(ImGuiKey_Z, false) ? -1 : 0;
         if (step) picked = style = (style + step + LS_COUNT) % LS_COUNT;
     }
+    // ... or the cursor on the picker, one stop between the menu's tabs and the cards (owner 2026-12-11): Left / Right
+    // change the drawing, Down / A go to the active card, Up to the tabs. Submitted first: going into the page lands here
+    ImGuiID picker_id = ImGui::GetID("##picker");
+    bool on_picker = false, to_cards = false;
+    {
+        ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + ImGui::GetContentRegionAvail().x, a.y + 26 * u);
+        ImGui::ItemAdd(ImRect(a, b), picker_id);
+        on_picker = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
+        if (on_picker && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+            auto key = [](ImGuiKey d, ImGuiKey s, ImGuiKey k) { return ImGui::IsKeyPressed(d) || ImGui::IsKeyPressed(s) || ImGui::IsKeyPressed(k); };
+            int step = key(ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight, ImGuiKey_RightArrow)
+                     - key(ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft, ImGuiKey_LeftArrow);
+            to_cards = key(ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_DownArrow) ||
+                       ImGui::GetCurrentContext()->NavActivatePressedId == picker_id;
+            if (step && style + step >= 0 && style + step < LS_COUNT) picked = style = style + step;
+            if (step || to_cards) ImGui::NavMoveRequestCancel();
+        }
+    }
     g_lv_kb = style == LS_KEYBOARD;
     int fam = style == LS_XBOX ? 1 : style == LS_DUALSENSE ? 2 : 0;  // (its button pictures and names)
     ImVec2 p0 = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
@@ -1169,7 +1187,7 @@ extern "C" void controls_layout_page(void) {
     }
     bool hidden[LACT_COUNT] = {};  // (none now: a card a controller doesn't have)
 
-    // ---- the cards' buttons and the controller's cursor: submitted first, so going into the page lands on a card
+    // ---- the cards' buttons and the controller's cursor: submitted before the picker's clicks
     static int active = 2;  // (the mockup starts on Walk)
     if (hidden[active]) active = 2;
     float sw = fminf(avail.x, 1020 * u), top_h = 40 * u, strip_h = 30 * u, gap = 8 * u;  // (top_h: the picker's bar)
@@ -1199,8 +1217,13 @@ extern "C" void controls_layout_page(void) {
         if (ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible)) hovered = i;
         ImGui::PopID();
     }
+    if (to_cards) {
+        ImGui::SetFocusID(ids[active], ImGui::GetCurrentWindow());
+        ImGui::SetNavCursorVisible(true);
+        on_picker = false;
+    }
     // Up / Down stay in the card's own column (owner 2026-12-06: ImGui's nearest item went back and forth between the
-    // two columns); Up from a column's top card is ImGui's own (the picker, the tabs), Down from its bottom one: nothing
+    // two columns); Up from a column's top card goes to the picker, Down from its bottom one: nothing
     if (focused >= 0 && ImGui::GetCurrentContext()->NavCursorVisible) {
         bool up = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadUp) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickUp) ||
                   ImGui::IsKeyPressed(ImGuiKey_UpArrow);
@@ -1232,7 +1255,8 @@ extern "C" void controls_layout_page(void) {
                        : acts[i].top > c.top && (to < 0 || acts[i].top < acts[to].top))
                     to = i;
             }
-            if (to >= 0 || down) ImGui::NavMoveRequestCancel();
+            ImGui::NavMoveRequestCancel();
+            if (to < 0 && up) ImGui::SetFocusID(picker_id, ImGui::GetCurrentWindow()), ImGui::SetNavCursorVisible(true), on_picker = true;
             if (to >= 0) {
                 ImGui::SetFocusID(ids[to], ImGui::GetCurrentWindow());
                 ImGui::SetNavCursorVisible(true);
@@ -1263,7 +1287,7 @@ extern "C" void controls_layout_page(void) {
     };
 
     // ---- the picker: which drawing, as a bar of tabs like the menu's own, a size smaller and centred (owner 2026-12-09: a
-    // submenu, switched with ZL / ZR - L2 / R2, LT / RT - or Z / C, or a click); not in the controller's cursor's way
+    // submenu, switched with ZL / ZR - L2 / R2, LT / RT - or Z / C, a click, or Left / Right with the cursor on it)
     {
         static const char *const names[LS_COUNT] = {"Xbox", "DualSense", "Joy-Con",
                                                     "Keyboard and Mouse"};
@@ -1277,29 +1301,34 @@ extern "C" void controls_layout_page(void) {
             float tw = ov_text_w(f, fs_max, up[k], 0.06f);
             if (tw > colw - 16 * u && tw > 0) fs = fminf(fs, fmaxf(0.7f * fs_max, fs_max * (colw - 16 * u) / tw));
         }
+        // (the chosen one in a thin pill that slides: gold with the cursor on it, else white - owner 2026-12-11)
+        static float pill, gold;
+        static int pill_frame = -2;
+        bool snap = ImGui::GetFrameCount() > pill_frame + 1;
+        ov_ease(pill, (float)style, snap);
+        ov_ease(gold, on_picker ? 1 : 0, snap);
+        pill_frame = ImGui::GetFrameCount();
+        ImVec2 pa(lo + pill * colw + 4 * u, p0.y), pb(lo + (pill + 1) * colw - 4 * u, p0.y + bar_h - 8 * u);
+        float pr = (pb.y - pa.y) * 0.5f;
+        dl->AddRectFilled(pa, pb, ov_col(255, 255, 255, 0.08f * (1 - gold)), pr);
+        dl->AddRectFilled(pa, pb, ov_col(OV_ACCENT, 0.24f * gold), pr);
+        dl->AddRect(pa, pb, ov_col(255, 255, 255, 0.6f * (1 - gold)), pr, 0, fmaxf(1, u));
+        dl->AddRect(pa, pb, ov_col(OV_ACCENT, gold), pr, 0, fmaxf(1, u));
+        for (int k = 0; k <= LS_COUNT; k++)  // (hairlines between them, as the menu's tabs; not through the sliding pill)
+            if (fabsf(k - pill - 0.5f) > 0.49f)
+                dl->AddRectFilled(ImVec2(lo + k * colw, p0.y + u), ImVec2(lo + k * colw + ln, p0.y + bar_h - 9 * u), ov_col(255, 255, 255, 0.22f));
         for (int k = 0; k < LS_COUNT; k++) {
             ImVec2 a(lo + k * colw, p0.y), b(a.x + colw, p0.y + bar_h);
             ImGui::SetCursorScreenPos(a);
             ImGui::PushID(100 + k);
-            if (ImGui::InvisibleButton("##style", ImVec2(colw, bar_h))) picked = style = k;  // (no nav: L2 / R2)
+            if (ImGui::InvisibleButton("##style", ImVec2(colw, bar_h))) picked = style = k;  // (no nav: ##picker)
             bool hov = ImGui::IsItemHovered();
             ImGui::PopID();
             bool on = k == style;
-            ImU32 sep = ov_col(255, 255, 255, 0.22f);  // (.tab-btn: a hairline on its left, the last one's right)
-            dl->AddRectFilled(ImVec2(a.x, a.y + 3 * u), ImVec2(a.x + ln, b.y - 10 * u), sep);
-            if (k == LS_COUNT - 1) dl->AddRectFilled(ImVec2(b.x - ln, a.y + 3 * u), ImVec2(b.x, b.y - 10 * u), sep);
-            if (on) {  // (white over a gold glow, a gold line under it)
-                float ym = b.y - bar_h * 0.58f;
-                ImU32 a28 = ov_col(OV_ACCENT, 0.28f), a06 = ov_col(OV_ACCENT, 0.06f), a0 = ov_col(OV_ACCENT, 0);
-                dl->AddRectFilledMultiColor(ImVec2(a.x, ym), b, a06, a06, a28, a28);
-                dl->AddRectFilledMultiColor(a, ImVec2(b.x, ym), a0, a0, a06, a06);
-                dl->AddRectFilled(ImVec2(a.x, b.y - 2 * u), b, ov_col(OV_ACCENT));
-            }
             float tw = ov_text_w(f, fs, up[k], 0.06f);
             ov_text(dl, f, fs, ImVec2(a.x + (colw - tw) * 0.5f, a.y + (bar_h - 8 * u - fs) * 0.5f),
                     on || hov ? ov_col(255, 255, 255) : ov_col(167, 169, 173), up[k], 0.06f);
         }
-        dl->AddRectFilled(ImVec2(bar_x, p0.y + bar_h), ImVec2(bar_x + bar_w, p0.y + bar_h + ln), ov_col(255, 255, 255, 0.22f));
     }
 
     // ---- the controller

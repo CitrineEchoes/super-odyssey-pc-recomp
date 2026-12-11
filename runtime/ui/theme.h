@@ -77,6 +77,11 @@ static inline void theme_logo(ImDrawList *dl, ImVec2 p, float size, ImU32 col, I
 // its 13 px text is the menu font's size.
 extern bool g_ov;
 static inline float ov_unit(void) { return ImGui::GetFontSize() / 13.0f; }
+// A value sliding to its new place (the tab bars): about 0.15 s; snap: there at once
+static inline void ov_ease(float &v, float to, bool snap) {
+    float d = to - v;
+    v = snap || fabsf(d) < 0.002f ? to : v + d * (1 - expf(-20 * fminf(ImGui::GetIO().DeltaTime, 0.05f)));
+}
 static inline ImU32 ov_col(int r, int g, int b, float a = 1) { return IM_COL32(r, g, b, (int)(a * 255 + 0.5f)); }
 static inline float ov_line(float u) { return fmaxf(1.0f, roundf(u)); }  // (a CSS 1px line)
 #define OV_ACCENT 245, 184, 28

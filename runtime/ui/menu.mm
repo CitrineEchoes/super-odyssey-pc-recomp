@@ -2385,18 +2385,30 @@ float menu_bar_ends(ImDrawList *bdl, ImVec2 bp, float bw, float item_h, float sc
         if (padsrc) return fmaxf(f->CalcTextSizeA(ih * 0.6f, FLT_MAX, 0, tok).x + ih * 0.6f, ih * 1.25f);
         return fmaxf(f->CalcTextSizeA(ih * 0.62f, FLT_MAX, 0, tok).x + ih * 0.56f, ih);
     };
-    if (ov && !padsrc) {  // (.keycap-slot: 4 px in from the end, 12 px to the tabs, centred above an 8 px padding)
-        float ky = bp.y + (item_h - 8 * u - 17 * u) * 0.5f;
-        float lw = ov_keycap(bdl, ImVec2(bp.x + 4 * u, ky), lk, u);
-        float rw = ov_keycap(NULL, ImVec2(0, ky), rk, u);  // (its width)
-        ov_keycap(bdl, ImVec2(bp.x + bw - 4 * u - rw, ky), rk, u);
-        return fmaxf(lw, rw) + 16 * u;
+    if (ov) {  // (.keycap-slot: 4 px in from the end, 12 px to the tabs, centred above an 8 px padding)
+        // (the room is the widest pair's of all the controllers and the keyboard, each icon centred in it: the tabs
+        // keep their size when the player changes device - owner 2026-12-11)
+        static const char *const toks[2][4][2] = {{{"L", "R"}, {"LB", "RB"}, {"L1", "R1"}, {"Q", "E"}},
+                                                  {{"ZL", "ZR"}, {"LT", "RT"}, {"L2", "R2"}, {"Z", "C"}}};
+        ih = 17 * u * 1.15f, iy = bp.y + (item_h - 8 * u - ih) * 0.5f;
+        float ky = bp.y + (item_h - 8 * u - 17 * u) * 0.5f, slot = 0;
+        for (int i = 0; i < 4; i++)
+            for (const char *t : toks[trig][i])
+                slot = fmaxf(slot, i == 3 ? ov_keycap(NULL, ImVec2(0, 0), t, u) : menu_prompt_icon(NULL, ImVec2(0, 0), ih, t, i));
+        for (int e = 0; e < 2; e++) {
+            const char *t = e ? rk : lk;
+            float w = padsrc ? icon_w(t) : ov_keycap(NULL, ImVec2(0, 0), t, u);
+            slot = fmaxf(slot, w);
+            float x = (e ? bp.x + bw - 4 * u - slot : bp.x + 4 * u) + (slot - w) * 0.5f;
+            if (padsrc) hint_icon(bdl, ImVec2(x, iy), ih, t, true, fam, scale);
+            else ov_keycap(bdl, ImVec2(x, ky), t, u);
+        }
+        return slot + 16 * u;
     } else {
-        if (ov) ih = 17 * u * 1.15f, iy = bp.y + (item_h - 8 * u - ih) * 0.5f;
-        float lw = hint_icon(bdl, ImVec2(bp.x + (ov ? 4 * u : 6 * scale), iy), ih, lk, padsrc, fam, scale);
+        float lw = hint_icon(bdl, ImVec2(bp.x + 6 * scale, iy), ih, lk, padsrc, fam, scale);
         float rw = icon_w(rk);
-        hint_icon(bdl, ImVec2(bp.x + bw - (ov ? 4 * u : 6 * scale) - rw, iy), ih, rk, padsrc, fam, scale);
-        return fmaxf(lw, rw) + (ov ? 16 * u : 18 * scale);
+        hint_icon(bdl, ImVec2(bp.x + bw - 6 * scale - rw, iy), ih, rk, padsrc, fam, scale);
+        return fmaxf(lw, rw) + 18 * scale;
     }
 }
 
@@ -2500,6 +2512,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     }
     float colw = room / vis, ov_fs = 13 * u;
     char upn[16][48];
+    bool lit[16] = {};  // (in game: under the mouse)
     if (ov) {
         ImFont *f = ImGui::GetFont();
         for (int k = 0; k < ntabs; k++) {
@@ -2531,6 +2544,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
             else g_focus_tab = t.id;
         }
         bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
+        bool mouse_on = ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride);  // (hov is the cursor's too)
         if (ImGui::IsItemFocused()) {
             static int rec_tab = -1000;
             if ((rec_tab != t.id || !g_sidebar_was) && foc) menu_rec("cursor on tab \"%s\"", t.name), rec_tab = t.id;
@@ -2559,21 +2573,8 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
         ImVec2 q(p.x + w, p.y + item_h);
         // (the shown tab: a lighter surface with a red line under its name; red as an accent, not a fill)
         float ty = p.y + (item_h - fs) * 0.5f;  // (the name's place)
-        if (ov) {  // .tab-btn: a hairline on its left (and the last one's right); shown: white over a gold glow
-            ImU32 sep = ov_col(255, 255, 255, 0.22f);
-            bdl->AddRectFilled(ImVec2(p.x, p.y + 3 * u), ImVec2(p.x + ln, q.y - 10 * u), sep);
-            if (k == first + vis - 1) bdl->AddRectFilled(ImVec2(q.x - ln, p.y + 3 * u), ImVec2(q.x, q.y - 10 * u), sep);
-            if (sel) {
-                float ym = q.y - item_h * 0.58f;
-                ImU32 a28 = ov_col(OV_ACCENT, 0.28f), a06 = ov_col(OV_ACCENT, 0.06f), a0 = ov_col(OV_ACCENT, 0);
-                bdl->AddRectFilledMultiColor(ImVec2(p.x, ym), q, a06, a06, a28, a28);
-                bdl->AddRectFilledMultiColor(p, ImVec2(q.x, ym), a0, a0, a06, a06);
-                bdl->AddRectFilled(ImVec2(p.x, q.y - 2 * u), q, ov_col(OV_ACCENT));
-            }
-            ImFont *f = ImGui::GetFont();
-            float tw = ov_text_w(f, ov_fs, upn[k], 0.06f);
-            ImU32 col = !t.on ? ov_col(110, 112, 117) : sel || hov || foc ? ov_col(255, 255, 255) : ov_col(167, 169, 173);
-            ov_text(bdl, f, ov_fs, ImVec2(p.x + (w - tw) * 0.5f, p.y + (item_h - 8 * u - ov_fs) * 0.5f), col, upn[k], 0.06f);
+        if (ov) {  // (drawn after the loop: the bar slides)
+            lit[k] = mouse_on;  // (not the cursor: back from the page it is on the nearest tab for a frame, then on the shown one)
             ImGui::EndDisabled();
             ImGui::PopID();
             continue;
@@ -2595,7 +2596,39 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
         ImGui::EndDisabled();
         ImGui::PopID();
     }
-    if (ov) bdl->AddRectFilled(ImVec2(bp.x, bp.y + item_h), ImVec2(bp.x + bw, bp.y + item_h + ln), ov_col(255, 255, 255, 0.22f));
+    if (ov) {  // .tab-btn: hairlines between them; the shown one white over a gold glow
+        // (owner 2026-12-11: the controller's cursor on the bar, or the mouse in use - the gold glow; in the page -
+        // only a faint line under the shown tab. The glow and the row slide, about 0.15 s)
+        static float row, at, heat;  // (the first column's tab, the glow's, its strength)
+        static int last_frame = -2;
+        bool snap = ImGui::GetFrameCount() > last_frame + 1;
+        last_frame = ImGui::GetFrameCount();
+        bool cursor = ImGui::GetCurrentContext()->NavCursorVisible, on_bar = cursor && focused_tab != -99;
+        int si = 0;
+        for (int k = 0; k < ntabs; k++) if (tabs[k].id == show) si = k;
+        ov_ease(row, (float)first, snap);
+        ov_ease(at, (float)si, snap);
+        ov_ease(heat, on_bar || !cursor ? 1 : 0, snap);
+        float by = bp.y + item_h;
+        auto tab_x = [&](float k) { return lo + (k - row) * colw; };
+        bdl->PushClipRect(ImVec2(lo, bp.y), ImVec2(hi + ln + 1, by), true);
+        for (int k = 0; k <= ntabs; k++)  // (not through the glow while it slides)
+            if (fabsf(k - at - 0.5f) > 0.49f) bdl->AddRectFilled(ImVec2(tab_x(k), bp.y + 3 * u), ImVec2(tab_x(k) + ln, by - 10 * u), ov_col(255, 255, 255, 0.22f));
+        ImVec2 p(tab_x(at), bp.y), q(p.x + colw, by);
+        float ym = by - item_h * 0.58f;
+        ImU32 g_hi = ov_col(OV_ACCENT, 0.28f * heat), g_mid = ov_col(OV_ACCENT, 0.06f * heat), g_lo = ov_col(OV_ACCENT, 0);
+        bdl->AddRectFilledMultiColor(ImVec2(p.x, ym), q, g_mid, g_mid, g_hi, g_hi);
+        bdl->AddRectFilledMultiColor(p, ImVec2(q.x, ym), g_lo, g_lo, g_mid, g_mid);
+        bdl->AddRectFilled(ImVec2(p.x, by - (1.5f + 0.5f * heat) * u), q, ov_col(OV_ACCENT, 0.65f + 0.35f * heat));
+        ImFont *f = ImGui::GetFont();
+        for (int k = 0; k < ntabs; k++) {
+            float tw = ov_text_w(f, ov_fs, upn[k], 0.06f);
+            ImU32 col = !tabs[k].on ? ov_col(110, 112, 117) : k == si || lit[k] ? ov_col(255, 255, 255) : ov_col(167, 169, 173);
+            ov_text(bdl, f, ov_fs, ImVec2(tab_x(k) + (colw - tw) * 0.5f, bp.y + (item_h - 8 * u - ov_fs) * 0.5f), col, upn[k], 0.06f);
+        }
+        bdl->PopClipRect();
+        bdl->AddRectFilled(ImVec2(bp.x, by), ImVec2(bp.x + bw, by + ln), ov_col(255, 255, 255, 0.22f));
+    }
     ImGui::EndChild();
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
