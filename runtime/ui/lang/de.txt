@@ -87,8 +87,6 @@ Hold it and move the right stick ||| Halten und den rechten Stick bewegen
 Slide a finger on the touchpad ||| Mit einem Finger über das Touchpad streichen
 Move the mouse ||| Maus bewegen
 Hold the right button and move the mouse ||| Rechte Maustaste halten und Maus bewegen
-Asymmetric (Xbox-style) ||| Asymmetrisch (Xbox-Art)
-Symmetric (DualSense-style) ||| Symmetrisch (DualSense-Art)
 Split (Joy-Con-style) ||| Geteilt (Joy-Con-Art)
 Keyboard and Mouse ||| Tastatur und Maus
 Mouse ||| Maus

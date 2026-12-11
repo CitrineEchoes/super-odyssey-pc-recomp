@@ -447,8 +447,6 @@ Hold it and move the right stick ||| 按住并移动右摇杆
 Slide a finger on the touchpad ||| 用手指在触摸板上滑动
 Move the mouse ||| 移动鼠标
 Hold the right button and move the mouse ||| 按住右键并移动鼠标
-Asymmetric (Xbox-style) ||| 非对称（Xbox 型）
-Symmetric (DualSense-style) ||| 对称（DualSense 型）
 Split (Joy-Con-style) ||| 分离（Joy-Con 型）
 Keyboard and Mouse ||| 键盘和鼠标
 Right button + mouse ||| 右键 + 鼠标

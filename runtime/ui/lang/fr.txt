@@ -87,8 +87,6 @@ Hold it and move the right stick ||| Maintenez-le et bougez le stick droit
 Slide a finger on the touchpad ||| Glissez un doigt sur le pavé tactile
 Move the mouse ||| Bougez la souris
 Hold the right button and move the mouse ||| Maintenez le bouton droit et bougez la souris
-Asymmetric (Xbox-style) ||| Asymétrique (type Xbox)
-Symmetric (DualSense-style) ||| Symétrique (type DualSense)
 Split (Joy-Con-style) ||| Séparé (type Joy-Con)
 Keyboard and Mouse ||| Clavier et souris
 Mouse ||| Souris

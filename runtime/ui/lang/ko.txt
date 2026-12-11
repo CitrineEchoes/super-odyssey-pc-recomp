@@ -541,8 +541,6 @@ Hold it and move the right stick ||| 누른 채 오른쪽 스틱을 움직입니
 Slide a finger on the touchpad ||| 터치패드를 손가락으로 문지릅니다
 Move the mouse ||| 마우스를 움직입니다
 Hold the right button and move the mouse ||| 오른쪽 버튼을 누른 채 마우스를 움직입니다
-Asymmetric (Xbox-style) ||| 비대칭 (Xbox형)
-Symmetric (DualSense-style) ||| 대칭 (DualSense형)
 Split (Joy-Con-style) ||| 분리형 (Joy-Con형)
 Keyboard and Mouse ||| 키보드와 마우스
 Right button + mouse ||| 오른쪽 버튼 + 마우스

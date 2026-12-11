@@ -412,10 +412,11 @@ extern "C" void controls_bind_rows(void) {
 #include <vector>
 
 // a stage drawn in the mockup's SVG units (viewBox 1000 x 410): screen = o + (x, y) * s
-struct LView { ImDrawList *dl; float ox, oy, s, tx, ty; };  // (tx, ty: the controller's own translate)
+struct LView { ImDrawList *dl; float ox, oy, s, tx, ty, lw = 1; };  // (tx, ty: the controller's own translate; lw: a lit line's
+                                                                  // width, for a drawing in units of its own)
 static ImVec2 lv_p(const LView &v, float x, float y) { return ImVec2(v.ox + (x + v.tx) * v.s, v.oy + (y + v.ty) * v.s); }
 
-// An SVG path (absolute M L H V Q Z only - all the mockup uses) as point lists, one per subpath
+// An SVG path (absolute M L H V Q C Z only - all the drawings use) as point lists, one per subpath
 struct LSub { std::vector<ImVec2> pts; bool closed = false; };
 static std::vector<LSub> lv_path(const LView &v, const char *d) {
     std::vector<LSub> out;
@@ -434,7 +435,11 @@ static std::vector<LSub> lv_path(const LView &v, const char *d) {
         if (!*d) break;
         if ((*d >= 'A' && *d <= 'Z')) cmd = *d++;
         if (cmd == 'Z') {
-            if (!out.empty()) out.back().closed = true;
+            if (!out.empty()) {
+                std::vector<ImVec2> &q = out.back().pts;  // (a path back at its start: that point once)
+                if (q.size() > 2 && fabsf(q.back().x - q[0].x) + fabsf(q.back().y - q[0].y) < 0.05f) q.pop_back();
+                out.back().closed = true;
+            }
             cx = x0, cy = y0, cmd = 0;
             continue;
         }
@@ -459,6 +464,15 @@ static std::vector<LSub> lv_path(const LView &v, const char *d) {
                 p.push_back(lv_p(v, m * m * cx + 2 * m * t * a + t * t * c, m * m * cy + 2 * m * t * b + t * t * e));
             }
             cx = c, cy = e;
+            continue;
+        } else if (cmd == 'C') {
+            float g, h;
+            if (!num(&a) || !num(&b) || !num(&c) || !num(&e) || !num(&g) || !num(&h)) break;
+            for (int i = 1; i <= 14; i++) {
+                float t = i / 14.0f, m = 1 - t, k0 = m * m * m, k1 = 3 * m * m * t, k2 = 3 * m * t * t, k3 = t * t * t;
+                p.push_back(lv_p(v, k0 * cx + k1 * a + k2 * c + k3 * g, k0 * cy + k1 * b + k2 * e + k3 * h));
+            }
+            cx = g, cy = h;
             continue;
         } else break;
         p.push_back(lv_p(v, cx, cy));
@@ -527,7 +541,7 @@ static void lv_part(const LView &v, const std::vector<ImVec2> &p, const LGrad &g
     if (p.size() < 3) return;
     if (on) v.dl->AddConcavePolyFilled(p.data(), (int)p.size(), kLvAccFill);
     else lv_grad_fill(v, p, g);
-    v.dl->AddPolyline(p.data(), (int)p.size(), on ? kLvAccStroke : edge, ImDrawFlags_Closed, (on ? 2 : sw) * v.s);
+    v.dl->AddPolyline(p.data(), (int)p.size(), on ? kLvAccStroke : edge, ImDrawFlags_Closed, (on ? 2 * v.lw : sw) * v.s);
 }
 static void lv_gshape(const LView &v, const char *d, const LGrad &g, ImU32 edge, float sw, bool on = false) {
     for (const LSub &sp : lv_path(v, d)) lv_part(v, sp.pts, g, edge, sw, on);
@@ -555,7 +569,7 @@ static void lv_glyph(const LView &v, const char *d, bool on) { lv_line(v, d, on 
 static void lv_stick(const LView &v, float x, float y, float rw, float rc, bool on) {
     ImVec2 c = lv_p(v, x, y);
     v.dl->AddCircleFilled(c, rw * v.s, kLvWell, 0);
-    v.dl->AddCircle(c, rw * v.s, on ? IM_COL32(245, 184, 28, 166) : kLvWellEdge, 0, 1.2f * v.s);
+    v.dl->AddCircle(c, rw * v.s, on ? IM_COL32(245, 184, 28, 166) : kLvWellEdge, 0, 1.2f * v.lw * v.s);
     if (on) v.dl->AddCircleFilled(c, rc * v.s, kLvAccFill, 0);
     else {
         ImVec4 a = ImGui::ColorConvertU32ToFloat4(IM_COL32(0x3b, 0x40, 0x4e, 255)), b = ImGui::ColorConvertU32ToFloat4(IM_COL32(0x1a, 0x1d, 0x24, 255));
@@ -567,7 +581,7 @@ static void lv_stick(const LView &v, float x, float y, float rw, float rc, bool 
             v.dl->AddCircleFilled(cc, r * v.s, ImGui::ColorConvertFloat4ToU32(ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, 1)), 0);
         }
     }
-    v.dl->AddCircle(c, rc * v.s, on ? kLvAccStroke : kLvEdge, 0, (on ? 2 : 1.5f) * v.s);
+    v.dl->AddCircle(c, rc * v.s, on ? kLvAccStroke : kLvEdge, 0, (on ? 2 : 1.5f) * v.lw * v.s);
 }
 // the halo behind the controller (an ellipse blurred 28 px): stacked ellipses, fading out over the blur
 static void lv_halo(const LView &v, float cx, float cy, float rx, float ry) {
@@ -588,67 +602,151 @@ enum { LS_XBOX, LS_DUALSENSE, LS_JOYCON, LS_KEYBOARD, LS_COUNT };
 
 
 // the three controllers (the SVGs' 420 x 290 drawings, translated to (290, 50) or (290, 56)); `on(host)`: lit
+static const LGrad kLgDsPanel = {IM_COL32(0x41, 0x48, 0x57, 255), 0, IM_COL32(0x22, 0x26, 0x2f, 255), 0};
+static const LGrad kLgDsCore = {IM_COL32(0x1b, 0x1e, 0x25, 255), 0, IM_COL32(0x10, 0x12, 0x17, 255), 0};
+static const LGrad kLgDsPad = {IM_COL32(0x34, 0x3a, 0x47, 255), 0, IM_COL32(0x20, 0x24, 0x2d, 255), 0};
+// a part of the left half, or (mirror) its reflection for the right one
+static void lv_half(const LView &v, float axis, const char *d, bool mirror, const LGrad &g, ImU32 edge, float sw, bool on = false) {
+    for (LSub &sp : lv_path(v, d)) {
+        if (mirror) {
+            float mid = lv_p(v, axis, 0).x;
+            for (ImVec2 &q : sp.pts) q.x = 2 * mid - q.x;
+            std::reverse(sp.pts.begin(), sp.pts.end());  // (still clockwise)
+        }
+        lv_part(v, sp.pts, g, edge, sw, on);
+    }
+}
+// The Xbox-style, drawn over a front photo's measures too (owner 2026-12-10: gamepad-xbox-nuevo.svg): in the photo's units
+// at 800 wide, the controller's middle at x 400. No maker's mark: a plain button in its place.
+#define XB_K 0.5f
+#define XB_X(x) (500 + ((x) - 400) * XB_K)
+#define XB_Y(y) (200 + ((y) - 385) * XB_K)
 template <class On> static void lv_xbox(LView v, On on) {
     lv_halo(v, 500, 200, 210, 125);
-    v.tx = 290, v.ty = 50;
-    lv_gshape(v, "M98 52 L103 25 Q105 18 113 18 L133 18 Q140 18 142 26 L145 52 Z", kLgTrigger, kLvEdgeDim, 1.4f, on(PADB_LTRIGGER));
-    lv_gshape(v, "M275 52 L278 26 Q280 18 287 18 L307 18 Q315 18 317 25 L322 52 Z", kLgTrigger, kLvEdgeDim, 1.4f, on(PADB_RTRIGGER));
-    lv_gshape(v, "M72 74 Q76 49 108 44 L148 44 Q154 44 154 51 L152 65 L72 74 Z", kLgBumper, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
-    lv_gshape(v, "M348 74 Q344 49 312 44 L272 44 Q266 44 266 51 L268 65 L348 74 Z", kLgBumper, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER));
-    lv_gshape(v, "M 152 60 L 268 60 Q 320 60 346 75 Q 362 85 370 115 L 382 192 Q 388 232 368 256 Q 352 274 332 268 "
-                 "Q 314 262 296 236 Q 282 216 254 212 L 166 212 Q 138 216 124 236 Q 106 262 88 268 Q 68 274 52 256 "
-                 "Q 32 232 38 192 L 50 115 Q 58 85 74 75 Q 100 60 152 60 Z",
-              kLgShell, kLvEdge, 1.8f);
-    lv_gcircle(v, 210, 88, 12, kLgBtn, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_GUIDE));
-    bool vw = on(SDL_GAMEPAD_BUTTON_BACK);
-    lv_gcircle(v, 176, 116, 8.5f, kLgBtn, kLvEdge, 1.2f, vw);
-    lv_glyph(v, "M172 112.5 H177.5 V117 H172 Z M174.5 119 H180 V115", vw);
-    bool mn = on(SDL_GAMEPAD_BUTTON_START);
-    lv_gcircle(v, 244, 116, 8.5f, kLgBtn, kLvEdge, 1.2f, mn);
-    lv_glyph(v, "M239.5 113 H248.5 M239.5 116 H248.5 M239.5 119 H248.5", mn);
-    bool sh = on(SDL_GAMEPAD_BUTTON_MISC1);
-    lv_grect(v, 201, 132, 18, 10, 5, kLgBtn, kLvEdge, 1.2f, sh);
-    lv_glyph(v, "M210 139 V135 M208 136.5 L210 134.5 L212 136.5", sh);
-    lv_stick(v, 114, 122, 24, 16, on(LP_LSTICK) || on(SDL_GAMEPAD_BUTTON_LEFT_STICK));
-    bool dp = on(SDL_GAMEPAD_BUTTON_DPAD_UP) || on(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || on(SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
-              on(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-    v.dl->AddCircleFilled(lv_p(v, 154, 188), 23 * v.s, kLvWell, 0);
-    v.dl->AddCircle(lv_p(v, 154, 188), 23 * v.s, dp ? IM_COL32(245, 184, 28, 166) : kLvWellEdge, 0, 1.2f * v.s);
-    lv_gshape(v, "M148 170 H160 V182 H172 V194 H160 V206 H148 V194 H136 V182 H148 Z", kLgBumper, kLvEdge, 1.3f, dp);
-    lv_stick(v, 260, 188, 24, 16, on(LP_RSTICK) || on(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
-    lv_gcircle(v, 306, 98, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_NORTH));
-    lv_gcircle(v, 330, 122, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_EAST));
-    lv_gcircle(v, 306, 146, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_SOUTH));
-    lv_gcircle(v, 282, 122, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_WEST));
+    v.ox += 500 * v.s, v.oy += 200 * v.s, v.s *= XB_K, v.tx = -400, v.ty = -385, v.lw = 1 / XB_K;
+    for (int m = 0; m < 2; m++) {
+        lv_half(v, 400, "M168 204 C170 166 182 139 199 130 C214 122.5 244 119.5 257 121.5 C267 123 270 131 271 141 L275 "
+                        "178 Z", m, kLgTrigger,
+                kLvEdgeDim, 3, on(m ? PADB_RTRIGGER : PADB_LTRIGGER));
+        lv_half(v, 400, "M150 218 C164 192 196 162 258 160 C267 160 272 162 277 166 L287 174 L300 184 L152 224 Z", m, kLgBumper, kLvEdge, 3,
+                on(m ? SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER : SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
+    }
+    // the back, seen along the grips; the front over it, with a dim seam; the outline
+    static const char *const back = "M400 513 L292 513 C256 513 232 524 212 552 L175 600 C158 621 140 641 116 650 C76 "
+                                    "641 46 610 46.5 552 C47 496 82 374 139 232 C143 222 148 216 156 211 C198 184 244 "
+                                    "174.5 300 174.5 L400 174.5 L500 174.5 C556 174.5 602 184 644 211 C652 216 657 222 "
+                                    "661 232 C718 374 753 496 753.5 552 C754 610 724 641 684 650 C660 641 642 621 625 "
+                                    "600 L588 552 C568 524 544 513 508 513 L400 513 Z";
+    lv_gshape(v, back, kLgDsCore, kLvEdge, 3);
+    lv_gshape(v, "M400 508 L296 508 C262 508 241 518 222 537 C188 571 152 608 116 649 C76 641 46 610 46.5 552 C47 496 "
+                 "82 374 139 232 C143 222 148 216 156 211 C198 184 244 174.5 300 174.5 L400 174.5 L500 174.5 C556 174.5 "
+                 "602 184 644 211 C652 216 657 222 661 232 C718 374 753 496 753.5 552 C754 610 724 641 684 649 C648 608 "
+                 "612 571 578 537 C559 518 538 508 504 508 L400 508 Z", kLgDsPanel, kLvWellEdge, 2);
+    lv_line(v, back, kLvEdge, 3);
+    lv_gcircle(v, 400, 223, 26, kLgBtn, kLvEdge, 2.8f, on(SDL_GAMEPAD_BUTTON_GUIDE));
+    bool vw = on(SDL_GAMEPAD_BUTTON_BACK), mn = on(SDL_GAMEPAD_BUTTON_START), sh = on(SDL_GAMEPAD_BUTTON_MISC1);
+    lv_gcircle(v, 348.2f, 294.5f, 16.5f, kLgBtn, kLvEdge, 2.5f, vw);
+    lv_line(v, "M341.5 293 V286.5 H351.5 M345.5 291 H355.5 V300 H345.5 Z", vw ? IM_COL32_WHITE : kLvGlyph, 2);
+    lv_gcircle(v, 451.8f, 294.5f, 16.5f, kLgBtn, kLvEdge, 2.5f, mn);
+    lv_line(v, "M444.5 288.5 H459 M444.5 294.5 H459 M444.5 300.5 H459", mn ? IM_COL32_WHITE : kLvGlyph, 2);
+    lv_grect(v, 380, 321, 40, 24, 12, kLgBtn, kLvEdge, 2.5f, sh);
+    lv_line(v, "M391 333 V338.5 H409 V333 M400 335 V327 M396.5 330.5 L400 327 L403.5 330.5", sh ? IM_COL32_WHITE : kLvGlyph, 2);
+    for (int m = 0; m < 2; m++) {
+        bool o = on(m ? LP_RSTICK : LP_LSTICK) || on(m ? SDL_GAMEPAD_BUTTON_RIGHT_STICK : SDL_GAMEPAD_BUTTON_LEFT_STICK);
+        float x = m ? 494 : 217.8f, y = m ? 401.5f : 294.5f;
+        lv_stick(v, x, y, 48.5f, 40, o);
+        v.dl->AddCircle(lv_p(v, x, y), 26 * v.s, o ? kLvAccStroke : kLvWellEdge, 0, 2 * v.s);  // (the cap's hollow)
+    }
+    // the d-pad: one cross in its dish, the arm used lit
+    v.dl->AddCircleFilled(lv_p(v, 306.4f, 410.8f), 57 * v.s, kLvWell, 0);
+    v.dl->AddCircle(lv_p(v, 306.4f, 410.8f), 57 * v.s, kLvWellEdge, 0, 2.4f * v.s);
+    lv_gshape(v, "M293.4 359.8 H319.4 C322.9 359.8 324.4 361.5 324.4 365 V392.8 H352.4 C355.9 392.8 357.4 394.5 357.4 "
+                 "398 V423.6 C357.4 427 355.9 428.8 352.4 428.8 H324.4 V456.6 C324.4 460 322.9 461.8 319.4 461.8 H293.4 "
+                 "C289.9 461.8 288.4 460 288.4 456.6 V428.8 H260.4 C256.9 428.8 255.4 427 255.4 423.6 V398 C255.4 394.5 "
+                 "256.9 392.8 260.4 392.8 H288.4 V365 C288.4 361.5 289.9 359.8 293.4 359.8 Z", kLgBumper, kLvEdge, 2.6f);
+    if (on(SDL_GAMEPAD_BUTTON_DPAD_UP)) lv_grect(v, 288.4f, 359.8f, 36, 33, 5, kLgBumper, kLvEdge, 2.6f, true);
+    if (on(SDL_GAMEPAD_BUTTON_DPAD_DOWN)) lv_grect(v, 288.4f, 428.8f, 36, 33, 5, kLgBumper, kLvEdge, 2.6f, true);
+    if (on(SDL_GAMEPAD_BUTTON_DPAD_LEFT)) lv_grect(v, 255.4f, 392.8f, 33, 36, 5, kLgBumper, kLvEdge, 2.6f, true);
+    if (on(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) lv_grect(v, 324.4f, 392.8f, 33, 36, 5, kLgBumper, kLvEdge, 2.6f, true);
+    static const struct { int b; float x, y; const char *d; } face[] = {
+        {SDL_GAMEPAD_BUTTON_NORTH, 582.2f, 249, "M572.2 238 L582.2 250.5 L592.2 238 M582.2 250.5 V261"},
+        {SDL_GAMEPAD_BUTTON_EAST, 630.5f, 296.5f, "M623 285.5 V307.5 H631 C641 307.5 641 296 631 296 H623 M631 296 C639.5 296 639.5 285.5 631 285.5 H623"},
+        {SDL_GAMEPAD_BUTTON_SOUTH, 583, 343, "M572.5 354 L583 331.5 L593.5 354 M576.5 346.5 H589.5"},
+        {SDL_GAMEPAD_BUTTON_WEST, 535.4f, 295.5f, "M526.4 284.5 L544.4 306.5 M544.4 284.5 L526.4 306.5"}};
+    for (auto &k : face) {
+        bool o = on(k.b);
+        lv_gcircle(v, k.x, k.y, 25, kLgBtn, kLvEdge, 2.8f, o);
+        lv_line(v, k.d, o ? IM_COL32_WHITE : kLvGlyph, 3);
+    }
 }
+// The DualSense-style, drawn again over a front photo's measures (owner 2026-12-10: overlay-menu/assets/controllers/
+// gamepad-dualsense-nuevo.svg): in the photo's units, 1200 wide, the controller's middle at x 600; the left half's parts
+// mirrored for the right. No maker's mark: a plain button in its place. DS_X / DS_Y: where a point lands on the stage.
+#define DS_K 0.52f
+#define DS_X(x) (500 + ((x) - 600) * DS_K)
+#define DS_Y(y) (200 + ((y) - 295) * DS_K)
 template <class On> static void lv_dualsense(LView v, On on) {
     lv_halo(v, 500, 200, 210, 125);
-    v.tx = 290, v.ty = 50;
-    lv_gshape(v, "M88 52 L92 26 Q94 19 102 19 L124 19 Q131 19 133 27 L135 52 Z", kLgTrigger, kLvEdgeDim, 1.4f, on(PADB_LTRIGGER));
-    lv_gshape(v, "M285 52 L287 27 Q289 19 296 19 L318 19 Q326 19 328 26 L332 52 Z", kLgTrigger, kLvEdgeDim, 1.4f, on(PADB_RTRIGGER));
-    lv_gshape(v, "M74 72 Q78 50 106 46 L140 46 Q146 46 146 53 L144 65 L74 72 Z", kLgBumper, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
-    lv_gshape(v, "M346 72 Q342 50 314 46 L280 46 Q274 46 274 53 L276 65 L346 72 Z", kLgBumper, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER));
-    lv_gshape(v, "M 144 60 L 276 60 Q 328 60 350 76 Q 366 88 373 122 L 383 206 Q 388 248 370 268 Q 358 280 340 272 "
-                 "Q 322 264 304 222 Q 296 202 272 200 L 148 200 Q 124 202 116 222 Q 98 264 80 272 Q 62 280 50 268 "
-                 "Q 32 248 37 206 L 47 122 Q 54 88 70 76 Q 92 60 144 60 Z",
-              kLgShell, kLvEdge, 1.8f);
-    lv_line(v, "M 118 214 Q 126 192 152 156 L 268 156 Q 294 192 302 214", kLvWellEdge, 1.2f);
-    lv_gshape(v, "M 152 62 L 268 62 L 262 122 Q 261 128 254 128 L 166 128 Q 159 128 158 122 Z", kLgPad, kLvEdge, 1.4f,
-              on(SDL_GAMEPAD_BUTTON_TOUCHPAD));
-    lv_grect(v, 133, 76, 8, 19, 4, kLgBtn, kLvEdge, 1.2f, on(SDL_GAMEPAD_BUTTON_BACK), -8, 137, 85.5f);
-    lv_grect(v, 279, 76, 8, 19, 4, kLgBtn, kLvEdge, 1.2f, on(SDL_GAMEPAD_BUTTON_START), 8, 283, 85.5f);
-    lv_gcircle(v, 210, 149, 10.5f, kLgBtn, kLvEdge, 1.4f, on(SDL_GAMEPAD_BUTTON_GUIDE));
-    lv_grect(v, 200, 168, 20, 7, 3.5f, kLgBtn, kLvEdge, 1.2f, on(SDL_GAMEPAD_BUTTON_MISC1));
-    lv_gshape(v, "M98 92 H110 V106 L104 112 L98 106 Z", kLgBumper, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_UP));
-    lv_gshape(v, "M98 144 H110 V130 L104 124 L98 130 Z", kLgBumper, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
-    lv_gshape(v, "M78 112 V124 H92 L98 118 L92 112 Z", kLgBumper, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
-    lv_gshape(v, "M130 112 V124 H116 L110 118 L116 112 Z", kLgBumper, kLvEdge, 1.3f, on(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
-    lv_gcircle(v, 316, 94, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_NORTH));
-    lv_gcircle(v, 340, 118, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_EAST));
-    lv_gcircle(v, 316, 142, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_SOUTH));
-    lv_gcircle(v, 292, 118, 10.5f, kLgBtn, kLvEdge, 1.5f, on(SDL_GAMEPAD_BUTTON_WEST));
-    lv_stick(v, 154, 176, 24, 16, on(LP_LSTICK) || on(SDL_GAMEPAD_BUTTON_LEFT_STICK));
-    lv_stick(v, 266, 176, 24, 16, on(LP_RSTICK) || on(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
+    v.ox += 500 * v.s, v.oy += 200 * v.s, v.s *= DS_K, v.tx = -600, v.ty = -295, v.lw = 1 / DS_K;
+    for (int m = 0; m < 2; m++) {
+        lv_half(v, 600, "M354 112 C355 92 360 74 370 65 C380 57 404 54 418 56 C428 58 432 66 433 76 L435 108 Z", m, kLgTrigger,
+                kLvEdgeDim, 3, on(m ? PADB_RTRIGGER : PADB_LTRIGGER));
+        lv_half(v, 600, "M344 124 L347 109 C364 97 398 89 424 89.5 C431 90 434 93 434.5 98 L436 112 Z", m, kLgBumper, kLvEdge, 3,
+                on(m ? SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER : SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
+    }
+    // the middle piece (its sides go under the panels)
+    lv_gshape(v, "M455 108 C500 92 700 92 745 108 L800 240 L884 530 L853 534.8 C848.5 535.5 845.5 534.5 844 530 "
+                 "C836 505 818 462 797 421 C784 394 764 376.5 738 376.5 C722 376.5 716 380 696 380 L504 380 "
+                 "C484 380 478 376.5 462 376.5 C436 376.5 416 394 403 421 C382 462 364 505 356 530 "
+                 "C354.5 534.5 351.5 535.5 347 534.8 L316 530 L400 240 Z", kLgDsCore, kLvEdge, 3);
+    for (int m = 0; m < 2; m++)
+        lv_half(v, 600, "M332 124 C362 114 398 107 432 104 C450 103 457 108 460 122 L476 196 C479 214 477 228 466 243 "
+                   "C450 264 434 280 420 303 C402 333 386 364 372 397 C356 435 342 478 333 508 C329 522 324 530 314 530 "
+                   "C303 530 292 519 284 508 C270 487 262 443 262 403 C262 350 274 292 289 235 C300 193 314 160 332 124 Z",
+                m, kLgDsPanel, kLvEdge, 3);
+    const ImU32 light = IM_COL32(0x6f, 0x93, 0xe6, 191);  // (the light by the touchpad)
+    lv_line(v, "M464 114 L480.5 203 C481.5 209 482.5 215 484 220", light, 3);
+    lv_line(v, "M736 114 L719.5 203 C718.5 209 717.5 215 716 220", light, 3);
+    lv_gshape(v, "M469 112 C469 106 473 103 480 102 C540 92 660 92 720 102 C727 103 731 106 731 112 L713 222 "
+                 "C710 235 703 240 690 240 L510 240 C497 240 490 235 487 222 Z", kLgDsPad, kLvEdge, 3, on(SDL_GAMEPAD_BUTTON_TOUCHPAD));
+    lv_grect(v, 433, 128.5f, 18.5f, 31, 9.25f, kLgBtn, kLvEdge, 2.5f, on(SDL_GAMEPAD_BUTTON_BACK), -9, 442.25f, 144);
+    lv_grect(v, 748.5f, 128.5f, 18.5f, 31, 9.25f, kLgBtn, kLvEdge, 2.5f, on(SDL_GAMEPAD_BUTTON_START), 9, 757.75f, 144);
+    // the d-pad: one key turned four ways, with its arrow
+    static const struct { int b; float ca, sa; } dp[] = {{SDL_GAMEPAD_BUTTON_DPAD_UP, 1, 0}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 0, 1},
+                                                         {SDL_GAMEPAD_BUTTON_DPAD_DOWN, -1, 0}, {SDL_GAMEPAD_BUTTON_DPAD_LEFT, 0, -1}};
+    for (auto &k : dp) {
+        ImVec2 c = lv_p(v, 389.5f, 217.5f);
+        auto turn = [&](std::vector<ImVec2> &p) {
+            for (ImVec2 &q : p) { float x = q.x - c.x, y = q.y - c.y; q = ImVec2(c.x + x * k.ca - y * k.sa, c.y + x * k.sa + y * k.ca); }
+        };
+        bool o = on(k.b);
+        for (LSub &sp : lv_path(v, "M379 160.5 H400 C407 160.5 410 164 409.6 171 L408.5 186 C408 190 407 192 404 195 L393.5 206.5 "
+                                   "C391 209 388 209 385.5 206.5 L375 195 C372 192 371 190 370.5 186 L369.4 171 C369 164 372 160.5 379 160.5 Z"))
+            turn(sp.pts), lv_part(v, sp.pts, kLgBtn, kLvEdge, 2.6f, o);
+        for (LSub &sp : lv_path(v, "M389.5 173 L394.5 179.5 H384.5 Z"))
+            turn(sp.pts), v.dl->AddConvexPolyFilled(sp.pts.data(), (int)sp.pts.size(), o ? IM_COL32_WHITE : kLvGlyph);
+    }
+    static const struct { int b; float x, y; const char *d; } face[] = {  // (null: the circle)
+        {SDL_GAMEPAD_BUTTON_NORTH, 810, 167, "M810 154.5 L822 175.5 H798 Z"}, {SDL_GAMEPAD_BUTTON_EAST, 860, 217, nullptr},
+        {SDL_GAMEPAD_BUTTON_SOUTH, 810, 267, "M800 257 L820 277 M820 257 L800 277"},
+        {SDL_GAMEPAD_BUTTON_WEST, 760.5f, 217, "M750 206.5 H771 V227.5 H750 Z"}};
+    for (auto &k : face) {
+        bool o = on(k.b);
+        ImU32 col = o ? IM_COL32_WHITE : kLvGlyph;
+        lv_gcircle(v, k.x, k.y, 22, kLgBtn, kLvEdge, 2.8f, o);
+        if (k.d) lv_line(v, k.d, col, 2.6f);
+        else v.dl->AddCircle(lv_p(v, k.x, k.y), 11.5f * v.s, col, 0, 2.6f * v.s);
+    }
+    for (int m = 0; m < 2; m++) {
+        bool o = on(m ? LP_RSTICK : LP_LSTICK) || on(m ? SDL_GAMEPAD_BUTTON_RIGHT_STICK : SDL_GAMEPAD_BUTTON_LEFT_STICK);
+        float x = m ? 708 : 492;
+        lv_stick(v, x, 310, 47, 38, o);
+        v.dl->AddCircle(lv_p(v, x, 310), 25 * v.s, o ? kLvAccStroke : kLvWellEdge, 0, 2 * v.s);  // (the cap's hollow)
+    }
+    for (int i = 0; i < 9; i++)  // (the speaker's holes: five over four)
+        v.dl->AddCircleFilled(lv_p(v, i < 5 ? 575 + 12.5f * i : 581 + 12.5f * (i - 5), i < 5 ? 260 : 271), 2.6f * v.s, kLvWellEdge);
+    lv_gcircle(v, 600, 308, 17, kLgBtn, kLvEdge, 2.8f, on(SDL_GAMEPAD_BUTTON_GUIDE));
+    lv_grect(v, 583, 341, 34, 9, 4.5f, kLgBtn, kLvEdge, 2.2f, on(SDL_GAMEPAD_BUTTON_MISC1));
 }
 // the Joy-Con pair detached and upright (gamepad-joycon-vertical-simple.svg: owner 2026-12-06)
 template <class On> static void lv_joycon(LView v, On on) {
@@ -751,21 +849,28 @@ static ImVec2 lv_key_anchor(int code) {
 static ImVec2 lv_anchor(int style, int host) {
     struct A { int host; float x, y; };
     static const A xb[] = {
-        {PADB_LTRIGGER, 408, 82}, {PADB_RTRIGGER, 592, 82}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 386, 104},
-        {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 614, 104}, {SDL_GAMEPAD_BUTTON_BACK, 466, 166}, {SDL_GAMEPAD_BUTTON_START, 534, 166},
-        {SDL_GAMEPAD_BUTTON_GUIDE, 500, 138}, {SDL_GAMEPAD_BUTTON_MISC1, 500, 187}, {LP_LSTICK, 404, 172},
-        {SDL_GAMEPAD_BUTTON_LEFT_STICK, 404, 172}, {SDL_GAMEPAD_BUTTON_DPAD_UP, 444, 222}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, 444, 254},
-        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, 428, 238}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 460, 238}, {LP_RSTICK, 550, 238},
-        {SDL_GAMEPAD_BUTTON_RIGHT_STICK, 550, 238}, {SDL_GAMEPAD_BUTTON_NORTH, 596, 148}, {SDL_GAMEPAD_BUTTON_EAST, 620, 172},
-        {SDL_GAMEPAD_BUTTON_SOUTH, 596, 196}, {SDL_GAMEPAD_BUTTON_WEST, 572, 172}, {-1, 0, 0}};
+        {PADB_LTRIGGER, XB_X(232), XB_Y(141)}, {PADB_RTRIGGER, XB_X(568), XB_Y(141)},
+        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, XB_X(212), XB_Y(180)}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, XB_X(588), XB_Y(180)},
+        {SDL_GAMEPAD_BUTTON_BACK, XB_X(348.2f), XB_Y(294.5f)}, {SDL_GAMEPAD_BUTTON_START, XB_X(451.8f), XB_Y(294.5f)},
+        {SDL_GAMEPAD_BUTTON_GUIDE, XB_X(400), XB_Y(223)}, {SDL_GAMEPAD_BUTTON_MISC1, XB_X(400), XB_Y(333)},
+        {LP_LSTICK, XB_X(217.8f), XB_Y(294.5f)}, {SDL_GAMEPAD_BUTTON_LEFT_STICK, XB_X(217.8f), XB_Y(294.5f)},
+        {SDL_GAMEPAD_BUTTON_DPAD_UP, XB_X(306.4f), XB_Y(376)}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, XB_X(306.4f), XB_Y(445)},
+        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, XB_X(272), XB_Y(410.8f)}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, XB_X(341), XB_Y(410.8f)},
+        {LP_RSTICK, XB_X(494), XB_Y(401.5f)}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK, XB_X(494), XB_Y(401.5f)},
+        {SDL_GAMEPAD_BUTTON_NORTH, XB_X(582.2f), XB_Y(249)}, {SDL_GAMEPAD_BUTTON_EAST, XB_X(630.5f), XB_Y(296.5f)},
+        {SDL_GAMEPAD_BUTTON_SOUTH, XB_X(583), XB_Y(343)}, {SDL_GAMEPAD_BUTTON_WEST, XB_X(535.4f), XB_Y(295.5f)}, {-1, 0, 0}};
     static const A ds[] = {
-        {PADB_LTRIGGER, 400, 85}, {PADB_RTRIGGER, 600, 85}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 398, 106},
-        {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 602, 106}, {SDL_GAMEPAD_BUTTON_TOUCHPAD, 500, 145}, {SDL_GAMEPAD_BUTTON_BACK, 427, 135.5f},
-        {SDL_GAMEPAD_BUTTON_START, 573, 135.5f}, {SDL_GAMEPAD_BUTTON_GUIDE, 500, 199}, {SDL_GAMEPAD_BUTTON_MISC1, 500, 221.5f},
-        {LP_LSTICK, 444, 226}, {SDL_GAMEPAD_BUTTON_LEFT_STICK, 444, 226}, {SDL_GAMEPAD_BUTTON_DPAD_UP, 394, 152},
-        {SDL_GAMEPAD_BUTTON_DPAD_DOWN, 394, 184}, {SDL_GAMEPAD_BUTTON_DPAD_LEFT, 378, 168}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 410, 168},
-        {LP_RSTICK, 556, 226}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK, 556, 226}, {SDL_GAMEPAD_BUTTON_NORTH, 606, 144},
-        {SDL_GAMEPAD_BUTTON_EAST, 630, 168}, {SDL_GAMEPAD_BUTTON_SOUTH, 606, 192}, {SDL_GAMEPAD_BUTTON_WEST, 582, 168}, {-1, 0, 0}};
+        {PADB_LTRIGGER, DS_X(397), DS_Y(78)}, {PADB_RTRIGGER, DS_X(803), DS_Y(78)},
+        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, DS_X(392), DS_Y(101)}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, DS_X(808), DS_Y(101)},
+        {SDL_GAMEPAD_BUTTON_TOUCHPAD, DS_X(600), DS_Y(170)}, {SDL_GAMEPAD_BUTTON_BACK, DS_X(442.25f), DS_Y(144)},
+        {SDL_GAMEPAD_BUTTON_START, DS_X(757.75f), DS_Y(144)}, {SDL_GAMEPAD_BUTTON_GUIDE, DS_X(600), DS_Y(308)},
+        {SDL_GAMEPAD_BUTTON_MISC1, DS_X(600), DS_Y(345.5f)}, {LP_LSTICK, DS_X(492), DS_Y(310)},
+        {SDL_GAMEPAD_BUTTON_LEFT_STICK, DS_X(492), DS_Y(310)}, {SDL_GAMEPAD_BUTTON_DPAD_UP, DS_X(389.5f), DS_Y(184)},
+        {SDL_GAMEPAD_BUTTON_DPAD_DOWN, DS_X(389.5f), DS_Y(251)}, {SDL_GAMEPAD_BUTTON_DPAD_LEFT, DS_X(356), DS_Y(217.5f)},
+        {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, DS_X(423), DS_Y(217.5f)}, {LP_RSTICK, DS_X(708), DS_Y(310)},
+        {SDL_GAMEPAD_BUTTON_RIGHT_STICK, DS_X(708), DS_Y(310)}, {SDL_GAMEPAD_BUTTON_NORTH, DS_X(810), DS_Y(167)},
+        {SDL_GAMEPAD_BUTTON_EAST, DS_X(860), DS_Y(217)}, {SDL_GAMEPAD_BUTTON_SOUTH, DS_X(810), DS_Y(267)},
+        {SDL_GAMEPAD_BUTTON_WEST, DS_X(760.5f), DS_Y(217)}, {-1, 0, 0}};
     static const A jc[] = {
         {PADB_LTRIGGER, 402, 106}, {PADB_RTRIGGER, 585, 84}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 416, 94},
         {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 584, 94}, {SDL_GAMEPAD_BUTTON_BACK, 451, 108.25f}, {SDL_GAMEPAD_BUTTON_START, 548.5f, 108.5f},
@@ -796,7 +901,7 @@ static const LAct k_lacts[] = {
     {"Move the camera", "Turn the camera", {BIND_L, BIND_R}, '|', true, 20.000f, "416,94 416,82 296,82"},
     {"Center the camera", "Line the view up behind Toad", {BIND_ZL, -1}, 0, true, 37.561f, "402,106 344,106 344,154 296,154"},
     {"Walk", "Move Toad", {LP_LSTICK, -1}, 0, true, 54.146f, "431,154 360,154 360,222 296,222"},
-    {"Run", "Move faster", {LP_LSTICK, BIND_A}, '+', true, 71.220f, "397,292 296,292"},
+    {"Run", "Move faster", {LP_LSTICK, BIND_A}, '+', true, 71.220f, "431,154 372,154 372,292 296,292"},
     {"Aim the cursor", "Tilt the controller to move the pointer", {LP_GYRO, -1}, 0, true, 88.000f, ""},  // (owner 2026-12-06)
     {"Center the cursor", "Bring the pointer back", {BIND_PLUS, BIND_RSTICK}, '|', false, 16.098f, "548.5,108.5 548.5,66 704,66"},
     {"Use the cursor", "Turn things on the screen on or off with the cursor", {BIND_ZR, -1}, 0, false, 30.244f, "585,84 646,84 646,124 704,124"},
@@ -990,7 +1095,7 @@ extern "C" void controls_layout_page(void) {
     // ---- the picker: which drawing, as a bar of tabs like the menu's own, a size smaller and centred (owner 2026-12-09: a
     // submenu, switched with ZL / ZR - L2 / R2, LT / RT - or Z / C, or a click); not in the controller's cursor's way
     {
-        static const char *const names[LS_COUNT] = {"Asymmetric (Xbox-style)", "Symmetric (DualSense-style)", "Split (Joy-Con-style)",
+        static const char *const names[LS_COUNT] = {"Xbox", "DualSense", "Split (Joy-Con-style)",
                                                     "Keyboard and Mouse"};
         float bar_h = 26 * u, bar_w = avail.x * 0.84f, bar_x = p0.x + (avail.x - bar_w) * 0.5f, fs_max = 11.5f * u;
         float ends = menu_bar_ends(dl, ImVec2(bar_x, p0.y), bar_w, bar_h, u, true);
@@ -1050,7 +1155,8 @@ extern "C" void controls_layout_page(void) {
             ImVec2 an = h >= 0 ? lv_anchor(style, h) : ImVec2(-1, -1);
             if (an.x < 0 && c.in[1] >= 0 && (h = lv_host(c.in[1])) >= 0) an = lv_anchor(style, h);  // (the gyro: the touchpad)
             if (an.x < 0) continue;
-            if (c.in[0] == LP_LSTICK && c.in[1] >= 0 && style != LS_KEYBOARD) an.y += style == LS_JOYCON ? 22 : 24;  // (Run: under the stick)
+            // (the left stick's lines - Walk, Run, its click - all begin at its middle and part on their lanes: owner
+            // 2026-12-10; Run's began under the stick, pointing at nothing)
             dashed[i] = h == PADB_LTRIGGER || h == PADB_RTRIGGER;
             float cy = c.top / 100 * 410, ex = c.left ? 296 : 704;
             if (style == LS_JOYCON && *c.line && h == lv_default_host(c.in[0])) {
@@ -1064,6 +1170,24 @@ extern "C" void controls_layout_page(void) {
                 continue;
             }
             lines[i].push_back(an);
+            if (style != LS_KEYBOARD && !c.left) {  // (not across another button: it looked like that one's line)
+                if (h == SDL_GAMEPAD_BUTTON_START && style == LS_XBOX && cy < an.y) lines[i][0].y = an.y -= 16.5f * XB_K;
+                if ((h == SDL_GAMEPAD_BUTTON_START && cy < an.y) || ((h == LP_RSTICK || h == SDL_GAMEPAD_BUTTON_RIGHT_STICK) && cy > an.y)) {
+                    lines[i].push_back(ImVec2(an.x, cy)), lines[i].push_back(ImVec2(ex, cy));  // (straight up / down first)
+                    continue;
+                }
+                // (the buttons have their symbols: the line begins at the button's edge)
+                if (style == LS_DUALSENSE || style == LS_XBOX) {
+                    const float rim = style == LS_XBOX ? 25 * XB_K : 22 * DS_K;
+                    if (h == SDL_GAMEPAD_BUTTON_WEST) lines[i][0].y = an.y += rim;
+                    else if (h == SDL_GAMEPAD_BUTTON_NORTH || h == SDL_GAMEPAD_BUTTON_EAST || h == SDL_GAMEPAD_BUTTON_SOUTH)
+                        lines[i][0].x = an.x += rim;
+                }
+                if (h == SDL_GAMEPAD_BUTTON_WEST) {  // (down past the bottom button, then across)
+                    an.y = lv_anchor(style, SDL_GAMEPAD_BUTTON_SOUTH).y + 17;
+                    lines[i].push_back(an);
+                }
+            }
             if (fabsf(an.y - cy) < 8) { lines[i].push_back(ImVec2(ex, an.y)); continue; }  // (nearly level: straight)
             side[c.left ? 0 : 1][cy < an.y ? 0 : 1].push_back({i, cy, an.y});
             (void)ex;
@@ -1077,7 +1201,7 @@ extern "C" void controls_layout_page(void) {
             for (std::vector<Up> *g : {&up, &dn})
                 for (const Up &e : *g) {
                     float lx = sd == 0 ? 318 + 13 * lane : 682 - 13 * lane, ex = sd == 0 ? 296 : 704;
-                    ImVec2 an = lines[e.i][0];
+                    ImVec2 an = lines[e.i].back();
                     if (sd == 0 ? lx > an.x - 10 : lx < an.x + 10) lx = sd == 0 ? an.x - 10 : an.x + 10;
                     lines[e.i].push_back(ImVec2(lx, an.y));
                     lines[e.i].push_back(ImVec2(lx, e.cy));
@@ -1108,6 +1232,15 @@ extern "C" void controls_layout_page(void) {
                         d += 7 * s;
                     }
                 }
+            // (the active card's other button - Run's A, the camera's R: a dot of its own, no line)
+            int h2 = on && style != LS_KEYBOARD && acts[i].in[0] >= 0 && acts[i].in[1] >= 0 ? lv_host(acts[i].in[1]) : -1;
+            bool sym = (style == LS_DUALSENSE || style == LS_XBOX) && h2 >= SDL_GAMEPAD_BUTTON_SOUTH && h2 <= SDL_GAMEPAD_BUTTON_NORTH;  // (lit, its symbol seen)
+            ImVec2 a2 = h2 >= 0 && !sym && h2 != lv_host(acts[i].in[0]) ? lv_anchor(style, h2) : ImVec2(-1, -1);
+            if (a2.x >= 0) {
+                ImVec2 q(so.x + a2.x * s, so.y + a2.y * s);
+                dl->AddCircle(q, 6 * s, ov_col(OV_ACCENT), 0, 1 * s);
+                dl->AddCircleFilled(q, 2.8f * s, ov_col(OV_ACCENT_BRIGHT));
+            }
             dl->AddCircle(pts[0], 6 * s, on ? ov_col(OV_ACCENT) : ov_col(255, 255, 255, 0.28f), 0, 1 * s);  // (.anchor-ring)
             dl->AddCircleFilled(pts[0], 2.8f * s, on ? ov_col(OV_ACCENT_BRIGHT) : ov_col(212, 214, 219));
         }
