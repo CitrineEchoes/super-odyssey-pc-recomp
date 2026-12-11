@@ -1,8 +1,7 @@
 # CaptainRecomp
 
 **CaptainRecomp** is a native PC port of *Captain Toad: Treasure Tracker* (Nintendo Switch, version
-1.4.2) for Linux and Windows. It is made by static recompilation and built on your PC from your own copy of
-the game.
+1.4.2) for Linux. It is made by static recompilation and built on your PC from your own copy of the game.
 
 > [!IMPORTANT]
 > **You must bring your own game.** This project contains **no game files, no game code and no assets**: only the
@@ -11,42 +10,66 @@ the game.
 > provided.
 
 > [!NOTE]
-> Work in progress. Version 1.4.2 boots, and the title screen and the levels run at 60 FPS on Linux. Windows
-> still has to be checked. What is done and what comes next: [docs/CAPTAIN-TOAD.md](docs/CAPTAIN-TOAD.md).
+> Version 1.0.0 is for **Linux** (x86-64). The code also has a Windows build, but it hasn't been tested yet.
+
+## What it has
+
+- The game at 60 FPS, with a choice of up to 120 FPS (the game's own speed doesn't change)
+- 16:9, 16:10, 21:9 and 32:9 screens, internal resolution, anti-aliasing and upscaling options
+- Mouse and keyboard, with the pointer as the touch screen, or a controller, with gyro aiming, vibration, the
+  DualSense's touchpad and adaptive triggers; the game shows the buttons of what you are playing with
+- The **Special Episode DLC**, optional, from your own copy
+- An installer and a settings menu in English, Spanish, French, German, Italian, Dutch, Portuguese (Brazil), Japanese,
+  Korean and Chinese
+
+Not in this version: the two-player modes, VR, the eShop, amiibo and mods.
 
 ## Install
 
-1. Start `CaptainToadRecomp` (Linux: the AppImage; Windows: `CaptainToadRecomp.exe` from the zip, extracted to a folder
-   you own, not Program Files).
-2. The installer asks for:
-   1. **Your game**: the folder that holds the extracted **`exefs`** and **`romfs`** folders of your own Captain Toad:
-      Treasure Tracker 1.4.2. `exefs` holds `main`, `main.npdm` and `sdk`; `romfs` holds folders such as `StageData`
-      and `SystemData`.
-   2. **Install the game to**: where the game data, saves and shaders go.
-3. Press **Install**. It copies the game data, recompiles the game code for your PC (a few minutes) and prepares the
-   shaders.
-4. Press **Play**.
+1. Put the AppImage in a folder of its own: by default the game is installed next to it. Make it executable and open
+   it:
 
-Only folder installs are supported: no NSP / XCI packages and no mods.
+       chmod +x CaptainRecomp-1.0.0-linux-x86_64.AppImage
+       ./CaptainRecomp-1.0.0-linux-x86_64.AppImage
+
+2. **Your game**: choose the folder that holds the extracted **`exefs`** and **`romfs`** folders of your own Captain Toad:
+   Treasure Tracker 1.4.2. If you have the Special Episode DLC, choose its extracted folder too. Then press **Continue**.
+3. **Confirm**: check what will be installed and where, and press **Install**. The installer copies the game data,
+   recompiles the game code for your PC and prepares the shaders. This is done once and takes several minutes (about 7 on
+   a recent laptop).
+4. Press **Play**. From then on, opening the AppImage starts the game.
+
+The DLC can also be added later, from the menu (**Game > DLC**). The game then restarts; nothing is recompiled.
+
+There are no automatic updates yet: to update, download the new AppImage and put it in the same folder, in the old one's
+place. Your game data, saves and settings stay.
+
+Only extracted folders are supported: no NSP / XCI packages and no mods.
 
 ## What you need
 
-- Linux (x86-64) or Windows 10 / 11 (x64)
+- Linux (x86-64) with glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36, Arch...
 - A 64-bit CPU (AVX2 recommended; CPUs without it work, slower), a GPU with Vulkan 1.3 and an up-to-date driver
 - 8 GB RAM (16 GB recommended)
+- About 8 GB of free space to install, a little more with the DLC
 - The extracted `exefs` and `romfs` folders of your own Captain Toad: Treasure Tracker 1.4.2
+
+It has been tested on an NVIDIA graphics card. AMD and Intel cards should work, but haven't been tested yet.
 
 ## Settings
 
-Open the menu with **F1** or **Esc** (controller: Create + Options, View + Menu or - and +, pressed together). It looks like the game's
-course book: the categories are coloured dividers along the top (L / R or Q / E switch them), the options are on the
-left page, and the right page shows the game itself and what the selected option does.
+Open the menu with **F1** or **Esc**, with **OPTIONS** on the title screen, or with a controller (Create + Options, View +
+Menu or - and +, pressed together). L / R or Q / E change the category:
 
-- **Display**: windowed, borderless or exclusive fullscreen, display resolution, VSync (the game always runs as docked
-  to a TV: the mode its cursor, the mouse and the touchpad are made for)
-- **Graphics**: internal resolution, anti-aliasing, upscaling (AMD FSR 1 or Mitchell-Netravali), texture filtering and detail, shadow
-  quality, smooth gradients
-- **Performance**, **Overlay** (FPS counter, performance overlay), **Audio**, **Controls**, **Language**, **Updates**
+- **Display**: monitor, window mode, resolution, aspect ratio, frame rate, VSync
+- **Graphics**: internal resolution, anti-aliasing, upscaling (AMD FSR 1 or Mitchell-Netravali), texture filtering and
+  detail, shadow quality, smooth gradients
+- **Performance** (latency, shaders) and **Overlay** (FPS counter, performance overlay)
+- **Audio**
+- **Controls** (gyro, vibration, sticks, mouse) and **Layout** (every key and button)
+- **Accessibility**: camera inversion
+- **Language**: the menu's and the game's
+- **Game**: the DLC, and quitting the game
 
 ## Controls
 
@@ -60,23 +83,24 @@ left page, and the right page shows the game itself and what the selected option
 | + / - | Enter / Backspace | Start / Back |
 | D-pad | arrow keys | d-pad |
 
-Fullscreen: F11 or Alt+Enter. Everything can be rebound in the menu (Controls). Controllers with a gyro (PlayStation,
+Fullscreen: F11 or Alt+Enter. Everything can be rebound in the menu (Layout). Controllers with a gyro (PlayStation,
 Switch Pro, Joy-Con) give the game its motion controls.
 
 ## Files
 
 The install folder holds:
 
-- `extracted/`: your game data as the installer wrote it and the game code built from it (`ctoad_game.so` / `.dll`)
+- `extracted/`: your game data as the installer wrote it and the game code built from it (`ctoad_game.so`)
+- `dlc/`: the DLC, if you added it
 - `save/` (your saves), `cache/` (compiled shaders), `settings.ini`, and the log, `CaptainToadRecomp.log`
 
-Never share `extracted/` or anything built from it: it's Nintendo's game.
+Never share `extracted/`, `dlc/` or anything built from them: they're Nintendo's game.
 
 ## Building from source
 
 - Linux: [docs/linux.md](docs/linux.md). The program is built in a container (`tools/linux/appimage.sh`, then
   `tools/linux/dev_quick.sh` for quick runtime-only rebuilds); the game code generator runs from `tools/venv`.
-- Windows: [docs/BUILD-windows.md](docs/BUILD-windows.md).
+- Windows (untested): [docs/BUILD-windows.md](docs/BUILD-windows.md).
 
 With the game in `extracted/exefs` and `extracted/romfs`:
 
@@ -88,8 +112,8 @@ With the game in `extracted/exefs` and `extracted/romfs`:
 - `tools/`: the recompiler (Python). `gen.py` lifts every function of the game's NSO modules to C (`lifter.py`).
 - `runtime/`: the program. A module loader, a small Horizon kernel, IPC services, HLE of SDK functions, NVN on Vulkan
   with a Maxwell shader translator (`runtime/nvn`), the menu (Dear ImGui), the installer (`runtime/ui/setup.mm`), the
-  game code build (`runtime/gamebuild.c`) and the updater (`runtime/updater.c`). The Captain Toad specific hooks
-  (mouse camera, touch, title menu) are in `runtime/hle/captain_toad.c`.
+  game code build (`runtime/gamebuild.c`) and the DLC (`runtime/dlc.c`). The Captain Toad specific hooks (mouse camera,
+  touch, title menu, frame rate, aspect ratio) are in `runtime/hle/captain_toad.c` and `runtime/hle/ct_*.c`.
 - Debugging switches are environment variables (`CTOAD_*`), documented where they're read.
 
 ## Credits
@@ -109,6 +133,9 @@ contributors (MIT license), and on what that project credits:
 - **[mkw-recomp](https://github.com/adriadam10/mkw-recomp)** by Adrià: the Switch 2 controller support over Bluetooth LE
   (`runtime/switch2*.c`, `switch2*.h`; MIT license). The Pro Controller 2's motion axes follow SDL's Switch 2 driver
   (zlib).
+- **SuperTreasure** by BelmanteGu: the method for frame rates above 60 (`runtime/hle/ct_fps.c`; MIT license).
+- **[RenHDrum](https://github.com/trzz1214/RenHDrum)**: the HD rumble on a DualSense (MIT or Apache 2.0).
+- **[Kenney](https://www.kenney.nl)**: the button icons (Input Prompts, CC0).
 - [Switchbrew](https://switchbrew.org) and [envytools](https://github.com/envytools/envytools): documentation of the
   Switch's system interfaces and the Maxwell GPU.
 - An MIT-licensed open-source project's audio renderer and shader instruction decoders (`third_party/ryujinx/LICENSE.txt`).
@@ -133,6 +160,6 @@ may be shared. You must provide the extracted files of your own legally obtained
 
 ## License
 
-The code of this repository is under the [MIT License](LICENSE) (it keeps LAS Recomp's, Power Moon Recomp's and Super
-Odyssey PC Recomp's copyright notices). Third-party components keep their own licenses (above, and in `third_party/`).
+The code of this repository is under the [MIT License](LICENSE) (it keeps the copyright notices of LAS Recomp, Power Moon
+Recomp, Super Odyssey PC Recomp and SuperTreasure). Third-party components keep their own licenses (above, and in `third_party/`).
 The license covers this project's code only: it grants nothing for Nintendo's game.
