@@ -491,7 +491,7 @@ static void season_text_hidden(Cpu *c, uint64_t self);
 // with its place in a child, put by the state's animation around y 4, 104 apart; the DLC's and the eShop's at -291.
 // One more in the list now: the same size and distance while they're five or less, smaller and closer with six (all
 // the parts and EXTRA: 80 apart, 0.75 - the owner chose it on a picture).
-static uint64_t fn_is_button, fn_pane_trans, fn_pane_scale, fn_show_pane;
+static uint64_t fn_is_button, fn_pane_trans, fn_pane_scale, fn_pane_size, fn_show_pane;
 static void season_place(Cpu *c, uint64_t layout, const char *pane, float y, float scale) {
     static float v[2];
     v[0] = -336.f, v[1] = y;
@@ -524,7 +524,20 @@ static void season_dlc_places(Cpu *c, uint64_t self) {
         float own = 4.f + 104.f * ((float)(n - 1) * 0.5f - (float)k);  // (its child's place)
         season_place(c, self + 8, pane[k], top - pitch * (float)(k + (k == n - 1)) - s * own, s);
     }
-    season_place(c, self + 8, "ButtonDLC", top - pitch * (float)(n - 1), six ? 0.866f : 0.9f);
+    season_place(c, self + 8, "ButtonDLC", top - pitch * (float)(n - 1), s);
+    // its face as wide as the others' (owner 2026-12-10: it looked bigger): the same button, the height and the letters
+    // the same at the same scale, its frames only shorter (466 to their 540)
+    c->x[0] = group, c->x[1] = (uint64_t)(uintptr_t)CT_SEASON "5";
+    guest_call(c, fn_get_button);
+    uint64_t b = c->x[0];
+    static const struct { const char *pane; float size[2]; } wide[] = {
+        {"WinFrameShadow", {540, 153}}, {"WinFrameEdge", {540, 151}}, {"WinFrame", {540, 144}}, {"WinFrame_00", {540, 144}},
+        {"Pic_Sheen", {540, 144}}, {"WinDisable", {540, 153}}, {"Hit", {324, 94}}, {"CursorPosition", {324, 94}}};
+    for (size_t k = 0; b && fn_pane_size && k < sizeof wide / sizeof *wide; k++) {
+        if (!pane_there(c, b + 8, wide[k].pane)) continue;
+        c->x[0] = b + 8, c->x[1] = (uint64_t)(uintptr_t)wide[k].pane, c->x[2] = (uint64_t)(uintptr_t)wide[k].size;
+        guest_call(c, fn_pane_size);
+    }
     season_place(c, self + 8, "ButtonEshop", -291.f, s);  // (Quit: its own place, the list's size - owner 2026-12-10)
     c->x[0] = self + 8, c->x[1] = (uint64_t)(uintptr_t)"eShop";
     guest_call(c, fn_show_pane);
@@ -1616,6 +1629,7 @@ void ct_boot(void) {
         fn_is_button = loader_find_symbol("_ZNK11ButtonGroup13isExistButtonEPKc");
         fn_pane_trans = loader_find_symbol("_ZN2al17setPaneLocalTransEPNS_10IUseLayoutEPKcRKN4sead7Vector2IfEE");
         fn_pane_scale = loader_find_symbol("_ZN2al17setPaneLocalScaleEPNS_10IUseLayoutEPKcRKN4sead7Vector2IfEE");
+        fn_pane_size = loader_find_symbol("_ZN2al16setPaneLocalSizeEPNS_10IUseLayoutEPKcRKN4sead7Vector2IfEE");
         fn_show_pane = loader_find_symbol("_ZN2al8showPaneEPNS_10IUseLayoutEPKc");
         uint64_t mb = mm ? mm->base : 0;
         if (mb && sa && fn_get_button && !strcmp((const char *)(uintptr_t)(mb + ct_at(0xd1539d)), "Cleared") &&
