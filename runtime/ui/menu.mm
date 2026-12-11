@@ -40,6 +40,7 @@ extern "C" {
 #include "../hle.h"
 #include "../version.h"  // (APP_VERSION beside the name)
 #include "../diagnostics.h"
+#include "../dlc.h"
 #include "../platform.h"
 #include "../settings.h"
 #include "../updater.h"
@@ -691,11 +692,23 @@ static float smooth_rate(SDL_DisplayID d, int w, int h, float desktop_hz) {
     return best > 0 ? best : desktop_hz;
 }
 
+// (the DLC's folder, asked for by the Game page: dlc_rows)
+static std::atomic<bool> g_want_dlc_dialog{false};
+static void SDLCALL picked_dlc(void *, const char *const *files, int) {
+    if (files && files[0]) dlc_add(files[0]);
+}
 void menu_apply_window_requests(void *win) {
     SDL_Window *w = (SDL_Window *)win;
     refresh_displays();
     refresh_modes(w);
     g_pixel_density = SDL_GetWindowPixelDensity(w);
+    if (g_want_dlc_dialog.exchange(false)) SDL_ShowOpenFolderDialog(picked_dlc, NULL, w, NULL, false);
+    if (const char *t = getenv("CTOAD_DLC_ADD_TEST")) {  // (tests) that folder, as if picked; =then the restart (CTOAD_DLC_RESTART_TEST)
+        static bool once, again;  // (the game running for a few seconds first)
+        static int calls;
+        if (!once && ++calls > 200) once = true, dlc_add(t);
+        if (!again && getenv("CTOAD_DLC_RESTART_TEST") && dlc_state(NULL) == DLC_RESTART) again = true, dlc_restart();
+    }
     static bool text_input;
     // Text input only while a text field is being typed into (ui_text_busy) - not whenever the menu is open: in Steam's
     // Gaming Mode turning it on pops up Steam's keyboard over the game (at the start, with the configuration page open).
@@ -1860,9 +1873,39 @@ static void tab_updates(float scale) {
     opt_end();
 }
 
+// The DLC (Special Episode) added after the install: the player picks its folder, it is copied while the game goes on, and
+// it is there from the next start (runtime/dlc.h). The folder chooser opens on the main thread (menu_apply_window_requests).
+static void dlc_rows(void) {
+    if (plat_configure_mode()) return;  // (the configuration program: no game to add it to, and no folder chooser)
+    float f = 0;
+    int s = dlc_state(&f);
+    char value[96];
+    const char *what = "Add", *desc = "Adds the DLC Special Episode from your own copy: choose its folder.\n\nThe game isn't installed "
+                                      "or converted again. Your saves and settings stay as they are.";
+    if (s == DLC_BUSY) {
+        snprintf(value, sizeof value, tr_fmt("Preparing %.0f%%"), f * 100);
+        what = value, desc = "The DLC's levels are being copied.\n\nYou can keep playing meanwhile.";
+    } else if (s == DLC_BAD) {
+        what = "Choose another folder", desc = "That folder isn't the DLC Special Episode.\n\nNothing was changed. You can choose another one.";
+    } else if (s == DLC_FAILED) {
+        what = "Try again", desc = "The DLC couldn't be copied. Make sure there's about 1 GB free and try again.";
+    } else if (s == DLC_RESTART) {
+        what = "Ready after a restart", desc = "The DLC Special Episode is copied. It will be in the title menu the next time you open the game.";
+    } else if (s == DLC_ON) {
+        what = "Added", desc = "The DLC Special Episode is added. It is the last button of the title menu.";
+    }
+    opt_section("DLC");
+    if (opt_action("Special Episode", what, desc) && (s == DLC_NONE || s == DLC_BAD || s == DLC_FAILED)) g_want_dlc_dialog = true;
+    if (s == DLC_RESTART && opt_action("Restart now", "", "Closes the game and opens it again, with the DLC.\n\nProgress since your "
+                                                          "last save will be lost."))
+        dlc_restart();
+}
+
+// The last page (Game; it was Quit until the DLC came to it: owner 2026-12-10)
 static void tab_quit(float scale) {
     // (owner 2026-12-06: only closing the game - Restore defaults, the crash reports and the menu recorder left out)
     opt_begin("##quit", scale);
+    dlc_rows();
     opt_section("Quit");
     if (opt_action("Quit to Desktop", "", "Progress since your last save will be lost.")) {  // (at once, no question: owner 2026-12-10)
         settings_save();
@@ -2366,7 +2409,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
     if (prelaunch) tabs[ntabs++] = {"Prelaunch", -1, true};
     // (ids: the pages below; 5-7 were Link's Awakening's and stay unused, so CTOAD_MENU_TAB numbers keep meaning;
     // the old Video page is Display (0), Graphics (3) and Performance (4) now)
-    static const char *names[] = {"Display", "Audio", NULL, "Graphics", "Performance", NULL, NULL, NULL, "Accessibility", "Quit",
+    static const char *names[] = {"Display", "Audio", NULL, "Graphics", "Performance", NULL, NULL, NULL, "Accessibility", "Game",
                                   "Updates", "Language", "Overlay", "Controls", "Layout"};
     // Display, Graphics, Performance, Overlay, Audio, Controls, Accessibility, Language, Quit (2 was Mods; 10, Updates, left out:
     // owner 2026-12-06)

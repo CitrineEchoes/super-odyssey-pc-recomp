@@ -496,8 +496,6 @@ Checking your game... ||| ゲームを確認中...
 Drop your game's folder here ||| ゲームのフォルダーをここにドロップ
 This takes a moment ||| 少しお待ちください
 or select to browse for it ||| または選択してフォルダーを探す
-Which folder ||| どのフォルダー?
-The one with your own copy of Captain Toad 1.4.2, with the folders exefs and romfs inside. ||| お持ちのCaptain Toad 1.4.2のコピーで、exefsとromfsのフォルダーが入ったもの。
 What happens ||| これから行うこと
 The game is checked, copied and prepared for your PC. Only once, and it takes several minutes. ||| ゲームを確認してコピーし、お使いのPC用に準備します。1回だけで、数分以上かかります。
 They are only read on this PC. Nothing is changed or uploaded. ||| このPCで読み込むだけです。変更やアップロードはしません。
@@ -543,3 +541,28 @@ Right stick Left ||| Rスティック 左
 Right stick Right ||| Rスティック 右
 done ||| 完了
 failed ||| 失敗
+DLC: Special Episode ||| DLC：特別編
+DLC Special Episode ||| DLC「特別編」
+Special Episode ||| 特別編
+Optional: if you have it, choose its folder ||| 任意：お持ちの場合はフォルダーを選択
+Select to change it ||| 選択して変更
+Select to remove it ||| 選択して外す
+That folder isn't the DLC ||| DLCのフォルダーではありません
+Choose another one or go on without it ||| 別のフォルダーを選ぶか、DLCなしで続行
+Continue ||| 続ける
+Choose your game first ||| 先にゲームを選んでください
+Which folders ||| 必要なフォルダー
+The ones with your own copy: the game, version 1.4.2, with exefs and romfs, and the DLC if you have it. ||| お持ちのゲームのもの：exefsとromfsが入ったバージョン1.4.2と、あればDLC。
+Copying the DLC... ||| DLCをコピー中...
+The DLC couldn't be copied ||| DLCをコピーできませんでした
+Add ||| 追加
+Preparing %.0f%% ||| 準備中 %.0f%%
+Ready after a restart ||| 再起動後に有効
+Added ||| 追加済み
+Adds the DLC Special Episode from your own copy: choose its folder.\n\nThe game isn't installed or converted again. Your saves and settings stay as they are. ||| お持ちのDLC「特別編」を追加します。フォルダーを選んでください。\n\nゲームの再インストールや再変換は行いません。セーブデータと設定はそのままです。
+The DLC's levels are being copied.\n\nYou can keep playing meanwhile. ||| DLCのコースをコピーしています。\n\nその間もプレイを続けられます。
+That folder isn't the DLC Special Episode.\n\nNothing was changed. You can choose another one. ||| DLC「特別編」のフォルダーではありません。\n\n何も変更していません。別のフォルダーを選べます。
+The DLC couldn't be copied. Make sure there's about 1 GB free and try again. ||| DLCをコピーできませんでした。約1 GBの空き容量を確保して、もう一度お試しください。
+The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| DLC「特別編」をコピーしました。次にゲームを起動すると、タイトルメニューに表示されます。
+The DLC Special Episode is added. It is the last button of the title menu. ||| DLC「特別編」は追加済みです。タイトルメニューの一番下のボタンです。
+Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| ゲームを終了し、DLCを入れた状態で起動し直します。\n\n最後のセーブ以降の進行は失われます。

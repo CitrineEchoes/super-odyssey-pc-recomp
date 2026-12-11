@@ -671,8 +671,6 @@ Checking your game... ||| 게임을 확인하는 중...
 Drop your game's folder here ||| 게임 폴더를 여기에 놓으세요
 This takes a moment ||| 잠시만 기다리세요
 or select to browse for it ||| 또는 선택하여 찾아보기
-Which folder ||| 어떤 폴더인가요
-The one with your own copy of Captain Toad 1.4.2, with the folders exefs and romfs inside. ||| 직접 소유한 Captain Toad 1.4.2 사본이 있고, exefs와 romfs 폴더가 들어 있는 폴더입니다.
 What happens ||| 진행되는 일
 The game is checked, copied and prepared for your PC. Only once, and it takes several minutes. ||| 게임을 확인하고 복사하여 이 PC에 맞게 준비합니다. 한 번만 하며 몇 분 걸립니다.
 They are only read on this PC. Nothing is changed or uploaded. ||| 이 PC에서 읽기만 합니다. 아무것도 변경하거나 업로드하지 않습니다.
@@ -717,3 +715,28 @@ Right stick Left ||| 오른쪽 스틱 왼쪽
 Right stick Right ||| 오른쪽 스틱 오른쪽
 done ||| 완료
 failed ||| 실패
+DLC: Special Episode ||| DLC: 스페셜 에피소드
+DLC Special Episode ||| DLC 스페셜 에피소드
+Special Episode ||| 스페셜 에피소드
+Optional: if you have it, choose its folder ||| 선택 사항: 있다면 폴더를 선택하세요
+Select to change it ||| 선택하여 변경
+Select to remove it ||| 선택하여 제거
+That folder isn't the DLC ||| DLC 폴더가 아닙니다
+Choose another one or go on without it ||| 다른 폴더를 선택하거나 DLC 없이 계속하세요
+Continue ||| 계속
+Choose your game first ||| 먼저 게임을 선택하세요
+Which folders ||| 필요한 폴더
+The ones with your own copy: the game, version 1.4.2, with exefs and romfs, and the DLC if you have it. ||| 본인이 소유한 사본의 폴더: exefs와 romfs가 있는 1.4.2 버전 게임과, 있다면 DLC.
+Copying the DLC... ||| DLC 복사 중...
+The DLC couldn't be copied ||| DLC를 복사하지 못했습니다
+Add ||| 추가
+Preparing %.0f%% ||| 준비 중 %.0f%%
+Ready after a restart ||| 다시 시작하면 적용
+Added ||| 추가됨
+Adds the DLC Special Episode from your own copy: choose its folder.\n\nThe game isn't installed or converted again. Your saves and settings stay as they are. ||| 본인이 소유한 DLC 스페셜 에피소드를 추가합니다. 폴더를 선택하세요.\n\n게임을 다시 설치하거나 변환하지 않습니다. 저장 데이터와 설정은 그대로 유지됩니다.
+The DLC's levels are being copied.\n\nYou can keep playing meanwhile. ||| DLC의 스테이지를 복사하고 있습니다.\n\n그동안 계속 플레이할 수 있습니다.
+That folder isn't the DLC Special Episode.\n\nNothing was changed. You can choose another one. ||| DLC 스페셜 에피소드의 폴더가 아닙니다.\n\n변경된 것은 없습니다. 다른 폴더를 선택할 수 있습니다.
+The DLC couldn't be copied. Make sure there's about 1 GB free and try again. ||| DLC를 복사하지 못했습니다. 약 1 GB의 여유 공간을 확보하고 다시 시도하세요.
+The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| DLC 스페셜 에피소드를 복사했습니다. 다음에 게임을 열면 타이틀 메뉴에 나타납니다.
+The DLC Special Episode is added. It is the last button of the title menu. ||| DLC 스페셜 에피소드가 추가되었습니다. 타이틀 메뉴의 마지막 버튼입니다.
+Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| 게임을 종료하고 DLC가 적용된 상태로 다시 엽니다.\n\n마지막 저장 이후의 진행 상황은 사라집니다.

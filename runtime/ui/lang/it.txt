@@ -496,8 +496,6 @@ Checking your game... ||| Controllo del gioco...
 Drop your game's folder here ||| Trascina qui la cartella del gioco
 This takes a moment ||| Ci vuole un momento
 or select to browse for it ||| o premi per cercarla
-Which folder ||| Quale cartella
-The one with your own copy of Captain Toad 1.4.2, with the folders exefs and romfs inside. ||| Quella con la tua copia di Captain Toad 1.4.2, che contiene le cartelle exefs e romfs.
 What happens ||| Che cosa succede
 The game is checked, copied and prepared for your PC. Only once, and it takes several minutes. ||| Il gioco viene controllato, copiato e preparato per il tuo PC. Una volta sola, e richiede diversi minuti.
 They are only read on this PC. Nothing is changed or uploaded. ||| Vengono solo letti su questo PC. Nulla viene modificato o caricato in rete.
@@ -543,3 +541,28 @@ Right stick Left ||| Levetta destra: sinistra
 Right stick Right ||| Levetta destra: destra
 done ||| fatto
 failed ||| non riuscito
+DLC: Special Episode ||| DLC: Episodio speciale
+DLC Special Episode ||| DLC Episodio speciale
+Special Episode ||| Episodio speciale
+Optional: if you have it, choose its folder ||| Facoltativo: se ce l'hai, scegli la sua cartella
+Select to change it ||| Seleziona per cambiarla
+Select to remove it ||| Seleziona per toglierlo
+That folder isn't the DLC ||| Quella cartella non è del DLC
+Choose another one or go on without it ||| Scegline un'altra o continua senza
+Continue ||| Continua
+Choose your game first ||| Prima scegli il tuo gioco
+Which folders ||| Quali cartelle
+The ones with your own copy: the game, version 1.4.2, with exefs and romfs, and the DLC if you have it. ||| Quelle della tua copia: il gioco 1.4.2, con exefs e romfs, e il DLC se ce l'hai.
+Copying the DLC... ||| Copia del DLC...
+The DLC couldn't be copied ||| Impossibile copiare il DLC
+Add ||| Aggiungi
+Preparing %.0f%% ||| Preparazione %.0f%%
+Ready after a restart ||| Pronto al riavvio
+Added ||| Aggiunto
+Adds the DLC Special Episode from your own copy: choose its folder.\n\nThe game isn't installed or converted again. Your saves and settings stay as they are. ||| Aggiunge il DLC Episodio speciale dalla tua copia: scegli la sua cartella.\n\nIl gioco non viene reinstallato né riconvertito. Salvataggi e impostazioni restano come sono.
+The DLC's levels are being copied.\n\nYou can keep playing meanwhile. ||| Copia dei livelli del DLC in corso.\n\nNel frattempo puoi continuare a giocare.
+That folder isn't the DLC Special Episode.\n\nNothing was changed. You can choose another one. ||| Quella cartella non è del DLC Episodio speciale.\n\nNon è stato cambiato nulla. Puoi sceglierne un'altra.
+The DLC couldn't be copied. Make sure there's about 1 GB free and try again. ||| Impossibile copiare il DLC. Assicurati che ci sia circa 1 GB libero e riprova.
+The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| Il DLC Episodio speciale è stato copiato. Sarà nel menu del titolo la prossima volta che apri il gioco.
+The DLC Special Episode is added. It is the last button of the title menu. ||| Il DLC Episodio speciale è stato aggiunto. È l'ultimo pulsante del menu del titolo.
+Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| Chiude il gioco e lo riapre, con il DLC.\n\nI progressi dall'ultimo salvataggio andranno persi.

@@ -2,6 +2,7 @@
 // its ImGui context, fonts and input) over the pixel-art backdrop (backdrop.mm). The player picks:
 //   - the game: their own Captain Toad: Treasure Tracker 1.4.2, as an extracted folder (exefs + romfs, the update already
 //     applied). Only that: no NSP / XCI files, no prod.keys, no separate update, no mods (the owner's decision);
+//   - the DLC (Special Episode), if they have it: its extracted folder, beside the game's (runtime/dlc.h);
 //   - the install folder (default: this program's folder; another one gets a copy of the program first).
 // A thread then does the work: the code modules into the data root's extracted/exefs, the RomFS image
 // (extracted/romfs.bin, the only copy of the game data, plus the videos as files), the game code recompiled on this
@@ -43,6 +44,7 @@
 #endif
 extern "C" {
 #include "../diagnostics.h"
+#include "../dlc.h"
 #include "../gamebuild.h"
 #include "../gamelib.h"
 #include "../paths.h"
@@ -149,6 +151,9 @@ static std::string norm(std::string s) {  // (comparing folders: one separator, 
 // ------------------------------------------------------------------ the choices (main thread; dialogs answer on any)
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static std::string g_pick_game;      // the game's folder
+static std::string g_pick_dlc;       // the DLC's folder as picked, and the one in it with its files
+static std::string g_dlc_dir;
+static double g_dlc_gb;
 static std::string g_dest;      // the install folder ("" = here)
 static std::string g_here;      // this program's data root
 static std::string g_notice;    // a problem with a choice, shown under it
@@ -169,6 +174,9 @@ enum { CK_NONE, CK_BUSY, CK_BAD, CK_OK };
 static std::atomic<int> g_ck{CK_NONE};
 static GameCheck g_check;  // (g_lock)
 static unsigned g_ck_seq;  // (g_lock) the newest choice: an older one's answer is dropped
+static std::atomic<int> g_dlc_ck{CK_NONE};  // the same for the DLC's folder
+static unsigned g_dlc_seq;
+static std::atomic<bool> g_confirm{false};  // Continue pressed on the first step (owner 2026-12-10: the DLC is chosen there too)
 
 static void check_done(const GameCheck &c, unsigned seq) {
     pthread_mutex_lock(&g_lock);
@@ -185,6 +193,7 @@ static void *check_thread(void *a) {
 }
 static void choose_game(const std::string &p) {
     LOG("[setup] game: %s\n", p.c_str());
+    g_confirm = false;
     pthread_mutex_lock(&g_lock);
     g_pick_game = p;
     g_notice.clear(), g_notice_row = -1;
@@ -197,7 +206,33 @@ static void choose_game(const std::string &p) {
     if (pthread_create(&th, NULL, check_thread, j) == 0) pthread_detach(th);
     else check_thread(j);
 }
+static void *check_dlc_thread(void *a) {
+    CheckJob *j = (CheckJob *)a;
+    char dir[1200];
+    bool ok = dlc_find(j->path.c_str(), dir, sizeof dir);
+    double gb = ok ? (double)romfs_dir_bytes(dir) / 1e9 : 0;
+    LOG("[setup] DLC: %s in %s\n", ok ? dir : "(none)", j->path.c_str());
+    pthread_mutex_lock(&g_lock);
+    if (j->seq == g_dlc_seq) g_dlc_dir = ok ? dir : "", g_dlc_gb = gb, g_dlc_ck = ok ? CK_OK : CK_BAD;
+    pthread_mutex_unlock(&g_lock);
+    delete j;
+    return NULL;
+}
+static void choose_dlc(const std::string &p) {  // ("": without it)
+    g_confirm = false;
+    pthread_mutex_lock(&g_lock);
+    g_pick_dlc = p, g_dlc_dir.clear(), g_dlc_gb = 0;
+    unsigned seq = ++g_dlc_seq;
+    g_dlc_ck = p.empty() ? CK_NONE : CK_BUSY;
+    pthread_mutex_unlock(&g_lock);
+    if (p.empty()) return;
+    CheckJob *j = new CheckJob{p, seq};
+    pthread_t th;
+    if (pthread_create(&th, NULL, check_dlc_thread, j) == 0) pthread_detach(th);
+    else check_dlc_thread(j);
+}
 static void forget_game(void) {  // (back to the first step)
+    g_confirm = false;
     pthread_mutex_lock(&g_lock);
     g_pick_game.clear(), g_ck_seq++, g_ck = CK_NONE;
     g_notice.clear(), g_notice_row = -1;
@@ -206,6 +241,9 @@ static void forget_game(void) {  // (back to the first step)
 
 static void SDLCALL picked_game(void *, const char *const *files, int) {
     if (files && files[0]) choose_game(files[0]);
+}
+static void SDLCALL picked_dlc(void *, const char *const *files, int) {
+    if (files && files[0]) choose_dlc(files[0]);
 }
 static void SDLCALL picked_dest(void *, const char *const *files, int) {
     if (!files || !files[0]) return;
@@ -227,7 +265,8 @@ static uint64_t g_t0;                       // when the work started (time left)
 static bool g_code_only;                    // the files are there: only the game code (a new version of the app)
 static bool g_prepared_here;                // a shader preparation finished in this process (restart_after_prep)
 static volatile int g_cancel;
-static std::string g_job_game;  // the choice the work runs with
+static std::string g_job_game, g_job_dlc;  // the choices the work runs with (the DLC: "" without)
+static float g_files_end;                  // where the bar is when the game's own files are done (the DLC's come after)
 static bool g_cli;                          // RecompLauncher's setup step (setup_prepare_cli): no shader pass
 
 static void set_step(const char *s) {
@@ -251,7 +290,10 @@ static void fail(const char *head, const std::string &hint) {
 // 103 s, 295 s), so the time left shown is about right; at 0.25 / 0.55 it said 2 minutes with 5 to go
 static const float kBarData = 0.05f, kBarCode = 0.28f;
 static void data_progress(uint64_t done, uint64_t total) {
-    if (total) g_frac = kBarData * (float)((double)done / (double)total);
+    if (total) g_frac = g_files_end * (float)((double)done / (double)total);
+}
+static void dlc_progress(uint64_t done, uint64_t total) {
+    if (total) g_frac = g_files_end + (kBarData - g_files_end) * (float)((double)done / (double)total);
 }
 static void code_progress(double f, const char *step) {
     g_frac = (g_code_only ? 0 : kBarData) + (g_code_only ? 1.0f : kBarCode - kBarData) * (float)f;
@@ -325,6 +367,8 @@ static bool files_from_folder(const std::string &root, const std::string &src) {
     GameCheck c = check_game(src);
     if (!c.ok) { fail(c.head.c_str(), c.hint); return false; }
     const std::string &exefs = c.exefs, &romfs = c.romfs;
+    if (!g_job_dlc.empty()) c.need_gb += (double)romfs_dir_bytes(g_job_dlc.c_str()) / 1e9;
+    g_files_end = g_job_dlc.empty() ? kBarData : kBarData * 0.85f;
     double have = free_gb(rt_data_root());
     if (have >= 0 && have < c.need_gb) {
         char h[300];
@@ -347,6 +391,13 @@ static bool files_from_folder(const std::string &root, const std::string &src) {
     if (!romfs_build(romfs.c_str(), (root + "/romfs.bin").c_str(), data_progress, why, sizeof why)) {
         fail("Setup didn't finish", std::string("Writing the game data failed: ") + why);
         return false;
+    }
+    if (!g_job_dlc.empty()) {
+        set_step("Copying the DLC...");
+        if (!dlc_install(g_job_dlc.c_str(), dlc_progress, why, sizeof why)) {
+            fail("The DLC couldn't be copied", "Make sure there's about 2 GB free and try again.");
+            return false;
+        }
     }
     g_frac = kBarData;
     return true;
@@ -510,7 +561,7 @@ static void start_work(void) {
 }
 
 // ------------------------------------------------------------------ the page (render thread, menu.mm)
-enum { DLG_NONE, DLG_GAME_FOLDER, DLG_DEST };
+enum { DLG_NONE, DLG_GAME_FOLDER, DLG_DLC_FOLDER, DLG_DEST };
 static std::atomic<int> g_want_dialog{DLG_NONE};  // (dialogs open on the main thread)
 static std::atomic<bool> g_want_install{false}, g_want_play{false}, g_want_retry{false}, g_want_folder{false};
 
@@ -779,7 +830,7 @@ static bool pg_card(const char *id, ImVec2 at, float w, int icon, ImU32 icol, co
     return r;
 }
 // The steps, as wide as the content (the first circle at its left edge, the last at its right): four with a number, and two
-// without - what went wrong - always there: small and grey until it happens, then red (owner 2026-12-10)
+// without - what went wrong - always there: small, grey and nameless until it happens, then red with its name (owner 2026-12-10)
 enum { ERR_NONE, ERR_GAME, ERR_INSTALL };
 static void pg_steps(ImVec2 at, float w, int now, int err) {
     static const struct { const char *name; int n, err; } st[] = {  // (n: its number, or the step it follows)
@@ -812,7 +863,6 @@ static void pg_steps(ImVec2 at, float w, int now, int err) {
                 dl->PathStroke(dim, 0, ov_line(u));
             }
             pg_center(dl, cx, cy - 5.25f * u, 10.5f * u, dim, "!");
-            name = dim;
         } else if (done) {
             dl->AddCircleFilled(c, r, ov_col(OV_ACCENT, 0.14f), 48);
             dl->AddCircle(c, r - th * 0.5f, kGoldCol, 48, th);
@@ -828,8 +878,7 @@ static void pg_steps(ImVec2 at, float w, int now, int err) {
             pg_center(dl, cx, cy - 6 * u, 12 * u, here ? kGoldCol : ov_col(125, 128, 135), n);
             if (here) name = ov_col(201, 203, 208);
         }
-        float fs = (opt && !hit ? 11.5f : 12.5f) * u;
-        pg_center(dl, cx, at.y + 2 * R + 5 * u, fs, name, tr(st[i].name));
+        if (!opt || hit) pg_center(dl, cx, at.y + 2 * R + 5 * u, 12.5f * u, name, tr(st[i].name));
     }
 }
 // A message about what went wrong: its place (at), as high as its text; returns the height
@@ -875,6 +924,32 @@ static void pg_dashed(ImDrawList *dl, ImVec2 a, ImVec2 b, ImU32 col, float th, f
         float e = fminf(y + dash, b.y);
         dl->AddRectFilled(ImVec2(a.x, y), ImVec2(a.x + th, e), col), dl->AddRectFilled(ImVec2(b.x - th, y), ImVec2(b.x, e), col);
     }
+}
+// The first step's places for a folder: empty (a dashed frame), with one that is right, or with one that isn't
+enum { ZONE_EMPTY, ZONE_SET, ZONE_BAD };
+static const float kZoneH = 124;  // (the mockup's 132 left no room for four lines of text under it)
+static bool pg_zone(const char *id, ImVec2 at, float w, int state, int icon, const char *title, const char *line, const char *small_,
+                    bool enabled, bool main) {
+    float u = ov_unit(), h = kZoneH * u, cx = at.x + w * 0.5f, tw = w - 22 * u;
+    bool lit;
+    bool r = pg_item(id, at, ImVec2(w, h), enabled, main, &lit);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImVec2 b(at.x + w, at.y + h);
+    dl->AddRectFilled(at, b, state == ZONE_BAD ? ov_col(255, 120, 100, lit ? 0.13f : 0.07f) : lit ? ov_col(OV_ACCENT, 0.09f) :
+                             state == ZONE_SET ? ov_col(255, 255, 255, 0.03f) : ov_col(OV_ACCENT, 0));
+    if (state == ZONE_SET) dl->AddRect(at, b, lit ? kGoldCol : ov_col(255, 255, 255, 0.2f), 0, 0, ov_line(u));
+    else pg_dashed(dl, at, b, state == ZONE_BAD ? kBadCol : lit ? kGoldCol : ov_col(255, 255, 255, 0.3f), 1.5f * u, 4 * u);
+    float fs = 17 * u, tl = pg_w(fs, title);
+    if (tl > tw) fs *= tw / tl;  // (a long name in some language: smaller, never cut)
+    float lh = pg_wrap(NULL, ImVec2(0, 0), tw, 13 * u, 0, line), all = 32 * u + 10 * u + 23 * u + lh + (small_ ? 18 * u : 0);
+    float y = at.y + (h - all) * 0.5f;
+    pg_icon(dl, icon, ImVec2(cx, y + 16 * u), 32 * u, state == ZONE_BAD ? kBadCol : kGoldCol);
+    y += 42 * u;
+    pg_center(dl, cx, y, fs, kWhiteCol, title);
+    y += 23 * u;
+    pg_wrap(dl, ImVec2(cx - tw * 0.5f, y), tw, 13 * u, kBodyCol, line, true);
+    if (small_) pg_center(dl, cx, y + lh + 1 * u, 12 * u, kDimCol, small_);
+    return r;
 }
 static void pg_page_changed(int *last, int now) {
     if (now != *last) *last = now, g_pg_focus = 4;
@@ -1270,7 +1345,7 @@ bool config_run(void) {
 
 // ---- the installer's steps (the folder, the confirmation, the work, done), each drawn from y over the width w
 ImFont *menu_font_digits(void);  // (menu.mm: the big percentage's)
-static void step_game(float x, float y, float w, int ck, const GameCheck &c, const std::string &game) {
+static void step_game(float x, float y, float w, int ck, const GameCheck &c, const std::string &game, int dck, const std::string &dlc) {
     float u = ov_unit(), cx = x + w * 0.5f;
     ImDrawList *dl = ImGui::GetWindowDrawList();
     if (ck == CK_BAD) {  // (a folder dropped on this page is checked at once too)
@@ -1285,32 +1360,43 @@ static void step_game(float x, float y, float w, int ck, const GameCheck &c, con
         pg_columns(ImVec2(x, y + (36 + 20) * u), w, err);
         return;
     }
-    float h = 150 * u;
-    ImVec2 a(x, y), b(x + w, y + h);
-    bool lit, busy = ck == CK_BUSY;
-    if (pg_item("drop", a, ImVec2(w, h), !busy, true, &lit)) g_want_dialog = DLG_GAME_FOLDER;
-    dl->AddRectFilled(a, b, ov_col(OV_ACCENT, lit ? 0.09f : 0.03f));
-    pg_dashed(dl, a, b, lit ? kGoldCol : ov_col(255, 255, 255, 0.3f), 1.5f * u, 4 * u);
-    pg_icon(dl, IC_FOLDER, ImVec2(cx, y + 50 * u), 38 * u, kGoldCol);
-    pg_center(dl, cx, y + 79 * u, 20 * u, kWhiteCol, tr(busy ? "Checking your game..." : "Drop your game's folder here"));
-    pg_center(dl, cx, y + 106 * u, 13 * u, kBodyCol, tr(busy ? "This takes a moment" : "or select to browse for it"));
-    const PgCol info[3] = {{"Which folder", tr("The one with your own copy of Captain Toad 1.4.2, with the folders exefs and romfs inside."), "", 0, false},
+    // the game, and beside it the DLC, if the player has it; then Continue (owner 2026-12-10: both on this step)
+    float gap = 10 * u, w1 = (w - gap) * 0.6f, w2 = w - gap - w1;
+    bool busy = ck == CK_BUSY, ok = ck == CK_OK, go = ok && dck != CK_BUSY;
+    char t[64];
+    snprintf(t, sizeof t, "Captain Toad %s", c.version.c_str());
+    if (ok ? pg_zone("game", ImVec2(x, y), w1, ZONE_SET, IC_CHECK, t, fit(game, w1 - 24 * u).c_str(), tr("Select to change it"), true, false)
+           : pg_zone("game", ImVec2(x, y), w1, ZONE_EMPTY, IC_FOLDER, tr(busy ? "Checking your game..." : "Drop your game's folder here"),
+                     tr(busy ? "This takes a moment" : "or select to browse for it"), NULL, !busy, true))
+        g_want_dialog = DLG_GAME_FOLDER;
+    ImVec2 p2(x + w1 + gap, y);
+    if (dck == CK_OK) {
+        if (pg_zone("dlc", p2, w2, ZONE_SET, IC_CHECK, tr("DLC: Special Episode"), fit(dlc, w2 - 24 * u).c_str(), tr("Select to remove it"), true, false))
+            choose_dlc("");
+    } else if (dck == CK_BAD ? pg_zone("dlc", p2, w2, ZONE_BAD, IC_CROSS, tr("That folder isn't the DLC"), tr("Choose another one or go on without it"), NULL, true, false)
+                             : pg_zone("dlc", p2, w2, ZONE_EMPTY, IC_PLUS, tr("DLC: Special Episode"),
+                                       tr(dck == CK_BUSY ? "This takes a moment" : "Optional: if you have it, choose its folder"), NULL, dck != CK_BUSY, false))
+        g_want_dialog = DLG_DLC_FOLDER;
+    y += kZoneH * u + gap;
+    if (pg_button(ok ? "Continue" : "Choose your game first", ImVec2(x, y), w, go, go)) g_confirm = true;
+    const PgCol info[3] = {{"Which folders", tr("The ones with your own copy: the game, version 1.4.2, with exefs and romfs, and the DLC if you have it."), "", 0, false},
                            {"What happens", tr("The game is checked, copied and prepared for your PC. Only once, and it takes several minutes."), "", 0, false},
                            {"Your files", tr("They are only read on this PC. Nothing is changed or uploaded."), "", 0, false}};
-    pg_columns(ImVec2(x, y + h + 20 * u), w, info);
+    pg_columns(ImVec2(x, y + (36 + 18) * u), w, info);
 }
-static void step_confirm(float x, float y, float w, const GameCheck &c, const std::string &game, const std::string &dest, const std::string &notice) {
+static void step_confirm(float x, float y, float w, const GameCheck &c, const std::string &game, double dlc_gb, const std::string &dest, const std::string &notice) {
     float u = ov_unit(), cx = x + w * 0.5f, textw = w - 200 * u;
     char t[200], line[400];
-    snprintf(t, sizeof t, "Captain Toad: Treasure Tracker %s", c.version.c_str());
-    if (pg_card("game", ImVec2(x, y), w, IC_CHECK, kGoldCol, t, fit(game, textw).c_str(), tr("Change"))) g_want_dialog = DLG_GAME_FOLDER;
+    snprintf(t, sizeof t, "Captain Toad: Treasure Tracker %s%s%s", c.version.c_str(), dlc_gb > 0 ? " + " : "", dlc_gb > 0 ? tr("DLC Special Episode") : "");
+    if (pg_card("game", ImVec2(x, y), w, IC_CHECK, kGoldCol, t, fit(game, textw).c_str(), tr("Change"))) g_confirm = false;  // (the first step, both folders kept)
     y += (kCardH + 9) * u;
     double have = free_gb(dest.c_str());
-    bool room = have < 0 || have >= c.need_gb;
+    double need = c.need_gb + dlc_gb;
+    bool room = have < 0 || have >= need;
     if (!notice.empty()) snprintf(line, sizeof line, "%s", tr(notice.c_str()));
-    else if (have < 0) snprintf(line, sizeof line, tr("Needs %.0f GB. Your saves are kept here too."), ceil(c.need_gb));
-    else if (!room) snprintf(line, sizeof line, tr("Needs %.0f GB and only %.0f GB are free. Choose a folder on another drive."), ceil(c.need_gb), floor(have));
-    else snprintf(line, sizeof line, tr("Needs %.0f GB, %.0f GB are free. Your saves are kept here too."), ceil(c.need_gb), floor(have));
+    else if (have < 0) snprintf(line, sizeof line, tr("Needs %.0f GB. Your saves are kept here too."), ceil(need));
+    else if (!room) snprintf(line, sizeof line, tr("Needs %.0f GB and only %.0f GB are free. Choose a folder on another drive."), ceil(need), floor(have));
+    else snprintf(line, sizeof line, tr("Needs %.0f GB, %.0f GB are free. Your saves are kept here too."), ceil(need), floor(have));
     bool bad = !room || !notice.empty();
     std::string where = std::string(tr("Installs to")) + " " + fit(dest, textw - 90 * u);
     if (pg_card("dest", ImVec2(x, y), w, bad ? IC_CROSS : IC_FOLDER, bad ? kBadCol : kGoldCol, where.c_str(), line, tr("Change"), true, !room)) g_want_dialog = DLG_DEST;
@@ -1405,29 +1491,32 @@ void setup_draw(float scale, void *font_v, void *font_big_v) {
     pg_column(&x, &w);
     pg_header(padx, NULL);
 
-    std::string head, hint, game, dest, notice;
+    std::string head, hint, game, dlc, dest, notice;
     GameCheck c;
     pthread_mutex_lock(&g_lock);
     head = g_fail_head, hint = g_fail_hint;
     game = g_pick_game, dest = g_dest.empty() ? g_here : g_dest;
     if (g_notice_row == ROW_DEST) notice = g_notice;
     c = g_check;
-    int ck = g_ck.load();
+    dlc = g_pick_dlc;
+    double dlc_gb = g_dlc_gb;
+    int ck = g_ck.load(), dck = g_dlc_ck.load();
     pthread_mutex_unlock(&g_lock);
     int st = g_state.load();
     static int shown = -1;
-    pg_page_changed(&shown, st * 10 + (st == ST_IDLE ? ck : 0));
+    bool confirm = ck == CK_OK && g_confirm.load();
+    pg_page_changed(&shown, st * 100 + (st == ST_IDLE ? ck * 10 + (confirm ? 9 : dck) : 0));
 
     float y = kFrameBody * u;
-    int step = st == ST_DONE ? 3 : st == ST_BUSY || st == ST_FAILED ? 2 : ck == CK_OK ? 1 : 0;
+    int step = st == ST_DONE ? 3 : st == ST_BUSY || st == ST_FAILED ? 2 : confirm ? 1 : 0;
     if (!g_code_only) pg_steps(ImVec2(x, kFrameSteps * u), w, step, st == ST_FAILED ? ERR_INSTALL : st == ST_IDLE && ck == CK_BAD ? ERR_GAME : ERR_NONE);
     if (st == ST_BUSY) step_busy(x, y, w);
     else if (st == ST_FAILED) step_failed(x, y, w, head, hint);
     else if (st == ST_DONE) { if (!g_code_only) step_done(x, y, w); }
-    else if (ck == CK_OK) step_confirm(x, y, w, c, game, dest, notice);
-    else step_game(x, y, w, ck, c, game);
-    bool back = st == ST_IDLE && ck == CK_OK;
-    if (back && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) forget_game();
+    else if (confirm) step_confirm(x, y, w, c, game, dlc_gb, dest, notice);
+    else step_game(x, y, w, ck, c, game, dck, dlc);
+    bool back = st == ST_IDLE && confirm;
+    if (back && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) g_confirm = false;
     pg_footer(scale, padx, back ? 4 : st == ST_FAILED ? 5 : 3, st == ST_BUSY ? tr("If you close this window, the installation stops.") : NULL);
     ImGui::PopFont();
     ImGui::End();
@@ -1449,6 +1538,8 @@ bool setup_run(const char *root) {
     pads_open();
     // (tests) the choices as given
     if (const char *p = getenv("CTOAD_SETUP_PICK"); p && *p) choose_game(p);
+    if (const char *p = getenv("CTOAD_SETUP_DLC"); p && *p) choose_dlc(p);
+    bool test_confirm = getenv("CTOAD_SETUP_CONFIRM") != NULL;  // (Continue pressed as soon as it can be)
     if (const char *d = getenv("CTOAD_SETUP_DEST"); d && *d) g_dest = d;
     if (const char *s = getenv("CTOAD_SETUP_START"); s && atoi(s) && !g_pick_game.empty() && g_state.load() == ST_IDLE)
         g_want_install = true;
@@ -1464,10 +1555,14 @@ bool setup_run(const char *root) {
                 return false;
             }
             pad_added(e);
-            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && g_state.load() == ST_IDLE) choose_game(e.drop.data);  // (the folder dropped on the window)
+            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && g_state.load() == ST_IDLE) {  // (a folder dropped on the window: the DLC's or the game's)
+                if (dlc_is_folder(e.drop.data)) choose_dlc(e.drop.data);
+                else choose_game(e.drop.data);
+            }
             menu_handle_event(&e);
         }
         menu_apply_window_requests(w);
+        if (test_confirm && g_ck.load() == CK_OK && g_dlc_ck.load() != CK_BUSY) g_confirm = true, test_confirm = false;
         bool busy = g_state.load() == ST_BUSY;
         {   // (the bar against the clock, in the log: are its phases' shares right?)
             static int tenth;
@@ -1477,6 +1572,7 @@ bool setup_run(const char *root) {
         }
         switch (busy ? (int)DLG_NONE : g_want_dialog.exchange(DLG_NONE)) {
         case DLG_GAME_FOLDER: SDL_ShowOpenFolderDialog(picked_game, NULL, w, NULL, false); break;
+        case DLG_DLC_FOLDER: SDL_ShowOpenFolderDialog(picked_dlc, NULL, w, NULL, false); break;
         case DLG_DEST: SDL_ShowOpenFolderDialog(picked_dest, NULL, w, g_here.c_str(), false); break;
         default: break;
         }
@@ -1485,9 +1581,9 @@ bool setup_run(const char *root) {
             if (g_code_only) start_work();
             else g_want_install = true;
         }
-        if (g_want_install.exchange(false) && !busy) {
+        if (!busy && g_dlc_ck.load() != CK_BUSY && g_want_install.exchange(false)) {  // (the DLC's folder still being looked at: after that)
             pthread_mutex_lock(&g_lock);
-            std::string game = g_pick_game, dest = g_dest;
+            std::string game = g_pick_game, dlc = g_dlc_dir, dest = g_dest;
             // another folder for the game: the data root moves there (paths.c rt_set_data_root, remembered next to the
             // exe); the program itself stays where it is
             bool ok = true;
@@ -1498,7 +1594,7 @@ bool setup_run(const char *root) {
             }
             pthread_mutex_unlock(&g_lock);
             if (ok) {
-                g_job_game = game, g_code_only = false;
+                g_job_game = game, g_job_dlc = dlc, g_code_only = false;
                 start_work();
             }
         }

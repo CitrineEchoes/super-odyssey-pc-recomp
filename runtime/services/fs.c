@@ -344,7 +344,8 @@ static Service *open_romfs_storage(void) {
 }
 
 // Add-on content (the paid episode): the player's own, a RomFS image each - <data root>/dlc/1.bin (its stages and
-// objects), 2.bin (its mark of purchase). Not there: the game is as without it.
+// objects: runtime/dlc.h makes it), 2.bin (its mark of purchase: the game plays without it). Not there: the game is as
+// without it.
 static int dlc_open(int index) {
     char path[32];
     snprintf(path, sizeof path, "dlc/%d.bin", index);
