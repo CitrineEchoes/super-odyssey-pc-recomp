@@ -486,9 +486,52 @@ static bool pane_there(Cpu *c, uint64_t layout, const char *name) {
 static GuestFn original_season_appear;
 static uint64_t fn_get_button, season_base;  // (season_base: main's base)
 static void season_text_hidden(Cpu *c, uint64_t self);
+// With the DLC, its button in the list and Quit at the bottom (hle/ct_layout.c dlc_buttons: the lists; here the places,
+// before the menu appears, so its cursor starts right). The game's buttons: ButtonX panes (x -336, scale 0.85), each
+// with its place in a child, put by the state's animation around y 4, 104 apart; the DLC's and the eShop's at -291.
+// One more in the list now: the same size and distance while they're five or less, smaller and closer with six (all
+// the parts and EXTRA: 80 apart, 0.75 - the owner chose it on a picture).
+static uint64_t fn_is_button, fn_pane_trans, fn_pane_scale, fn_show_pane;
+static void season_place(Cpu *c, uint64_t layout, const char *pane, float y, float scale) {
+    static float v[2];
+    v[0] = -336.f, v[1] = y;
+    c->x[0] = layout, c->x[1] = (uint64_t)(uintptr_t)pane, c->x[2] = (uint64_t)(uintptr_t)v;
+    guest_call(c, fn_pane_trans);
+    v[0] = v[1] = scale;
+    c->x[0] = layout, c->x[1] = (uint64_t)(uintptr_t)pane, c->x[2] = (uint64_t)(uintptr_t)v;
+    guest_call(c, fn_pane_scale);
+}
+static bool season_has(Cpu *c, uint64_t group, const char *button) {
+    c->x[0] = group, c->x[1] = (uint64_t)(uintptr_t)button;
+    guest_call(c, fn_is_button);
+    return c->x[0] & 1;
+}
+static void season_dlc_places(Cpu *c, uint64_t self) {
+    uint64_t group = guest_ptr(self + 0x148, 8) ? *(uint64_t *)(uintptr_t)(self + 0x148) : 0;
+    if (!group || !fn_is_button || !fn_pane_trans || !fn_pane_scale || !fn_show_pane) return;
+    if (!season_has(c, group, CT_SEASON "5") || !season_has(c, group, "eShop")) return;  // (no DLC, or the game's own list)
+    const char *pane[6];
+    int n = 0;
+    bool second = season_has(c, group, CT_SEASON "2");
+    pane[n++] = second ? "Button1" : "Button0";
+    if (second) pane[n++] = "Button2";
+    if (season_has(c, group, CT_SEASON "3")) pane[n++] = "Button3";
+    if (season_has(c, group, CT_SEASON "4")) pane[n++] = "ButtonSp";
+    pane[n++] = "ButtonVR";  // (n: the game's own in the list; the DLC's goes before this last one)
+    bool six = n == 5;
+    float s = six ? 0.75f : 0.85f, pitch = six ? 80.f : 104.f * 0.85f, top = six ? 226.7f : 3.4f + pitch * 0.5f * (float)n;
+    for (int k = 0; k < n; k++) {
+        float own = 4.f + 104.f * ((float)(n - 1) * 0.5f - (float)k);  // (its child's place)
+        season_place(c, self + 8, pane[k], top - pitch * (float)(k + (k == n - 1)) - s * own, s);
+    }
+    season_place(c, self + 8, "ButtonDLC", top - pitch * (float)(n - 1), six ? 0.866f : 0.9f);
+    c->x[0] = self + 8, c->x[1] = (uint64_t)(uintptr_t)"eShop";
+    guest_call(c, fn_show_pane);
+}
 static void season_appear(Cpu *c) {
     uint64_t self = c->x[0], lr = c->x[30];
     welcomes_shown(c, self);
+    season_dlc_places(c, self);
     c->x[0] = self, c->x[30] = lr;
     original_season_appear(c);
     season_text_hidden(c, self);
@@ -1569,6 +1612,10 @@ void ct_boot(void) {
         }
         uint64_t sa = loader_find_symbol("_ZN12SeasonSelect6appearEv");
         fn_get_button = loader_find_symbol("_ZNK11ButtonGroup9getButtonEPKc");
+        fn_is_button = loader_find_symbol("_ZNK11ButtonGroup13isExistButtonEPKc");
+        fn_pane_trans = loader_find_symbol("_ZN2al17setPaneLocalTransEPNS_10IUseLayoutEPKcRKN4sead7Vector2IfEE");
+        fn_pane_scale = loader_find_symbol("_ZN2al17setPaneLocalScaleEPNS_10IUseLayoutEPKcRKN4sead7Vector2IfEE");
+        fn_show_pane = loader_find_symbol("_ZN2al8showPaneEPNS_10IUseLayoutEPKc");
         uint64_t mb = mm ? mm->base : 0;
         if (mb && sa && fn_get_button && !strcmp((const char *)(uintptr_t)(mb + ct_at(0xd1539d)), "Cleared") &&
             !strcmp((const char *)(uintptr_t)(mb + ct_at(0xd13ac6)), "State") && !strcmp((const char *)(uintptr_t)(mb + ct_at(0xcec41c)), "eShop") &&

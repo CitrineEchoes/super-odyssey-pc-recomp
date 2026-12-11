@@ -152,6 +152,98 @@ static uint8_t *new_layout(const uint8_t *f, size_t n, size_t *out_n) {
     return g;
 }
 
+// With the DLC the game puts its button (ESPECIAL) where the eShop's goes, and our Quit with it was gone. Both instead
+// (owner 2026-12-10): the DLC's in the list, after the parts, Quit at the bottom as without it. Which buttons there are
+// and where the pad goes from each is a BYML of the menu's archive for each state of the save (InitButtonGroupS1...:
+// the parts open, Bonus: EXTRA too): the DLC's made again with the two. Their places: captain_toad.c season_dlc_places.
+typedef struct { const char *down, *left, *name, *parts, *right, *up; } MenuButton;
+
+static size_t byml_strings(uint8_t *o, const char *const *s, int n) {  // (a string table: sorted, its offsets, the text)
+    size_t at = 4 + 4 * (size_t)(n + 1);
+    wr32(o, 0xC2 | (uint32_t)n << 8);
+    for (int i = 0; i < n; i++) {
+        wr32(o + 4 + 4 * i, (uint32_t)at);
+        memcpy(o + at, s[i], strlen(s[i]) + 1), at += strlen(s[i]) + 1;
+    }
+    wr32(o + 4 + 4 * n, (uint32_t)at);
+    return (at + 3) & ~(size_t)3;
+}
+static int str_cmp(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
+
+static uint8_t *dlc_buttons(const uint8_t *old, size_t old_n, int parts, bool extra, size_t *out_n) {
+    static const char *const season[] = {CT_SEASON "1", CT_SEASON "2", CT_SEASON "3"};
+    static const char *const part[] = {"ParButton1", "ParButton2", "ParButton3"};
+    static const char trick[] = CT_SEASON "TrickArt";
+    if (old_n < 0x10 || old[0] != 'Y' || old[1] != 'B') return NULL;
+    MenuButton b[9] = {{.name = "\xe3\x83\x9c\xe3\x82\xbf\xe3\x83\xb3\xe3\x82\xab\xe3\x83\xbc\xe3\x82\xbd\xe3\x83\xab", .parts = "ParCursor"}};
+    int n = 1;
+    for (int k = 0; k < parts; k++) b[n++] = (MenuButton){.name = season[k], .parts = parts == 1 ? "ParButton0" : part[k]};
+    if (extra) b[n++] = (MenuButton){.name = CT_SEASON "4", .parts = "ParButtonSp"};
+    b[n++] = (MenuButton){.name = CT_SEASON "5", .parts = "ParButtonDLC"};
+    b[n++] = (MenuButton){.name = "VR", .parts = "ParButtonVR"};
+    b[n++] = (MenuButton){.name = "eShop", .parts = "ParButtonEshop", .left = trick};
+    for (int k = 1; k < n; k++) b[k].up = k > 1 ? b[k - 1].name : NULL, b[k].down = k + 1 < n ? b[k + 1].name : NULL;
+    b[n++] = (MenuButton){.name = trick, .parts = "ParButtonTrickArt", .right = "eShop"};
+
+    static const char *const keys[6] = {"Down", "Left", "Name", "PartsName", "Right", "Up"};  // (MenuButton's order)
+    const char *vals[64];
+    int vn = 0, un = 0;
+    for (int k = 0; k < n; k++)
+        for (int f = 0; f < 6; f++)
+            if (((const char *const *)&b[k])[f]) vals[vn++] = ((const char *const *)&b[k])[f];
+    qsort(vals, (size_t)vn, sizeof *vals, str_cmp);
+    for (int k = 0; k < vn; k++)
+        if (!un || strcmp(vals[un - 1], vals[k])) vals[un++] = vals[k];
+    uint8_t *o = calloc(1, 4096);  // (some 700 bytes)
+    if (!o) return NULL;
+    memcpy(o, old, 4);  // (its magic and version)
+    size_t at = 0x10;
+    wr32(o + 4, (uint32_t)at), at += byml_strings(o + at, keys, 6);
+    wr32(o + 8, (uint32_t)at), at += byml_strings(o + at, vals, un);
+    wr32(o + 12, (uint32_t)at);
+    uint8_t *list = o + at, *dest = list + 4 + ((n + 3) & ~3);
+    wr32(list, 0xC0 | (uint32_t)n << 8);
+    at += 4 + ((size_t)(n + 3) & ~(size_t)3) + 4 * (size_t)n;
+    for (int k = 0; k < n; k++) {
+        uint32_t cnt = 0;
+        list[4 + k] = 0xC1, wr32(dest + 4 * k, (uint32_t)at);
+        for (uint32_t f = 0; f < 6; f++) {
+            const char *v = ((const char *const *)&b[k])[f];
+            if (!v) continue;
+            const char **hit = bsearch(&v, vals, (size_t)un, sizeof *vals, str_cmp);
+            uint8_t *e = o + at + 4 + 8 * cnt++;
+            wr32(e, f | 0xA0u << 24), wr32(e + 4, (uint32_t)(hit - vals));
+        }
+        wr32(o + at, 0xC1 | cnt << 8);
+        at += 4 + 8 * (size_t)cnt;
+    }
+    *out_n = at;
+    return o;
+}
+
+// The menu's archive (n bytes, malloc'd: freed when replaced) with those lists; all six or none
+static uint8_t *with_dlc_buttons(uint8_t *arc, size_t n, size_t *out_n) {
+    uint8_t *cur = arc;
+    size_t cn = n;
+    for (int k = 0; k < 6; k++) {
+        char name[40];
+        snprintf(name, sizeof name, "InitButtonGroupS%d%s.byml", k % 3 + 1, k >= 3 ? "Bonus" : "");
+        size_t on = 0, bn = 0, nn = 0;
+        const uint8_t *old = sarc_find(cur, cn, name, &on);
+        uint8_t *b = old ? dlc_buttons(old, on, k % 3 + 1, k >= 3, &bn) : NULL;
+        uint8_t *next = b ? sarc_replace_file(cur, cn, name, b, bn, &nn) : NULL;
+        free(b);
+        if (cur != arc) free(cur);
+        if (!next) {
+            LOG("[ct] title menu: %s not as expected - the DLC's button in Quit's place\n", name);
+            return NULL;
+        }
+        cur = next, cn = nn;
+    }
+    *out_n = cn;
+    return cur;
+}
+
 uint8_t *ct_title_layout(const uint8_t *szs, size_t n, size_t *out_n) {
     size_t dn = 0, ln = 0, bn = 0, new_n = 0, inner_n = 0, outer_n = 0;
     uint8_t *d = yaz0_decode(szs, n, &dn), *lay = NULL, *inner = NULL, *outer = NULL, *res = NULL;
@@ -160,7 +252,12 @@ uint8_t *ct_title_layout(const uint8_t *szs, size_t n, size_t *out_n) {
     if (blyt && (lay = new_layout(blyt, bn, &new_n)) &&
         (inner = sarc_replace_file(arc, ln, "blyt/SeasonSelect.bflyt", lay, new_n, &inner_n)) &&
         (outer = sarc_replace_file(d, dn, "layout.lyarc", inner, inner_n, &outer_n)))
+    {
+        size_t both_n = 0;
+        uint8_t *both = with_dlc_buttons(outer, outer_n, &both_n);
+        if (both) free(outer), outer = both, outer_n = both_n;
         res = yaz0_store(outer, outer_n, szs, out_n);
+    }
     LOG("[ct] title menu: the eShop button %s\n", res ? "made a text button (\"Quit\")" : "left as it is (its layout not as expected)");
     free(d), free(lay), free(inner), free(outer);
     return res;

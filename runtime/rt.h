@@ -125,4 +125,5 @@ extern const char *g_romfs_dir;
 // Captain Toad: Treasure Tracker, and the base its add-on contents are numbered from (services/fs.c, misc.c)
 #define PROGRAM_ID 0x01009BF0072D4000ull
 #define AOC_BASE_ID 0x01009BF0072D5000ull
+#define CT_SEASON "\xe3\x82\xb7\xe3\x83\xbc\xe3\x82\xba\xe3\x83\xb3"  // (Captain Toad: its title menu's buttons, this and a number)
 int fs_dlc_list(int32_t *out, int max);
