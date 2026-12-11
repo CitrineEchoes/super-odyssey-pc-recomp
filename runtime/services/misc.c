@@ -57,13 +57,28 @@ SERVICE("bcat:u", bcat_u) {
     }
 }
 
-// ------------------------------------------------------------------ aoc:u (no DLC)
+// ------------------------------------------------------------------ aoc:u (the add-on content there is: services/fs.c)
 SERVICE("aoc:u", aoc_u) {
     (void)s;
     switch (req->cmd) {
-    case 2: OUT(uint32_t, 0) = 0; resp_size(resp, 4); break;   // CountAddOnContent
-    case 3: OUT(uint32_t, 0) = 0; resp_size(resp, 4); break;   // ListAddOnContent
-    case 5: OUT(uint64_t, 0) = 0x01006BB00C6F1000ull; resp_size(resp, 8); break;  // GetAddOnContentBaseId
+    case 2: {  // CountAddOnContent
+        int32_t ids[8];
+        OUT(uint32_t, 0) = (uint32_t)fs_dlc_list(ids, 8);
+        resp_size(resp, 4);
+        break;
+    }
+    case 3: {  // ListAddOnContent(offset, count) -> B indices
+        int32_t ids[8];
+        int n = fs_dlc_list(ids, 8), from = IN(int32_t, 0), max = IN(int32_t, 4), k = 0;
+        IpcBuf *b = out_buf(req, 0);
+        if (b && max > (int)(b->size / 4)) max = (int)(b->size / 4);
+        for (int i = from < 0 ? 0 : from; b && i < n && k < max; i++) ((int32_t *)(uintptr_t)b->addr)[k++] = ids[i];
+        LOG("[aoc] add-on contents: %d (asked for %d from %d)\n", k, max, from);
+        OUT(uint32_t, 0) = (uint32_t)k;
+        resp_size(resp, 4);
+        break;
+    }
+    case 5: OUT(uint64_t, 0) = AOC_BASE_ID; resp_size(resp, 8); break;  // GetAddOnContentBaseId
     case 8: resp->copy_handles[resp->ncopy++] = new_event_handle(); break;
     default: ok_logger(s, req, resp);
     }

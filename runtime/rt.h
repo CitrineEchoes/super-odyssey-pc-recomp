@@ -122,3 +122,7 @@ void guest_call(Cpu *c, uint64_t addr);   // call guest function at addr (saves/
 uint64_t guest_sym(const char *name);     // cached loader_find_symbol, fatal if missing
 void *hle_alloc(uint64_t size);           // zeroed guest-visible memory (never freed)
 extern const char *g_romfs_dir;
+// Captain Toad: Treasure Tracker, and the base its add-on contents are numbered from (services/fs.c, misc.c)
+#define PROGRAM_ID 0x01009BF0072D4000ull
+#define AOC_BASE_ID 0x01009BF0072D5000ull
+int fs_dlc_list(int32_t *out, int max);

@@ -278,10 +278,13 @@ static void hostobjs_close_all(void) {
 }
 
 // ------------------------------------------------------------------ IStorage (raw RomFS image)
-typedef struct { HostObj o; int fd; uint64_t size; } Storage;
+typedef struct { HostObj o; int fd; uint64_t size; bool dlc; } Storage;  // (dlc: an add-on content's image, not romfs_fd)
 
 // (the fd is romfs_fd, the service's own: fs_reset closes it, a Storage object never does)
-static void storage_free(HostObj *o) { free(o); }
+static void storage_free(HostObj *o) {
+    if (((Storage *)o)->dlc) close(((Storage *)o)->fd);  // (an add-on content's: opened for this object)
+    free(o);
+}
 
 static void storage_close(Service *s) { hostobj_close(s, storage_free); }
 
@@ -297,8 +300,10 @@ static void storage(Service *s, IpcReq *req, IpcResp *resp) {
         IpcBuf *b = out_buf(req, 0);
         if (!b) { resp->result = MAKE_RESULT(2, 6001); break; }
         if (size > b->size) size = b->size;
-        ssize_t n = romfs_read(st->fd, (uint8_t *)(uintptr_t)b->addr, size, off);
+        ssize_t n = st->dlc ? pread(st->fd, (uint8_t *)(uintptr_t)b->addr, size, (off_t)off)
+                            : romfs_read(st->fd, (uint8_t *)(uintptr_t)b->addr, size, off);
         if (n < 0) LOG("[fs] storage read failed at %llx: %s\n", off, strerror(errno));
+        if (st->dlc) break;
         {
             const char *path = romfs_file_at(off);
             static const char *last;
@@ -334,6 +339,34 @@ static Service *open_romfs_storage(void) {
     struct stat sb;
     st->size = rom_end ? rom_end : fstat(romfs_fd, &sb) ? 0 : (uint64_t)sb.st_size;  // (with the overridden files' bytes)
     Service *svc = service_new("IStorage(romfs)", storage, st);
+    svc->on_close = storage_close;
+    return svc;
+}
+
+// Add-on content (the paid episode): the player's own, a RomFS image each - <data root>/dlc/1.bin (its stages and
+// objects), 2.bin (its mark of purchase). Not there: the game is as without it.
+static int dlc_open(int index) {
+    char path[32];
+    snprintf(path, sizeof path, "dlc/%d.bin", index);
+    return open(path, O_RDONLY);
+}
+int fs_dlc_list(int32_t *out, int max) {  // the contents there are, by number (aoc:u, services/misc.c)
+    int n = 0;
+    for (int i = 1; i <= 2 && n < max; i++) {
+        int fd = dlc_open(i);
+        if (fd >= 0) close(fd), out[n++] = i;
+    }
+    return n;
+}
+static Service *open_dlc_storage(uint64_t id) {  // NULL: not an add-on content that is there
+    if (id <= AOC_BASE_ID || id - AOC_BASE_ID > 2) return NULL;
+    int fd = dlc_open((int)(id - AOC_BASE_ID));
+    if (fd < 0) return NULL;
+    struct stat sb;
+    Storage *st = calloc(1, sizeof *st);
+    st->fd = fd, st->dlc = true, st->size = fstat(fd, &sb) ? 0 : (uint64_t)sb.st_size;
+    LOG("[fs] add-on content %d opened (%llu bytes)\n", (int)(id - AOC_BASE_ID), (unsigned long long)st->size);
+    Service *svc = service_new("IStorage(dlc)", storage, st);
     svc->on_close = storage_close;
     return svc;
 }
@@ -614,10 +647,13 @@ SERVICE("fsp-srv", fsp_srv) {
         break;
     }
     case 200: ipc_return_object(resp, open_romfs_storage()); break;  // OpenDataStorageByCurrentProcess
-    case 202:  // OpenDataStorageByDataId (system data archives)
+    case 202: {  // OpenDataStorageByDataId (add-on content; system data archives)
+        Service *dlc = open_dlc_storage(IN(uint64_t, 8));
+        if (dlc) { ipc_return_object(resp, dlc); break; }
         LOG("[fs] OpenDataStorageByDataId %llx (not available)\n", IN(uint64_t, 8));
         resp->result = MAKE_RESULT(2, 1001);
         break;
+    }
     case 1005: OUT(uint32_t, 0) = 0; resp_size(resp, 4); break;  // GetGlobalAccessLogMode
     case 1003: case 1004: case 1006: break;
     case 1011: memset(resp->data, 0, 0x10); resp_size(resp, 0x10); break;
