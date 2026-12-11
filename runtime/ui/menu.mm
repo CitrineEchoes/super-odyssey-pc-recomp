@@ -941,6 +941,7 @@ static void load_fonts(void) {
             cands[nc++] = steam2;
             cands[nc++] = "/usr/share/fonts/noto/NotoSansCJK-Regular.ttc";
             cands[nc++] = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
+            cands[nc++] = "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc";
         } else if (!strcmp(i18n_lang(), "ja")) {  // (Noto Sans CJK's first face is the Japanese one)
             cands[nc++] = "C:/Windows/Fonts/meiryo.ttc";
             cands[nc++] = "C:/Windows/Fonts/YuGothM.ttc";
@@ -957,6 +958,7 @@ static void load_fonts(void) {
             cands[nc++] = "/usr/share/fonts/nanum/NanumGothic.ttf";
             cands[nc++] = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf";
             cands[nc++] = "/System/Library/Fonts/AppleSDGothicNeo.ttc";
+            cands[nc++] = "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc";
         }
         for (int ci = 0; ci < nc; ci++) {
             const char *p = cands[ci];

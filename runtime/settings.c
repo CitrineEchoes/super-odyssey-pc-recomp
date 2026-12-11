@@ -280,6 +280,7 @@ const char *settings_host_language(void) {
     for (size_t i = 0; i < sizeof same / sizeof *same; i++)
         if (!strcmp(l, same[i])) return same[i];
     if (!strcmp(l, "zh")) return where[0] == 'T' ? "zh-TW" : "zh-CN";
+    if (!strcmp(l, "pt")) return "pt-BR";  // (not one of the game's: the menu's translation, i18n.mm)
     return "en-US";
 }
 

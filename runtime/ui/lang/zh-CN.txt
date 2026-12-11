@@ -392,3 +392,283 @@ Press a button or key (Delete clears)... ||| 请按下一个按键或键位（De
 Switch 2 controllers (Bluetooth) ||| Switch 2 控制器（蓝牙）
 The Switch 2 Pro Controller and Joy-Con 2 over Bluetooth, with their gyro and the game's HD rumble - no other program needed. Applies at the next start. Then hold the small Sync button on the controller until its lights sweep; after that any button reconnects it. Don't pair it in Windows' Bluetooth settings: the game connects it. ||| 通过蓝牙连接 Switch 2 Pro 手柄和 Joy-Con 2，支持其陀螺仪和游戏的高清震动——无需其他程序。下次启动时生效。之后按住手柄上的小型 Sync 键直到指示灯扫动；此后按任意键即可重新连接。请勿在 Windows 蓝牙设置中配对：由游戏自行连接。
 Off (the default). On to play with a Switch 2 Pro Controller or Joy-Con 2. ||| 关（默认）。要使用 Switch 2 Pro 手柄或 Joy-Con 2 游玩时开启。
+Show report file ||| 显示报告文件
+Recompiling the game code... ||| 正在重新编译游戏代码...
+Cross ||| 叉
+Circle ||| 圈
+Options ||| Options
+(none) ||| （无）
+Space ||| 空格
+Captain Toad Configuration ||| Captain Toad 设置
+Press a button (or a key)... ||| 请按下按钮（或按键）...
+Press a key or mouse button... ||| 请按下按键或鼠标按钮...
+Select a binding, then press the new button, key, mouse button or wheel. Esc (or 5 seconds) cancels. A button that's already in use is taken from the other input, which is left unassigned. ||| 选择一个绑定，然后按下新的按钮、按键、鼠标按钮或滚动滚轮。按 Esc（或等待 5 秒）取消。已被使用的按钮会从原来的输入移除，原输入变为未分配。
+%s is now %s; %s is now unassigned. ||| %s 现在是 %s；%s 现在未分配。
+Left stick ||| 左摇杆
+Right stick ||| 右摇杆
+Reset controller to defaults ||| 将控制器恢复为默认
+Reset keyboard to defaults ||| 将键盘恢复为默认
+Press a key ||| 请按下按键
+Press a button ||| 请按下按钮
+Keyboard / Mouse ||| 键盘 / 鼠标
+Buttons ||| 按钮
+Shoulders and triggers ||| 肩键与扳机键
+Plus and Minus ||| 加号与减号
+D-pad ||| 方向键
+The Switch's  ||| Switch：
+The controller's stick moves it; set a key for each direction here. Select the binding and press A (or click it), then press the new key or mouse button. Esc, or 5 seconds without a press, cancels. A key already in use is taken from the other input, which is left unassigned. ||| 由控制器的摇杆操作；可在此为每个方向设置按键。选择绑定并按 A（或点击），然后按下新的按键或鼠标按钮。按 Esc 或 5 秒内无操作则取消。已被使用的按键会从原来的输入移除，原输入变为未分配。
+Left / right choose the controller or the keyboard; A (or a click) changes it: then press the new button, key or mouse button. Esc, or 5 seconds without a press, cancels. A button already in use is taken from the other input, which is left unassigned. ||| 左 / 右选择控制器或键盘；按 A（或点击）更改：然后按下新的按钮、按键或鼠标按钮。按 Esc 或 5 秒内无操作则取消。已被使用的按钮会从原来的输入移除，原输入变为未分配。
+Defaults ||| 默认设置
+Every controller button back to its default. ||| 将控制器的所有按钮恢复为默认。
+Every key and mouse button back to its default. ||| 将所有按键和鼠标按钮恢复为默认。
+Move the camera ||| 移动镜头
+Turn the camera ||| 转动镜头
+Center the camera ||| 镜头归位
+Line the view up behind Toad ||| 将视角对准奇诺比奥的背后
+Walk ||| 行走
+Move Toad ||| 移动奇诺比奥
+Run ||| 奔跑
+Move faster ||| 移动得更快
+Aim the cursor ||| 用光标瞄准
+Tilt the controller to move the pointer ||| 倾斜控制器来移动指针
+Center the cursor ||| 光标归位
+Bring the pointer back ||| 让指针回到原位
+Use the cursor ||| 使用光标
+Turn things on the screen on or off with the cursor ||| 用光标操作画面中的机关
+Zoom in / out ||| 放大 / 缩小
+Change the camera's zoom ||| 改变镜头的缩放
+Pluck / Throw ||| 拔起 / 投掷
+Pick up or throw things ||| 捡起或投掷物品
+Headlamp on / off ||| 头灯 开 / 关
+Turn the headlamp on or off ||| 打开或关闭头灯
+Look around ||| 环顾四周
+Move the camera freely ||| 自由移动镜头
+Hold it and move the right stick ||| 按住并移动右摇杆
+Slide a finger on the touchpad ||| 用手指在触摸板上滑动
+Move the mouse ||| 移动鼠标
+Hold the right button and move the mouse ||| 按住右键并移动鼠标
+Asymmetric (Xbox-style) ||| 非对称（Xbox 型）
+Symmetric (DualSense-style) ||| 对称（DualSense 型）
+Split (Joy-Con-style) ||| 分离（Joy-Con 型）
+Keyboard and Mouse ||| 键盘和鼠标
+Right button + mouse ||| 右键 + 鼠标
+Gyro ||| 陀螺仪
+Touchpad press ||| 按下触摸板
+Start ||| Start
+Memory ||| 内存
+Graphics memory ||| 显存
+System memory ||| 系统内存
+Near the limit: the game may stutter or stop. Lower Internal resolution, Shadow quality, the upscaler or frame generation, or set Memory use to Low. ||| 接近上限：游戏可能卡顿或停止。请降低内部分辨率、阴影质量、超分或帧生成，或将内存占用设为低。
+Graphics memory for the picture: ||| 画面占用的显存：
+now ||| 当前
+Graphics memory for the shadow maps: ||| 阴影贴图占用的显存：
+at this resolution ||| 在此分辨率下
+Which graphics card draws the game. Until you pick one, a dedicated card is used over integrated graphics. Choose another for a laptop that starts on the wrong one, or to compare. In use: %s.%s ||| 用于绘制游戏的显卡。在您选择之前，独立显卡优先于集成显卡。如果笔记本电脑使用了错误的显卡，或想进行比较，请选择另一个。正在使用：%s。%s
+Graphics card ||| 显卡
+The window's size, or in exclusive fullscreen the monitor's mode - the sizes your monitor offers. The first choice: in a window, the window's current size (it keeps the size you give it); in exclusive fullscreen, the desktop's resolution. Borderless always uses the desktop resolution. ||| 窗口的大小，或在独占全屏下显示器的模式（显示器支持的尺寸）。第一项：窗口模式下为窗口当前的大小（会保持您调整的大小）；独占全屏下为桌面分辨率。无边框始终使用桌面分辨率。
+The monitor's ||| 显示器的设置
+The monitor's refresh rate in exclusive fullscreen (windowed and borderless use the desktop's: change it in your system's display settings). Until you pick one: the highest rate your monitor offers that is a multiple of the frame rate (120 Hz on a 144 Hz monitor at 60 FPS), so every frame is shown for the same time - the smoothest picture. Other rates (144 Hz at 60 FPS) show frames for uneven times: judder. ||| 独占全屏下显示器的刷新率（窗口和无边框使用桌面的刷新率：请在系统的显示设置中更改）。在您选择之前：使用显示器支持的、为帧率整数倍的最高值（144 Hz 显示器在 60 FPS 时为 120 Hz），使每一帧显示的时间相同，画面最流畅。其他刷新率（60 FPS 时用 144 Hz）会使各帧显示时间不均，产生抖动。
+The picture's shape. 16:9: the Switch's. Match display: your screen's own, without black bars. 16:10 shows more above and below; 21:9 and 32:9 show more at the sides. Where your screen's shape is another, black bars fill the rest. Changes at once. ||| 画面的形状。16:9：与 Switch 相同。匹配显示器：您屏幕自身的形状，没有黑边。16:10 上下显示更多；21:9 和 32:9 左右显示更多。如果屏幕是其他形状，其余部分为黑边。立即生效。
+How many images a second the game draws. Above 60, each one is drawn by the game with the camera and the characters where they are in between; the game itself keeps its own speed. Your screen's refresh rate has to be as high for you to see them all. Match display: the rate that suits your screen. ||| 游戏每秒绘制的画面数。高于 60 时，每一帧都由游戏绘制，镜头和角色处于中间位置；游戏本身的速度不变。要看到所有帧，屏幕的刷新率也必须同样高。匹配显示器：适合您屏幕的帧率。
+How sharp the 3D image is - each choice shows the size it renders at in this window and picture shape. Shown as your screen's resolution: that resolution (at least the Switch's 1600 x 900). 100% (the default): exactly your screen's pixels. 75% / 50% / 25%: a share of the display, for slower machines; the fixed sizes render at exactly that, above the screen's for a sharper picture (supersampling). ||| 3D 画面的清晰度；每个选项都会显示在当前窗口和画面形状下的绘制尺寸。100%（默认）：与屏幕像素完全一致（至少为 Switch 的 1600 x 900）。75% / 50% / 25%：屏幕的一部分，适合较慢的电脑；固定尺寸按该尺寸绘制，高于屏幕时画面更清晰（超采样）。
+How the picture is upscaled to the window. Off: the game renders plainly at the internal resolution and is scaled with plain bilinear filtering. AMD FSR 1: edge-aware upscaling and sharpening of each frame. Mitchell-Netravali: a smooth bicubic filter, softer and without added sharpening. For either, set Internal resolution below your screen's (75% for example); at your screen's resolution there is nothing to scale. Changes during play. ||| 画面放大到窗口的方式。关：以内部分辨率绘制，并用普通的双线性过滤放大。AMD FSR 1：保留边缘地放大，并锐化每一帧。Mitchell-Netravali：平滑的双三次过滤，更柔和，不额外锐化。使用这两种方式时，请将内部分辨率设为低于屏幕（例如 75%）；与屏幕分辨率相同时没有可放大的内容。游戏中即时生效。
+FSR 1 RCAS sharpening. 0% bypasses the pass. ||| FSR 1 的 RCAS 锐化。0% 时不使用。
+Keeps ground, roads and walls seen at a shallow angle sharp into the distance. Only surface textures are raised; shadows and screen effects keep the game's setting. Game: the level the game asks for, as on the Switch. ||| 让斜着看的地面、道路和墙壁在远处保持清晰。只提升表面纹理；阴影和画面效果保持游戏的设置。游戏：游戏要求的级别，与 Switch 相同。
+Surface textures use a sharper level of detail: crisper ground, walls and clothing at a distance and at high resolutions. High: half a level sharper, Ultra: a full level. Fine patterns can shimmer a little more without anti-aliasing. Switch: as on the Switch. ||| 纹理使用更精细的级别：远处和高分辨率下的地面、墙壁和衣服更清晰。高：清晰半级；超高：清晰一级。没有抗锯齿时，细密的图案可能会略有闪烁。Switch：与 Switch 相同。
+On + Boost ||| 开 + Boost
+No ||| 否
+At next start ||| 下次启动时
+At next start: the game's shader archives and the pipeline states recorded during play are compiled the next time the game starts (a window shows the progress; a few minutes). Use after a driver update or after visiting new areas. No: nothing extra at start. ||| 下次启动时：在下次启动游戏时编译游戏的着色器和游玩中记录的管线状态（会有窗口显示进度；需几分钟）。适合在更新驱动或到过新场景后使用。否：启动时不做额外处理。
+5.1 surround ||| 5.1 环绕声
+What the game mixes for. 5.1 surround: the game's own 5.1 mix (front, centre, subwoofer, rear) - needs a 5.1 or 7.1 speaker setup in your system's sound settings. Stereo: two channels. Until you pick one: 5.1 when your sound device is set up with 6 or more channels. Applies the next time the game starts. ||| 游戏混音的目标。5.1 环绕声：游戏自带的 5.1 混音（前、中、低音炮、后）；需要在系统声音设置中配置 5.1 或 7.1 扬声器。立体声：两个声道。在您选择之前：声音设备有 6 个或更多声道时为 5.1。下次游戏启动时生效。
+The version of CaptainRecomp you're running. ||| 您正在使用的 CaptainRecomp 版本。
+This build has no update source. ||| 此版本没有更新来源。
+Progress since your last save will be lost. ||| 上次保存之后的进度将会丢失。
+Restore defaults? ||| 恢复默认设置？
+Every setting goes back to the default: the game looks and runs as on the Switch, fullscreen at your display's resolution. ||| 所有设置都会恢复为默认：游戏的画面和运行方式与 Switch 相同，并以显示器的分辨率全屏显示。
+Kept: your controls, languages, graphics card and volume. Your current settings are saved as a backup file next to settings.ini. ||| 保留：控制、语言、显卡和音量。当前的设置会作为备份文件保存在 settings.ini 旁边。
+Cancel ||| 取消
+Restore defaults ||| 恢复默认设置
+The backup couldn't be written: nothing was changed. ||| 无法写入备份：没有更改任何内容。
+Defaults restored. Your old settings: %s ||| 已恢复默认设置。您原来的设置：%s
+Defaults restored. ||| 已恢复默认设置。
+This menu's own language, and the configuration screen's. Until you pick one: the game's language when the menu has a translation for it, else English. Changes at once. The game's own text language is System language, below. ||| 此菜单以及设置画面的语言。在您选择之前：如果菜单有游戏语言的翻译则使用该语言，否则为英语。立即生效。游戏本身的文字语言是下方的“系统语言”。
+The game's text language. Until you pick one it follows your system's language. The game reads it only as it starts: Restart now (below) applies it. ||| 游戏文字的语言。在您选择之前，跟随系统语言。游戏只在启动时读取：使用下方的“立即重启”即可生效。
+Press again to confirm ||| 再按一次确认
+Starts the game again at once, in the language chosen above - the window stays open. Progress since the game last saved is lost. Press twice: the first press asks. ||| 立即以上方选择的语言重新启动游戏；窗口保持打开。游戏上次保存之后的进度会丢失。需按两次：第一次会询问。
+Keyboard and mouse ||| 键盘和鼠标
+The game's button icons. Auto switches them as you play: the keys you bound after you use the keyboard or mouse, the controller's own buttons after you use a controller. Keyboard and mouse, Switch, Xbox and PlayStation always show those. ||| 游戏中的按钮图标。自动会在游玩时切换：使用键盘或鼠标后显示您绑定的按键，使用控制器后显示控制器自己的按钮。键盘和鼠标、Switch、Xbox 和 PlayStation 则始终显示对应的图标。
+The controller's gyro and accelerometer for the game's motion moves: tilt or shake it where the game asks. Needs a controller with motion sensors (PlayStation, Switch Pro). ||| 用控制器的陀螺仪和加速度计进行游戏的体感操作：在游戏要求时倾斜或摇动。需要带体感传感器的控制器（PlayStation、Switch Pro）。
+Move the cursor with ||| 移动光标的方式
+What moves the game's cursor. Gyro: tilt the controller. Right stick: hold L2 / ZL and move the right stick - L2 / ZL no longer centres the camera then: press the left stick (L3) to line the camera up behind Toad. Touchpad (PlayStation controllers): slide a finger on it, like a laptop's. A controller without the one chosen uses the right stick. Pressing or tapping the touchpad touches, except with the right stick (R2 / ZR touches). ||| 用什么移动游戏的光标。陀螺仪：倾斜控制器。右摇杆：按住 L2 / ZL 并移动右摇杆；此时 L2 / ZL 不再使镜头归位：按下左摇杆（L3）可将镜头对准奇诺比奥的背后。触摸板（PlayStation 控制器）：像笔记本电脑那样用手指滑动。没有所选功能的控制器使用右摇杆。按下或轻触触摸板即为触碰，使用右摇杆时除外（由 R2 / ZR 触碰）。
+If a motion move goes the wrong way on your controller: X turns tilting forward / back the other way round. ||| 如果体感操作在您的控制器上方向相反：X 反转前 / 后倾斜。
+If a motion move goes the wrong way on your controller: Y turns turning left / right the other way round. ||| 如果体感操作在您的控制器上方向相反：Y 反转左 / 右转动。
+How far turning the controller turns what the game aims with motion. 100% is the controller's own movement. ||| 转动控制器时，游戏用体感瞄准的方向转动多少。100% 为控制器自身的动作。
+Calibrating... ||| 正在校准...
+Done ||| 完成
+Calibrate ||| 校准
+Motion from a DSU server ||| 来自 DSU 服务器的体感
+Receiving motion from the DSU server. ||| 正在接收 DSU 服务器的体感数据。
+Waiting for a DSU server on this PC (127.0.0.1, port 26760; settings.ini dsu_host, dsu_port, dsu_slot change it). ||| 正在等待此电脑上的 DSU 服务器（127.0.0.1，端口 26760；可用 settings.ini 的 dsu_host、dsu_port、dsu_slot 更改）。
+Gyro and accelerometer from a DSU (cemuhook) server - DS4Windows, BetterJoy, Handheld Companion - instead of the controller: for controllers whose motion the game can't read itself, such as with Steam Input on. When the server stops sending, the controller's own sensors are used again. ||| 使用 DSU（cemuhook）服务器（DS4Windows、BetterJoy、Handheld Companion 等）的陀螺仪和加速度计代替控制器：适用于游戏无法直接读取体感的控制器，例如开启 Steam Input 时。服务器停止发送后，会重新使用控制器自己的传感器。
+The controller's rumble, as the game sends it (the Switch's HD rumble on the controller's motors). Off: no rumble at all. DualSense and Switch Pro controllers use their own motors through it. ||| 控制器的震动，与游戏发送的一致（用控制器的马达再现 Switch 的 HD 震动）。关：完全不震动。DualSense 和 Switch Pro 控制器使用各自的马达。
+How strong the controller's rumble is. ||| 控制器震动的强度。
+Adaptive triggers ||| 自适应扳机
+DualSense controllers: R2 vibrates and resists with what the cursor touches - enemies, coins, switches. For each player with a DualSense who moves the cursor with the gyro or the right stick: not with the touchpad, the mouse or another controller. Needs Vibration on. Off: R2 stays loose. ||| DualSense 控制器：R2 会根据光标触碰的对象（敌人、金币、开关）震动并产生阻力。适用于用陀螺仪或右摇杆移动 DualSense 光标的玩家：触摸板、鼠标或其他控制器无效。需要开启震动。关：R2 保持松弛。
+How far the left stick moves before it counts. Raise it if Toad moves on his own. The default is 5%. ||| 左摇杆移动多少后才开始生效。如果奇诺比奥自行移动，请调高。默认为 5%。
+How far the right stick moves before it counts. Raise it if the camera or the map pointer moves on its own (the map's pointer drifting away from what you select is a sign of it). The default is 5%. ||| 右摇杆移动多少后才开始生效。如果镜头或地图指针自行移动，请调高。默认为 5%。
+How much of a full tilt the left stick's end gives. Above 100% a full tilt comes before the stick's end (a worn or small stick that doesn't reach it); below 100% the stick's end gives less. ||| 左摇杆推到底时相当于多大的倾斜。高于 100% 时，未推到底就达到最大倾斜（适合磨损或较小、无法到达最大值的摇杆）；低于 100% 时，推到底的倾斜更小。
+How much of a full tilt the right stick's end gives. Above 100% a full tilt comes before the stick's end; below 100% the stick's end gives less. ||| 右摇杆推到底时相当于多大的倾斜。高于 100% 时，未推到底就达到最大倾斜；低于 100% 时，推到底的倾斜更小。
+How far the camera turns left and right for a mouse movement. The camera turns as far as the mouse moves, at once - no easing as with a stick. ||| 移动鼠标时镜头左右转动的幅度。镜头立即按鼠标移动的距离转动，没有摇杆那样的缓冲。
+How far the camera turns up and down for a mouse movement. ||| 移动鼠标时镜头上下转动的幅度。
+Moving the mouse left turns the camera right instead. ||| 向左移动鼠标时，镜头向右转动。
+Restore control defaults ||| 恢复控制的默认设置
+Vibration, motion (gyro), sticks and deadzones, the mouse and the controller type go back to their defaults - as on the Switch where the Switch has the setting. Your button bindings stay (the buttons above the table reset those). Press twice: the first press asks. ||| 震动、体感（陀螺仪）、摇杆与死区、鼠标和控制器类型恢复为默认；Switch 上有的设置则与 Switch 相同。您的按钮绑定会保留。需按两次：第一次会询问。
+Enter your name ||| 请输入您的名字
+Enter  confirm      Esc  cancel      (%d / %d) ||| Enter  确认      Esc  取消      (%d / %d)
+OK ||| 确定
+Accessibility ||| 辅助功能
+Layout ||| 布局
+Enter ||| Enter
+Left ||| 左
+Right ||| 右
+Up ||| 上
+Down ||| 下
+Left / Right ||| 左 / 右
+Up / Down ||| 上 / 下
+Native AA ||| 原生 AA
+Upscaler: %s | Anti-aliasing: %s ||| 超分：%s | 抗锯齿：%s
+Update %s available ||| 有可用更新 %s
+F1 > Updates to install it ||| 在 F1 > 更新 中安装
+The one shown first (the default): the highest a multiple of the frame rate. ||| 列表中的第一个（默认）：为帧率整数倍的最高值。
+16:9 for the Switch's picture; Match display to fill your screen. ||| 想要 Switch 的画面用 16:9；想填满屏幕用“匹配显示器”。
+60 FPS (the default, as on the Switch). Your screen's rate if your PC holds it steadily. ||| 60 FPS（默认，与 Switch 相同）。如果电脑能稳定达到，可用屏幕的刷新率。
+What your sound device has (the default). ||| 以您的声音设备为准（默认）。
+Your system's language (the default). ||| 您系统的语言（默认）。
+Auto (the default): they switch as you play. ||| 自动（默认）：在游玩时切换。
+(Default: %s) ||| （默认：%s）
+Enter text ||| 请输入文字
+Delete ||| Delete
+A  type      B  delete      Start / +  OK      (%d / %d) ||| A  输入      B  删除      Start / +  确定      (%d / %d)
+Compiling pipelines  %d / %d ||| 正在编译管线  %d / %d
+Compiling shaders  %d / %d ||| 正在编译着色器  %d / %d
+That isn't a folder ||| 这不是文件夹
+Choose the folder that has exefs and romfs inside. NSP and XCI files can't be used. ||| 请选择包含 exefs 和 romfs 的文件夹。不能使用 NSP 和 XCI 文件。
+That folder has an NSP or XCI file ||| 该文件夹中有 NSP 或 XCI 文件
+Those can't be used. Choose a folder that has exefs and romfs inside. ||| 这些文件不能使用。请选择包含 exefs 和 romfs 的文件夹。
+That folder can't be read ||| 无法读取该文件夹
+Choose a folder you have access to. ||| 请选择您有权访问的文件夹。
+The romfs folder is missing ||| 缺少 romfs 文件夹
+Choose a folder that has both exefs and romfs inside. ||| 请选择同时包含 exefs 和 romfs 的文件夹。
+The exefs folder is missing ||| 缺少 exefs 文件夹
+The game isn't in that folder ||| 游戏不在该文件夹中
+Choose the folder that has exefs and romfs inside. ||| 请选择包含 exefs 和 romfs 的文件夹。
+That is CaptainRecomp's own folder ||| 这是 CaptainRecomp 自己的文件夹
+Choose the folder with your own copy of the game. ||| 请选择存放您自己的游戏副本的文件夹。
+This isn't version 1.4.2 of Captain Toad ||| 这不是 Captain Toad 的 1.4.2 版本
+Choose a folder with version 1.4.2 of the game. ||| 请选择包含游戏 1.4.2 版本的文件夹。
+This copy is version %s ||| 此副本的版本是 %s
+CaptainRecomp needs version 1.4.2 of the game. ||| CaptainRecomp 需要游戏的 1.4.2 版本。
+This copy is incomplete ||| 此副本不完整
+The sdk file is missing from exefs. Choose a folder with the complete game. ||| exefs 中缺少 sdk 文件。请选择包含完整游戏的文件夹。
+Looking for the game files... ||| 正在查找游戏文件...
+Installing needs about %.0f GB free on this drive. Free some space or choose another install folder. ||| 安装需要此驱动器上约 %.0f GB 的可用空间。请释放空间或选择其他安装文件夹。
+Not enough free space ||| 可用空间不足
+Copying the game code... ||| 正在复制游戏代码...
+Setup didn't finish ||| 安装未完成
+Copying the game code failed. ||| 复制游戏代码失败。
+Copying the videos failed. ||| 复制影片失败。
+Writing the game data... ||| 正在写入游戏数据...
+Writing the game data failed:  ||| 写入游戏数据失败：
+The game code builder is missing ||| 缺少生成游戏代码的程序
+Download CaptainRecomp again and keep everything in its folder together (the zig and ctoadgen folders). ||| 请重新下载 CaptainRecomp，并将其文件夹中的所有内容放在一起（zig 和 ctoadgen 文件夹）。
+(the zig folder) doesn't run ||| （zig 文件夹）无法运行
+The game code builder can't run ||| 生成游戏代码的程序无法运行
+Its compiler (zig\\zig.exe) is probably damaged. Download the release again, extract all of it, and check that your antivirus didn't change the zig folder. ||| 其编译器（zig\\zig.exe）可能已损坏。请重新下载该版本，完整解压，并检查杀毒软件是否更改了 zig 文件夹。
+The game code couldn't be converted ||| 无法转换游戏代码
+Make sure there's about 2 GB free and try again. ||| 请确保有约 2 GB 的可用空间，然后重试。
+Game files incomplete ||| 游戏文件不完整
+Choose your game again. ||| 请重新选择您的游戏。
+Compiling shaders... ||| 正在编译着色器...
+not here ||| 不在这里
+No game files yet: choose your extracted game (the folder with exefs and romfs). ||| 还没有游戏文件：请选择您已解压的游戏（包含 exefs 和 romfs 的文件夹）。
+Ready to play ||| 可以开始游玩
+Setup didn't start ||| 安装未能开始
+Try again. ||| 请重试。
+Your game ||| 您的游戏
+Invalid game ||| 无效的游戏
+Confirm ||| 确认
+Install ||| 安装
+Install error ||| 安装错误
+Starts without compiling. The shaders are made while you play, which shows as short stutters, and you are asked again at the next start. ||| 不编译直接开始。着色器会在游玩过程中生成，表现为短暂的卡顿，下次启动时会再次询问。
+%d:%02d so far, about %d:%02d left in this step ||| 已用 %d:%02d，此步骤还剩约 %d:%02d
+%d:%02d so far ||| 已用 %d:%02d
+The game closed unexpectedly last time ||| 上次游戏意外关闭
+Continue to the game ||| 继续进入游戏
+Copied: paste it into the bug report (Ctrl+V). ||| 已复制：请粘贴到错误报告中（Ctrl+V）。
+Copying... ||| 正在复制...
+Could not copy it. Attach the file instead. ||| 无法复制。请改为附上文件。
+To report it: paste its text into the bug report. ||| 如需报告：请将其文字粘贴到错误报告中。
+Copy the crash report ||| 复制崩溃报告
+Copy ||| 复制
+Show the report file ||| 显示报告文件
+Open ||| 打开
+Save and close ||| 保存并关闭
+Choose another folder ||| 选择其他文件夹
+Captain Toad: Treasure Tracker, %s %s. ||| Captain Toad: Treasure Tracker，%s %s。
+No usable game in %s ||| %s 中没有可用的游戏
+What we found ||| 找到的内容
+What is needed ||| 需要的内容
+Your own copy of the game, version 1.4.2, in a folder with exefs and romfs. ||| 您自己的游戏副本，版本 1.4.2，位于包含 exefs 和 romfs 的文件夹中。
+Your files ||| 您的文件
+Nothing was changed. You can choose another folder at any time. ||| 没有更改任何内容。您可以随时选择其他文件夹。
+Checking your game... ||| 正在检查您的游戏...
+Drop your game's folder here ||| 将游戏文件夹拖放到这里
+This takes a moment ||| 请稍候片刻
+or select to browse for it ||| 或选择此处进行浏览
+Which folder ||| 选择哪个文件夹
+The one with your own copy of Captain Toad 1.4.2, with the folders exefs and romfs inside. ||| 存放您自己的 Captain Toad 1.4.2 副本、包含 exefs 和 romfs 文件夹的那个。
+What happens ||| 接下来会发生什么
+The game is checked, copied and prepared for your PC. Only once, and it takes several minutes. ||| 检查、复制游戏并为您的电脑做好准备。只需一次，需要几分钟。
+They are only read on this PC. Nothing is changed or uploaded. ||| 仅在此电脑上读取。不会更改或上传任何内容。
+Needs %.0f GB. Your saves are kept here too. ||| 需要 %.0f GB。您的存档也保存在这里。
+Needs %.0f GB and only %.0f GB are free. Choose a folder on another drive. ||| 需要 %.0f GB，但只有 %.0f GB 可用。请选择其他驱动器上的文件夹。
+Needs %.0f GB, %.0f GB are free. Your saves are kept here too. ||| 需要 %.0f GB，有 %.0f GB 可用。您的存档也保存在这里。
+Installs to ||| 安装到
+It takes several minutes and is done only once. ||| 需要几分钟，且只需进行一次。
+You can keep using your PC. ||| 您可以继续使用电脑。
+Getting the game ready for this version. A few minutes, only once. ||| 正在为此版本准备游戏。需要几分钟，只需一次。
+About %d min left. You can keep using your PC. ||| 还剩约 %d 分钟。您可以继续使用电脑。
+Game data ||| 游戏数据
+Game code ||| 游戏代码
+Copying the levels, music and textures ||| 正在复制关卡、音乐和纹理
+Converting it for your PC ||| 正在为您的电脑转换
+Preparing them for your graphics card, so the game doesn't stutter ||| 正在为您的显卡准备，避免游戏卡顿
+Waiting ||| 等待中
+Try again ||| 重试
+How far it got ||| 进行到哪一步
+If it happens again ||| 如果再次发生
+Report the problem with CaptainToadRecomp.log, from the install folder. ||| 请附上安装文件夹中的 CaptainToadRecomp.log 报告问题。
+Your copy of the game was not changed. ||| 您的游戏副本没有被更改。
+not started ||| 未开始
+In the game, Esc opens the menu. On a controller, press its two middle buttons together. ||| 在游戏中，按 Esc 打开菜单。使用控制器时，同时按下中间的两个按钮。
+Open the game's folder ||| 打开游戏文件夹
+If you close this window, the installation stops. ||| 如果关闭此窗口，安装将停止。
+That folder can't be used. Choose one you own, in Documents or on another drive. ||| 无法使用该文件夹。请选择您自己的文件夹，例如“文档”中或其他驱动器上的文件夹。
+Window size ||| 窗口大小
+Plus ||| 加号
+Minus ||| 减号
+D-pad Up ||| 方向键 上
+D-pad Down ||| 方向键 下
+D-pad Left ||| 方向键 左
+D-pad Right ||| 方向键 右
+Left stick Up ||| 左摇杆 上
+Left stick Down ||| 左摇杆 下
+Left stick Left ||| 左摇杆 左
+Left stick Right ||| 左摇杆 右
+Right stick Up ||| 右摇杆 上
+Right stick Down ||| 右摇杆 下
+Right stick Left ||| 右摇杆 左
+Right stick Right ||| 右摇杆 右
+done ||| 完成
+failed ||| 失败

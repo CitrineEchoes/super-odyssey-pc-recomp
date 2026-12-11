@@ -494,3 +494,226 @@ Receiving motion from the DSU server. ||| DSU 서버에서 모션을 받는 중�
 Waiting for a DSU server on this PC (127.0.0.1, port 26760; settings.ini dsu_host, dsu_port, dsu_slot change it). ||| 이 PC의 DSU 서버를 기다리는 중입니다(127.0.0.1, 포트 26760; settings.ini의 dsu_host, dsu_port, dsu_slot로 바꿀 수 있습니다).
 Gyro and accelerometer from a DSU (cemuhook) server - DS4Windows, BetterJoy, Handheld Companion - instead of the controller: for controllers whose motion the game can't read itself, such as with Steam Input on. When the server stops sending, the controller's own sensors are used again. ||| 컨트롤러 대신 DSU(cemuhook) 서버 - DS4Windows, BetterJoy, Handheld Companion - 의 자이로와 가속도계를 씁니다: Steam Input을 켠 경우처럼 게임이 모션을 직접 읽을 수 없는 컨트롤러용입니다. 서버가 보내기를 멈추면 컨트롤러 자체 센서를 다시 사용합니다.
 amiibo ||| amiibo
+Recompiling the game code... ||| 게임 코드를 다시 컴파일하는 중...
+Cross ||| X 버튼
+Circle ||| O 버튼
+Options ||| Options
+(none) ||| (없음)
+Captain Toad Configuration ||| Captain Toad 설정
+Select a binding, then press the new button, key, mouse button or wheel. Esc (or 5 seconds) cancels. A button that's already in use is taken from the other input, which is left unassigned. ||| 바꿀 항목을 선택한 다음 새 버튼, 키, 마우스 버튼 또는 휠을 입력하세요. Esc(또는 5초 경과)로 취소합니다. 이미 사용 중인 버튼은 원래 입력에서 빠지고, 그 입력은 할당되지 않은 상태가 됩니다.
+%s is now %s; %s is now unassigned. ||| %s: 이제 %s입니다. %s: 할당이 해제되었습니다.
+Press a key ||| 키를 누르세요
+Press a button ||| 버튼을 누르세요
+Keyboard / Mouse ||| 키보드 / 마우스
+Buttons ||| 버튼
+Shoulders and triggers ||| 숄더 버튼과 트리거
+Plus and Minus ||| 플러스와 마이너스
+D-pad ||| 방향 버튼
+The Switch's  ||| Switch: 
+The controller's stick moves it; set a key for each direction here. Select the binding and press A (or click it), then press the new key or mouse button. Esc, or 5 seconds without a press, cancels. A key already in use is taken from the other input, which is left unassigned. ||| 컨트롤러의 스틱으로 조작합니다. 여기서는 방향마다 키를 설정할 수 있습니다. 항목을 선택하고 A를 누르거나 클릭한 다음, 새 키나 마우스 버튼을 누르세요. Esc를 누르거나 5초 동안 입력이 없으면 취소됩니다. 이미 사용 중인 키는 원래 입력에서 빠지고, 그 입력은 할당되지 않은 상태가 됩니다.
+Left / right choose the controller or the keyboard; A (or a click) changes it: then press the new button, key or mouse button. Esc, or 5 seconds without a press, cancels. A button already in use is taken from the other input, which is left unassigned. ||| 왼쪽 / 오른쪽으로 컨트롤러나 키보드를 고르고, A(또는 클릭)로 변경합니다. 이어서 새 버튼, 키 또는 마우스 버튼을 누르세요. Esc를 누르거나 5초 동안 입력이 없으면 취소됩니다. 이미 사용 중인 버튼은 원래 입력에서 빠지고, 그 입력은 할당되지 않은 상태가 됩니다.
+Defaults ||| 기본값
+Every controller button back to its default. ||| 컨트롤러의 모든 버튼을 기본값으로 되돌립니다.
+Every key and mouse button back to its default. ||| 모든 키와 마우스 버튼을 기본값으로 되돌립니다.
+Move the camera ||| 카메라 이동
+Turn the camera ||| 카메라를 돌립니다
+Center the camera ||| 카메라 정면으로
+Line the view up behind Toad ||| 시점을 키노피오의 뒤로 맞춥니다
+Walk ||| 걷기
+Move Toad ||| 키노피오를 움직입니다
+Run ||| 달리기
+Move faster ||| 더 빠르게 움직입니다
+Aim the cursor ||| 커서로 조준
+Tilt the controller to move the pointer ||| 컨트롤러를 기울여 포인터를 움직입니다
+Center the cursor ||| 커서 중앙으로
+Bring the pointer back ||| 포인터를 제자리로 되돌립니다
+Use the cursor ||| 커서 사용
+Turn things on the screen on or off with the cursor ||| 커서로 화면 속 장치를 켜거나 끕니다
+Zoom in / out ||| 확대 / 축소
+Change the camera's zoom ||| 카메라의 확대 정도를 바꿉니다
+Pluck / Throw ||| 뽑기 / 던지기
+Pick up or throw things ||| 물건을 줍거나 던집니다
+Headlamp on / off ||| 헤드라이트 켜기 / 끄기
+Turn the headlamp on or off ||| 헤드라이트를 켜거나 끕니다
+Look around ||| 둘러보기
+Move the camera freely ||| 카메라를 자유롭게 움직입니다
+Hold it and move the right stick ||| 누른 채 오른쪽 스틱을 움직입니다
+Slide a finger on the touchpad ||| 터치패드를 손가락으로 문지릅니다
+Move the mouse ||| 마우스를 움직입니다
+Hold the right button and move the mouse ||| 오른쪽 버튼을 누른 채 마우스를 움직입니다
+Asymmetric (Xbox-style) ||| 비대칭 (Xbox형)
+Symmetric (DualSense-style) ||| 대칭 (DualSense형)
+Split (Joy-Con-style) ||| 분리형 (Joy-Con형)
+Keyboard and Mouse ||| 키보드와 마우스
+Right button + mouse ||| 오른쪽 버튼 + 마우스
+Gyro ||| 자이로
+Touchpad press ||| 터치패드 누르기
+Memory ||| 메모리
+Which graphics card draws the game. Until you pick one, a dedicated card is used over integrated graphics. Choose another for a laptop that starts on the wrong one, or to compare. In use: %s.%s ||| 게임을 그리는 그래픽 카드입니다. 선택하기 전에는 내장 그래픽보다 외장 카드를 먼저 사용합니다. 노트북이 잘못된 카드로 시작하거나 비교해 보고 싶을 때 다른 카드를 고르세요. 사용 중: %s.%s
+The window's size, or in exclusive fullscreen the monitor's mode - the sizes your monitor offers. The first choice: in a window, the window's current size (it keeps the size you give it); in exclusive fullscreen, the desktop's resolution. Borderless always uses the desktop resolution. ||| 창의 크기, 또는 전용 전체 화면에서는 모니터의 모드입니다(모니터가 지원하는 크기). 첫 번째 항목은 창 모드에서는 창의 현재 크기(조절한 크기를 유지합니다), 전용 전체 화면에서는 바탕화면 해상도입니다. 테두리 없는 창은 항상 바탕화면 해상도를 사용합니다.
+The picture's shape. 16:9: the Switch's. Match display: your screen's own, without black bars. 16:10 shows more above and below; 21:9 and 32:9 show more at the sides. Where your screen's shape is another, black bars fill the rest. Changes at once. ||| 화면의 모양입니다. 16:9: Switch와 같습니다. 디스플레이에 맞춤: 검은 띠 없이 사용 중인 화면의 모양에 맞춥니다. 16:10은 위아래가, 21:9와 32:9는 양옆이 더 보입니다. 화면의 모양이 다르면 나머지는 검은 띠로 채워집니다. 바로 적용됩니다.
+How many images a second the game draws. Above 60, each one is drawn by the game with the camera and the characters where they are in between; the game itself keeps its own speed. Your screen's refresh rate has to be as high for you to see them all. Match display: the rate that suits your screen. ||| 게임이 1초에 그리는 화면 수입니다. 60을 넘으면 카메라와 캐릭터를 중간 위치에 둔 화면도 게임이 직접 그립니다. 게임 자체의 속도는 그대로입니다. 모두 보려면 화면의 주사율도 그만큼 높아야 합니다. 디스플레이에 맞춤: 사용 중인 화면에 알맞은 값입니다.
+How the picture is upscaled to the window. Off: the game renders plainly at the internal resolution and is scaled with plain bilinear filtering. AMD FSR 1: edge-aware upscaling and sharpening of each frame. Mitchell-Netravali: a smooth bicubic filter, softer and without added sharpening. For either, set Internal resolution below your screen's (75% for example); at your screen's resolution there is nothing to scale. Changes during play. ||| 화면을 창 크기로 확대하는 방법입니다. 끄기: 내부 해상도로 그린 뒤 단순한 이중 선형 필터로 확대합니다. AMD FSR 1: 가장자리를 살려 확대하고 프레임마다 선명하게 합니다. Mitchell-Netravali: 매끄러운 바이큐빅 필터로, 더 부드럽고 선명도를 더하지 않습니다. 둘 다 내부 해상도를 화면보다 낮게(예: 75%) 설정하세요. 화면과 같은 해상도에서는 확대할 것이 없습니다. 플레이 중에 바로 바뀝니다.
+Keeps ground, roads and walls seen at a shallow angle sharp into the distance. Only surface textures are raised; shadows and screen effects keep the game's setting. Game: the level the game asks for, as on the Switch. ||| 비스듬히 보이는 바닥, 길, 벽을 멀리까지 선명하게 유지합니다. 표면 텍스처만 좋아지고 그림자와 화면 효과는 게임의 설정을 유지합니다. 게임: Switch와 같이 게임이 요청하는 수준입니다.
+Surface textures use a sharper level of detail: crisper ground, walls and clothing at a distance and at high resolutions. High: half a level sharper, Ultra: a full level. Fine patterns can shimmer a little more without anti-aliasing. Switch: as on the Switch. ||| 텍스처를 더 세밀한 단계로 표시합니다. 멀리 있거나 해상도가 높을 때 바닥, 벽, 옷이 더 선명합니다. 높음: 반 단계, 울트라: 한 단계 더 선명합니다. 안티앨리어싱이 없으면 촘촘한 무늬가 조금 더 어른거릴 수 있습니다. Switch: Switch와 같습니다.
+On + Boost ||| 켜기 + Boost
+No ||| 아니요
+At next start: the game's shader archives and the pipeline states recorded during play are compiled the next time the game starts (a window shows the progress; a few minutes). Use after a driver update or after visiting new areas. No: nothing extra at start. ||| 다음 시작 시: 게임의 셰이더와 플레이 중에 기록된 상태를 다음에 게임을 시작할 때 컴파일합니다(창에 진행 상황이 표시되며 몇 분 걸립니다). 드라이버를 업데이트했거나 새 지역을 방문한 뒤에 사용하세요. 아니요: 시작할 때 추가 작업을 하지 않습니다.
+The version of CaptainRecomp you're running. ||| 사용 중인 CaptainRecomp의 버전입니다.
+This build has no update source. ||| 이 빌드에는 업데이트 출처가 없습니다.
+Defaults restored. Your old settings: %s ||| 기본값을 복원했습니다. 이전 설정: %s
+This menu's own language, and the configuration screen's. Until you pick one: the game's language when the menu has a translation for it, else English. Changes at once. The game's own text language is System language, below. ||| 이 메뉴와 설정 화면의 언어입니다. 선택하기 전에는 메뉴에 게임 언어의 번역이 있으면 그 언어, 없으면 영어입니다. 바로 바뀝니다. 게임 자체의 언어는 아래의 시스템 언어입니다.
+The game's text language. Until you pick one it follows your system's language. The game reads it only as it starts: Restart now (below) applies it. ||| 게임 글자의 언어입니다. 선택하기 전에는 시스템의 언어를 따릅니다. 게임은 시작할 때만 이 값을 읽으므로, 아래의 지금 다시 시작으로 적용하세요.
+Press again to confirm ||| 확인하려면 한 번 더 누르세요
+Starts the game again at once, in the language chosen above - the window stays open. Progress since the game last saved is lost. Press twice: the first press asks. ||| 위에서 고른 언어로 게임을 바로 다시 시작합니다. 창은 열린 채로 있습니다. 마지막으로 저장한 이후의 진행은 사라집니다. 두 번 누르세요. 첫 번째는 확인입니다.
+Keyboard and mouse ||| 키보드와 마우스
+The game's button icons. Auto switches them as you play: the keys you bound after you use the keyboard or mouse, the controller's own buttons after you use a controller. Keyboard and mouse, Switch, Xbox and PlayStation always show those. ||| 게임의 버튼 아이콘입니다. 자동은 플레이하는 동안 바뀝니다. 키보드나 마우스를 쓰면 지정한 키, 컨트롤러를 쓰면 그 컨트롤러의 버튼이 표시됩니다. 키보드와 마우스, Switch, Xbox, PlayStation은 항상 해당 아이콘을 표시합니다.
+The controller's gyro and accelerometer for the game's motion moves: tilt or shake it where the game asks. Needs a controller with motion sensors (PlayStation, Switch Pro). ||| 게임의 모션 조작에 컨트롤러의 자이로와 가속도 센서를 사용합니다. 게임이 요구할 때 기울이거나 흔드세요. 모션 센서가 있는 컨트롤러(PlayStation, Switch Pro)가 필요합니다.
+Move the cursor with ||| 커서 조작 방법
+What moves the game's cursor. Gyro: tilt the controller. Right stick: hold L2 / ZL and move the right stick - L2 / ZL no longer centres the camera then: press the left stick (L3) to line the camera up behind Toad. Touchpad (PlayStation controllers): slide a finger on it, like a laptop's. A controller without the one chosen uses the right stick. Pressing or tapping the touchpad touches, except with the right stick (R2 / ZR touches). ||| 게임의 커서를 움직이는 방법입니다. 자이로: 컨트롤러를 기울입니다. 오른쪽 스틱: L2 / ZL을 누른 채 오른쪽 스틱을 움직입니다. 이때 L2 / ZL은 카메라를 되돌리지 않으므로, 왼쪽 스틱을 눌러(L3) 카메라를 키노피오의 뒤로 맞추세요. 터치패드(PlayStation 컨트롤러): 노트북처럼 손가락으로 문지릅니다. 선택한 기능이 없는 컨트롤러는 오른쪽 스틱을 사용합니다. 터치패드를 누르거나 두드리면 터치가 됩니다. 단, 오른쪽 스틱일 때는 R2 / ZR로 터치합니다.
+How far turning the controller turns what the game aims with motion. 100% is the controller's own movement. ||| 컨트롤러를 돌릴 때 게임이 모션으로 조준하는 방향이 얼마나 움직이는지입니다. 100%는 컨트롤러의 실제 움직임입니다.
+Adaptive triggers ||| 적응형 트리거
+DualSense controllers: R2 vibrates and resists with what the cursor touches - enemies, coins, switches. For each player with a DualSense who moves the cursor with the gyro or the right stick: not with the touchpad, the mouse or another controller. Needs Vibration on. Off: R2 stays loose. ||| DualSense 컨트롤러: 커서가 닿은 것(적, 코인, 스위치)에 따라 R2가 진동하고 저항이 생깁니다. DualSense의 커서를 자이로나 오른쪽 스틱으로 움직이는 플레이어에게만 적용되며, 터치패드, 마우스, 다른 컨트롤러에서는 작동하지 않습니다. 진동을 켜야 합니다. 끄기: R2에 저항이 없습니다.
+Restore control defaults ||| 조작 기본값 복원
+Vibration, motion (gyro), sticks and deadzones, the mouse and the controller type go back to their defaults - as on the Switch where the Switch has the setting. Your button bindings stay (the buttons above the table reset those). Press twice: the first press asks. ||| 진동, 모션(자이로), 스틱과 데드존, 마우스, 컨트롤러 종류가 기본값으로 돌아갑니다. Switch에 있는 설정은 Switch와 같아집니다. 버튼 할당은 그대로 유지됩니다. 두 번 누르세요. 첫 번째는 확인입니다.
+Enter  confirm      Esc  cancel      (%d / %d) ||| Enter  확인      Esc  취소      (%d / %d)
+Accessibility ||| 접근성
+Layout ||| 배치
+Enter ||| Enter
+Left ||| 왼쪽
+Right ||| 오른쪽
+Up ||| 위
+Down ||| 아래
+Left / Right ||| 왼쪽 / 오른쪽
+Up / Down ||| 위 / 아래
+Upscaler: %s | Anti-aliasing: %s ||| 업스케일러: %s | 안티앨리어싱: %s
+Update %s available ||| 업데이트 %s 사용 가능
+The one shown first (the default): the highest a multiple of the frame rate. ||| 맨 처음 표시되는 것(기본값): 프레임 레이트의 배수 중 가장 높은 값.
+16:9 for the Switch's picture; Match display to fill your screen. ||| Switch와 같은 화면은 16:9, 화면을 가득 채우려면 디스플레이에 맞춤.
+60 FPS (the default, as on the Switch). Your screen's rate if your PC holds it steadily. ||| 60 FPS(기본값, Switch와 같음). PC가 안정적으로 유지할 수 있으면 화면의 주사율.
+What your sound device has (the default). ||| 사용 중인 사운드 장치에 맞춤(기본값).
+Your system's language (the default). ||| 시스템의 언어(기본값).
+Auto (the default): they switch as you play. ||| 자동(기본값): 플레이하는 동안 바뀝니다.
+(Default: %s) ||| (기본값: %s)
+Enter text ||| 글자를 입력하세요
+A  type      B  delete      Start / +  OK      (%d / %d) ||| A  입력      B  삭제      Start / +  확인      (%d / %d)
+Compiling pipelines  %d / %d ||| 파이프라인 컴파일 중  %d / %d
+Compiling shaders  %d / %d ||| 셰이더 컴파일 중  %d / %d
+That isn't a folder ||| 폴더가 아닙니다
+Choose the folder that has exefs and romfs inside. NSP and XCI files can't be used. ||| exefs와 romfs가 들어 있는 폴더를 선택하세요. NSP와 XCI 파일은 사용할 수 없습니다.
+That folder has an NSP or XCI file ||| 그 폴더에 NSP 또는 XCI 파일이 있습니다
+Those can't be used. Choose a folder that has exefs and romfs inside. ||| 해당 파일은 사용할 수 없습니다. exefs와 romfs가 들어 있는 폴더를 선택하세요.
+That folder can't be read ||| 그 폴더를 읽을 수 없습니다
+Choose a folder you have access to. ||| 접근할 수 있는 폴더를 선택하세요.
+The romfs folder is missing ||| romfs 폴더가 없습니다
+Choose a folder that has both exefs and romfs inside. ||| exefs와 romfs가 모두 들어 있는 폴더를 선택하세요.
+The exefs folder is missing ||| exefs 폴더가 없습니다
+The game isn't in that folder ||| 그 폴더에 게임이 없습니다
+Choose the folder that has exefs and romfs inside. ||| exefs와 romfs가 들어 있는 폴더를 선택하세요.
+That is CaptainRecomp's own folder ||| CaptainRecomp 자체의 폴더입니다
+Choose the folder with your own copy of the game. ||| 가지고 있는 게임 사본이 들어 있는 폴더를 선택하세요.
+This isn't version 1.4.2 of Captain Toad ||| Captain Toad 1.4.2 버전이 아닙니다
+Choose a folder with version 1.4.2 of the game. ||| 게임의 1.4.2 버전이 들어 있는 폴더를 선택하세요.
+This copy is version %s ||| 이 사본의 버전은 %s입니다
+CaptainRecomp needs version 1.4.2 of the game. ||| CaptainRecomp에는 게임의 1.4.2 버전이 필요합니다.
+This copy is incomplete ||| 이 사본은 완전하지 않습니다
+The sdk file is missing from exefs. Choose a folder with the complete game. ||| exefs에 sdk 파일이 없습니다. 완전한 게임이 들어 있는 폴더를 선택하세요.
+Looking for the game files... ||| 게임 파일을 찾는 중...
+Installing needs about %.0f GB free on this drive. Free some space or choose another install folder. ||| 설치하려면 이 드라이브에 약 %.0f GB의 여유 공간이 필요합니다. 공간을 확보하거나 다른 설치 폴더를 선택하세요.
+Not enough free space ||| 여유 공간이 부족합니다
+Copying the game code... ||| 게임 코드를 복사하는 중...
+Setup didn't finish ||| 설치를 마치지 못했습니다
+Copying the game code failed. ||| 게임 코드를 복사하지 못했습니다.
+Copying the videos failed. ||| 동영상을 복사하지 못했습니다.
+Writing the game data... ||| 게임 데이터를 쓰는 중...
+Writing the game data failed:  ||| 게임 데이터를 쓰지 못했습니다: 
+The game code builder is missing ||| 게임 코드를 만드는 프로그램이 없습니다
+Download CaptainRecomp again and keep everything in its folder together (the zig and ctoadgen folders). ||| CaptainRecomp를 다시 다운로드하고 폴더의 모든 내용(zig와 ctoadgen 폴더)을 함께 두세요.
+(the zig folder) doesn't run ||| (zig 폴더) 실행되지 않습니다
+The game code builder can't run ||| 게임 코드를 만드는 프로그램을 실행할 수 없습니다
+Its compiler (zig\\zig.exe) is probably damaged. Download the release again, extract all of it, and check that your antivirus didn't change the zig folder. ||| 컴파일러(zig\\zig.exe)가 손상된 것 같습니다. 다시 다운로드하여 모두 압축을 풀고, 백신이 zig 폴더를 변경하지 않았는지 확인하세요.
+The game code couldn't be converted ||| 게임 코드를 변환하지 못했습니다
+Make sure there's about 2 GB free and try again. ||| 약 2 GB의 여유 공간을 확보한 뒤 다시 시도하세요.
+Game files incomplete ||| 게임 파일이 완전하지 않습니다
+Choose your game again. ||| 게임을 다시 선택하세요.
+Compiling shaders... ||| 셰이더를 컴파일하는 중...
+not here ||| 여기에 없음
+No game files yet: choose your extracted game (the folder with exefs and romfs). ||| 아직 게임 파일이 없습니다. 추출한 게임(exefs와 romfs가 있는 폴더)을 선택하세요.
+Ready to play ||| 플레이할 준비가 되었습니다
+Setup didn't start ||| 설치를 시작하지 못했습니다
+Try again. ||| 다시 시도하세요.
+Your game ||| 내 게임
+Invalid game ||| 사용할 수 없는 게임
+Confirm ||| 확인
+Install ||| 설치
+Install error ||| 설치 오류
+Starts without compiling. The shaders are made while you play, which shows as short stutters, and you are asked again at the next start. ||| 컴파일하지 않고 시작합니다. 셰이더가 플레이 중에 만들어져 짧은 끊김이 생기며, 다음에 시작할 때 다시 묻습니다.
+%d:%02d so far, about %d:%02d left in this step ||| %d:%02d 경과, 이 단계는 약 %d:%02d 남음
+%d:%02d so far ||| %d:%02d 경과
+The game closed unexpectedly last time ||| 지난번에 게임이 예기치 않게 종료되었습니다
+Continue to the game ||| 게임으로 계속
+Could not copy it. Attach the file instead. ||| 복사할 수 없습니다. 대신 파일을 첨부하세요.
+To report it: paste its text into the bug report. ||| 신고하려면 내용을 버그 보고서에 붙여 넣으세요.
+Copy the crash report ||| 오류 보고서 복사
+Copy ||| 복사
+Show the report file ||| 보고서 파일 표시
+Open ||| 열기
+Save and close ||| 저장하고 닫기
+Choose another folder ||| 다른 폴더 선택
+Captain Toad: Treasure Tracker, %s %s. ||| Captain Toad: Treasure Tracker, %s %s.
+No usable game in %s ||| %s에 사용할 수 있는 게임이 없습니다
+What we found ||| 찾은 것
+What is needed ||| 필요한 것
+Your own copy of the game, version 1.4.2, in a folder with exefs and romfs. ||| exefs와 romfs가 있는 폴더에 든, 직접 소유한 게임 사본(1.4.2 버전).
+Your files ||| 내 파일
+Nothing was changed. You can choose another folder at any time. ||| 아무것도 변경하지 않았습니다. 언제든지 다른 폴더를 선택할 수 있습니다.
+Checking your game... ||| 게임을 확인하는 중...
+Drop your game's folder here ||| 게임 폴더를 여기에 놓으세요
+This takes a moment ||| 잠시만 기다리세요
+or select to browse for it ||| 또는 선택하여 찾아보기
+Which folder ||| 어떤 폴더인가요
+The one with your own copy of Captain Toad 1.4.2, with the folders exefs and romfs inside. ||| 직접 소유한 Captain Toad 1.4.2 사본이 있고, exefs와 romfs 폴더가 들어 있는 폴더입니다.
+What happens ||| 진행되는 일
+The game is checked, copied and prepared for your PC. Only once, and it takes several minutes. ||| 게임을 확인하고 복사하여 이 PC에 맞게 준비합니다. 한 번만 하며 몇 분 걸립니다.
+They are only read on this PC. Nothing is changed or uploaded. ||| 이 PC에서 읽기만 합니다. 아무것도 변경하거나 업로드하지 않습니다.
+Needs %.0f GB. Your saves are kept here too. ||| %.0f GB가 필요합니다. 저장 데이터도 여기에 보관됩니다.
+Needs %.0f GB and only %.0f GB are free. Choose a folder on another drive. ||| %.0f GB가 필요하지만 여유 공간은 %.0f GB뿐입니다. 다른 드라이브의 폴더를 선택하세요.
+Needs %.0f GB, %.0f GB are free. Your saves are kept here too. ||| %.0f GB가 필요하며 여유 공간은 %.0f GB입니다. 저장 데이터도 여기에 보관됩니다.
+Installs to ||| 설치 위치
+It takes several minutes and is done only once. ||| 몇 분 걸리며 한 번만 진행됩니다.
+You can keep using your PC. ||| PC를 계속 사용할 수 있습니다.
+Getting the game ready for this version. A few minutes, only once. ||| 이 버전에 맞게 게임을 준비하는 중입니다. 몇 분 걸리며 한 번만 합니다.
+About %d min left. You can keep using your PC. ||| 약 %d분 남았습니다. PC를 계속 사용할 수 있습니다.
+Game data ||| 게임 데이터
+Game code ||| 게임 코드
+Copying the levels, music and textures ||| 스테이지, 음악, 텍스처를 복사하는 중
+Converting it for your PC ||| 이 PC에 맞게 변환하는 중
+Preparing them for your graphics card, so the game doesn't stutter ||| 게임이 끊기지 않도록 그래픽 카드에 맞게 준비하는 중
+Waiting ||| 대기 중
+Try again ||| 다시 시도
+How far it got ||| 진행된 단계
+If it happens again ||| 다시 발생하면
+Report the problem with CaptainToadRecomp.log, from the install folder. ||| 설치 폴더의 CaptainToadRecomp.log를 첨부하여 문제를 신고하세요.
+Your copy of the game was not changed. ||| 게임 사본은 변경되지 않았습니다.
+not started ||| 시작 안 함
+In the game, Esc opens the menu. On a controller, press its two middle buttons together. ||| 게임에서는 Esc로 메뉴를 엽니다. 컨트롤러에서는 가운데의 두 버튼을 함께 누르세요.
+Open the game's folder ||| 게임 폴더 열기
+If you close this window, the installation stops. ||| 이 창을 닫으면 설치가 중단됩니다.
+That folder can't be used. Choose one you own, in Documents or on another drive. ||| 그 폴더는 사용할 수 없습니다. 문서 폴더나 다른 드라이브에서 본인 소유의 폴더를 선택하세요.
+Window size ||| 창 크기
+Plus ||| 플러스
+Minus ||| 마이너스
+D-pad Up ||| 방향 버튼 위
+D-pad Down ||| 방향 버튼 아래
+D-pad Left ||| 방향 버튼 왼쪽
+D-pad Right ||| 방향 버튼 오른쪽
+Left stick Up ||| 왼쪽 스틱 위
+Left stick Down ||| 왼쪽 스틱 아래
+Left stick Left ||| 왼쪽 스틱 왼쪽
+Left stick Right ||| 왼쪽 스틱 오른쪽
+Right stick Up ||| 오른쪽 스틱 위
+Right stick Down ||| 오른쪽 스틱 아래
+Right stick Left ||| 오른쪽 스틱 왼쪽
+Right stick Right ||| 오른쪽 스틱 오른쪽
+done ||| 완료
+failed ||| 실패
