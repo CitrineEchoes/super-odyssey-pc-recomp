@@ -5,9 +5,9 @@
 
 > [!IMPORTANT]
 > **You must bring your own game.** This project contains **no game files, no game code and no assets**: only the
-> installer and the source code. To play, you need the **`exefs` and `romfs` folders of your own copy of Captain
-> Toad: Treasure Tracker 1.4.2**, already extracted (the update applied). Instructions for getting game files are not
-> provided.
+> installer and the source code. To play, you need **your own copy of Captain Toad: Treasure Tracker 1.4.2**, as a folder
+> with its `exefs` and `romfs` folders inside (the update applied). Instructions for getting game files
+> are not provided.
 
 > [!NOTE]
 > Version 1.0.0 is for **Linux** (x86-64). The code also has a Windows build, but it hasn't been tested yet.
@@ -37,8 +37,8 @@ Not in this version: the two-player modes, VR, the eShop, amiibo and mods.
        chmod +x CaptainRecomp-1.0.0-linux-x86_64.AppImage
        ./CaptainRecomp-1.0.0-linux-x86_64.AppImage
 
-2. **Your game**: choose the folder that holds the extracted **`exefs`** and **`romfs`** folders of your own Captain Toad:
-   Treasure Tracker 1.4.2. If you have the Special Episode DLC, choose its extracted folder too. Then press **Continue**.
+2. **Your game**: choose the folder with your own copy of Captain Toad: Treasure Tracker 1.4.2 (the one that has **`exefs`**
+   and **`romfs`** inside). If you have the Special Episode DLC, choose its folder too. Then press **Continue**.
 3. **Confirm**: check what will be installed and where, and press **Install**. The installer copies the game data,
    recompiles the game code for your PC and prepares the shaders. This is done once and takes several minutes (about 7 on
    a recent laptop).
@@ -49,7 +49,7 @@ The DLC can also be added later, from the menu (**Game > DLC**). The game then r
 There are no automatic updates yet: to update, download the new AppImage and put it in the same folder, in the old one's
 place. Your game data, saves and settings stay.
 
-Only extracted folders are supported: no NSP / XCI packages and no mods.
+Only folders are supported: no NSP / XCI files and no mods.
 
 ## What you need
 
@@ -57,7 +57,7 @@ Only extracted folders are supported: no NSP / XCI packages and no mods.
 - A 64-bit CPU (AVX2 recommended; CPUs without it work, slower), a GPU with Vulkan 1.3 and an up-to-date driver
 - 8 GB RAM (16 GB recommended)
 - About 8 GB of free space to install, a little more with the DLC
-- The extracted `exefs` and `romfs` folders of your own Captain Toad: Treasure Tracker 1.4.2
+- Your own copy of Captain Toad: Treasure Tracker 1.4.2, as a folder with `exefs` and `romfs`
 
 It has been tested on an NVIDIA graphics card. AMD and Intel cards should work, but haven't been tested yet.
 
@@ -95,32 +95,16 @@ Switch Pro, Joy-Con) give the game its motion controls.
 
 The install folder holds:
 
-- `extracted/`: your game data as the installer wrote it and the game code built from it (`ctoad_game.so`)
-- `dlc/`: the DLC, if you added it
+- your game data, the game code built from it, and the DLC if you added it
 - `save/` (your saves), `cache/` (compiled shaders), `settings.ini`, and the log, `CaptainToadRecomp.log`
 
-Never share `extracted/`, `dlc/` or anything built from them: they're Nintendo's game.
-
-## Roadmap
-
-What comes after 1.0.0, in no fixed order and without dates:
-
-- **Windows**: testing the build and fixing what it needs
-- **AMD and Intel graphics cards**: testing on more PCs
-- **Two players**: the modes are in the code, switched off until they work well
-- **Automatic updates** from the program itself
-- Fixes for what players report
+Never share the install folder: it holds Nintendo's game. To report a problem, the log is enough.
 
 ## Building from source
 
 - Linux: [docs/linux.md](docs/linux.md). The program is built in a container (`tools/linux/appimage.sh`, then
   `tools/linux/dev_quick.sh` for quick runtime-only rebuilds); the game code generator runs from `tools/venv`.
 - Windows (untested): [docs/BUILD-windows.md](docs/BUILD-windows.md).
-
-With the game in `extracted/exefs` and `extracted/romfs`:
-
-    make gen        # recompile the game from extracted/exefs into generated/
-    make -j16       # build/CaptainToadRecomp and the game code library, build/ctoad_game.so (.dll on Windows)
 
 ## How it works
 
@@ -170,8 +154,8 @@ contributors (MIT license), and on what that project credits:
 
 This is a fan project. It is not affiliated with, endorsed by or sponsored by Nintendo. *Captain Toad: Treasure
 Tracker* and *Nintendo Switch* are trademarks of Nintendo. No game files, game code, assets or fonts are included in
-this repository or its releases, and nothing built from your game files (`extracted/`, `generated/`, `ctoad_game.*`)
-may be shared. You must provide the extracted files of your own legally obtained copy of the game.
+this repository or its releases, and nothing built from your game files may be shared. You must provide your own legally
+obtained copy of the game.
 
 ## License
 
