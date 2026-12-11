@@ -91,6 +91,32 @@ static uint8_t *add_material(const uint8_t *f, size_t n, uint32_t k, uint32_t rg
     return o;
 }
 
+// The DLC button's pane drawn before the VR one's (OPCIONES): a button pressed jumps over the one above it, which the
+// game draws first - and the DLC's, now above OPCIONES, came after it and covered it (owner 2026-12-10). Its sections
+// (the pane and its children, pas1 ... pae1) moved before the VR pane's, among the other buttons; the panes it leaves
+// and the ones it joins are at 0, 0 at full size, so it stays where it is. In place, the same size.
+static void dlc_under_options(uint8_t *f, size_t n) {
+    size_t vr = find_pane(f, n, "pan1", "VR"), dlc = find_pane(f, n, "pan1", "DLC"), end = dlc;
+    if (!vr || !dlc || dlc < vr) return;
+    int depth = 0;
+    while (end + 8 <= n) {
+        uint32_t sz = rd32(f + end + 4);
+        if (sz < 8 || end + sz > n) return;
+        bool in = !memcmp(f + end, "pas1", 4), out = !memcmp(f + end, "pae1", 4);
+        end += sz, depth += in - out;
+        if (out && !depth) break;
+        if (out && depth < 0) return;
+    }
+    if (depth) return;
+    size_t len = end - dlc;
+    uint8_t *t = malloc(len);
+    if (!t) return;
+    memcpy(t, f + dlc, len);
+    memmove(f + vr + len, f + vr, dlc - vr);
+    memcpy(f + vr, t, len);
+    free(t);
+}
+
 // SeasonSelect.bflyt with its eShop slot as a text button; NULL: not the layout this was made for
 static uint8_t *new_layout(const uint8_t *f, size_t n, size_t *out_n) {
     if (n < 0x14 || memcmp(f, "FLYT", 4) || f[4] != 0xFF || f[5] != 0xFE) return NULL;
@@ -249,7 +275,8 @@ uint8_t *ct_title_layout(const uint8_t *szs, size_t n, size_t *out_n) {
     uint8_t *d = yaz0_decode(szs, n, &dn), *lay = NULL, *inner = NULL, *outer = NULL, *res = NULL;
     const uint8_t *arc = d ? sarc_find(d, dn, "layout.lyarc", &ln) : NULL;
     const uint8_t *blyt = arc ? sarc_find(arc, ln, "blyt/SeasonSelect.bflyt", &bn) : NULL;
-    if (blyt && (lay = new_layout(blyt, bn, &new_n)) &&
+    if (blyt && (lay = new_layout(blyt, bn, &new_n))) dlc_under_options(lay, new_n);
+    if (lay &&
         (inner = sarc_replace_file(arc, ln, "blyt/SeasonSelect.bflyt", lay, new_n, &inner_n)) &&
         (outer = sarc_replace_file(d, dn, "layout.lyarc", inner, inner_n, &outer_n)))
     {
