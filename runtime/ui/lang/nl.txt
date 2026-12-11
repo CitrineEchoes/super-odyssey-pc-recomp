@@ -88,6 +88,7 @@ Slide a finger on the touchpad ||| Veeg met een vinger over het touchpad
 Move the mouse ||| Beweeg de muis
 Hold the right button and move the mouse ||| Houd de rechterknop ingedrukt en beweeg de muis
 Keyboard and Mouse ||| Toetsenbord en muis
+Arrow keys ||| Pijltoetsen
 Mouse ||| Muis
 Right button + mouse ||| Rechterknop + muis
 Gyro ||| Gyroscoop

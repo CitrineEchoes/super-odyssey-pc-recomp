@@ -88,6 +88,7 @@ Slide a finger on the touchpad ||| Glissez un doigt sur le pavé tactile
 Move the mouse ||| Bougez la souris
 Hold the right button and move the mouse ||| Maintenez le bouton droit et bougez la souris
 Keyboard and Mouse ||| Clavier et souris
+Arrow keys ||| Flèches
 Mouse ||| Souris
 Right button + mouse ||| Bouton droit + souris
 Gyro ||| Gyroscope

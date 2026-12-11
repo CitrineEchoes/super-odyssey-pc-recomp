@@ -88,6 +88,7 @@ Slide a finger on the touchpad ||| Mit einem Finger über das Touchpad streichen
 Move the mouse ||| Maus bewegen
 Hold the right button and move the mouse ||| Rechte Maustaste halten und Maus bewegen
 Keyboard and Mouse ||| Tastatur und Maus
+Arrow keys ||| Pfeiltasten
 Mouse ||| Maus
 Right button + mouse ||| Rechte Maustaste + Maus
 Gyro ||| Gyrosensor

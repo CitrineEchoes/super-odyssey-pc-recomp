@@ -803,63 +803,211 @@ template <class On> static void lv_joycon(LView v0, On on) {
     }
 }
 
-// the keyboard and mouse (keyboard-mouse-simple.svg: owner 2026-12-08), each key as a scancode
-struct LKey { int sc; float x, y, w; };
-static const LKey k_lkeys[] = {
-    {SDL_SCANCODE_ESCAPE, 27, 82, 16}, {SDL_SCANCODE_1, 45, 82, 16}, {SDL_SCANCODE_2, 63, 82, 16}, {SDL_SCANCODE_3, 81, 82, 16},
-    {SDL_SCANCODE_4, 99, 82, 16}, {SDL_SCANCODE_5, 117, 82, 16}, {SDL_SCANCODE_6, 135, 82, 16}, {SDL_SCANCODE_7, 153, 82, 16},
-    {SDL_SCANCODE_8, 171, 82, 16}, {SDL_SCANCODE_9, 189, 82, 16}, {SDL_SCANCODE_0, 207, 82, 16}, {SDL_SCANCODE_MINUS, 225, 82, 16},
-    {SDL_SCANCODE_EQUALS, 243, 82, 16}, {SDL_SCANCODE_BACKSPACE, 261, 82, 34},
-    {SDL_SCANCODE_TAB, 27, 108, 25}, {SDL_SCANCODE_Q, 54, 108, 16}, {SDL_SCANCODE_W, 72, 108, 16}, {SDL_SCANCODE_E, 90, 108, 16},
-    {SDL_SCANCODE_R, 108, 108, 16}, {SDL_SCANCODE_T, 126, 108, 16}, {SDL_SCANCODE_Y, 144, 108, 16}, {SDL_SCANCODE_U, 162, 108, 16},
-    {SDL_SCANCODE_I, 180, 108, 16}, {SDL_SCANCODE_O, 198, 108, 16}, {SDL_SCANCODE_P, 216, 108, 16},
-    {SDL_SCANCODE_LEFTBRACKET, 234, 108, 16}, {SDL_SCANCODE_RIGHTBRACKET, 252, 108, 16}, {SDL_SCANCODE_BACKSLASH, 270, 108, 25},
-    {SDL_SCANCODE_CAPSLOCK, 27, 134, 29.5f}, {SDL_SCANCODE_A, 58.5f, 134, 16}, {SDL_SCANCODE_S, 76.5f, 134, 16},
-    {SDL_SCANCODE_D, 94.5f, 134, 16}, {SDL_SCANCODE_F, 112.5f, 134, 16}, {SDL_SCANCODE_G, 130.5f, 134, 16},
-    {SDL_SCANCODE_H, 148.5f, 134, 16}, {SDL_SCANCODE_J, 166.5f, 134, 16}, {SDL_SCANCODE_K, 184.5f, 134, 16},
-    {SDL_SCANCODE_L, 202.5f, 134, 16}, {SDL_SCANCODE_SEMICOLON, 220.5f, 134, 16}, {SDL_SCANCODE_APOSTROPHE, 238.5f, 134, 16},
-    {SDL_SCANCODE_RETURN, 256.5f, 134, 38.5f},
-    {SDL_SCANCODE_LSHIFT, 27, 160, 38.5f}, {SDL_SCANCODE_Z, 67.5f, 160, 16}, {SDL_SCANCODE_X, 85.5f, 160, 16},
-    {SDL_SCANCODE_C, 103.5f, 160, 16}, {SDL_SCANCODE_V, 121.5f, 160, 16}, {SDL_SCANCODE_B, 139.5f, 160, 16},
-    {SDL_SCANCODE_N, 157.5f, 160, 16}, {SDL_SCANCODE_M, 175.5f, 160, 16}, {SDL_SCANCODE_COMMA, 193.5f, 160, 16},
-    {SDL_SCANCODE_PERIOD, 211.5f, 160, 16}, {SDL_SCANCODE_SLASH, 229.5f, 160, 16}, {SDL_SCANCODE_RSHIFT, 247.5f, 160, 47.5f},
-    {SDL_SCANCODE_LCTRL, 27, 186, 20.5f}, {SDL_SCANCODE_LGUI, 49.5f, 186, 20.5f}, {SDL_SCANCODE_LALT, 72, 186, 20.5f},
-    {SDL_SCANCODE_SPACE, 94.5f, 186, 110.5f}, {SDL_SCANCODE_RALT, 207, 186, 20.5f}, {0, 229.5f, 186, 20.5f},  // (Fn)
-    {SDL_SCANCODE_APPLICATION, 252, 186, 20.5f}, {SDL_SCANCODE_RCTRL, 274.5f, 186, 20.5f},
-};
-static const LGrad kLgKey = {IM_COL32(0x28, 0x2d, 0x38, 255), 0, IM_COL32(0x15, 0x18, 0x20, 255), 0};
-static const LGrad kLgMouseBtn = {IM_COL32(0x32, 0x37, 0x44, 255), 0, IM_COL32(0x1a, 0x1d, 0x25, 255), 0};
-template <class On> static void lv_keyboard(LView v, On on) {
-    lv_halo(v, 500, 195, 215, 115);
-    v.tx = 290, v.ty = 50;
-    lv_grect(v, 18, 68, 286, 154, 10, kLgShell, kLvEdge, 1.8f);
-    v.dl->AddRectFilled(lv_p(v, 23.5f, 75), lv_p(v, 298.5f, 215), kLvWell, 6 * v.s);
-    v.dl->AddRect(lv_p(v, 23.5f, 75), lv_p(v, 298.5f, 215), kLvWellEdge, 6 * v.s, 0, 1.1f * v.s);
-    for (const LKey &k : k_lkeys) lv_grect(v, k.x, k.y, k.w, 22, 3, kLgKey, kLvEdge, 1.2f, k.sc && on(LK_BASE + k.sc));
-    // the mouse: its side buttons, body (lit: moved), buttons and wheel
-    lv_grect(v, 321.5f, 146, 4.5f, 15, 2, kLgKey, kLvEdge, 1.1f, on(LK_BASE + BIND_MOUSE_X1));
-    lv_grect(v, 321.5f, 128, 4.5f, 15, 2, kLgKey, kLvEdge, 1.1f, on(LK_BASE + BIND_MOUSE_X2));
-    lv_gshape(v, "M 325 134 L 325 112 Q 325 82 363 82 Q 401 82 401 112 L 401 168 Q 401 210 363 210 Q 325 210 325 168 Z",
-              kLgShell, kLvEdge, 1.8f, on(LP_MOUSE_MOVE));
-    lv_gshape(v, "M 326 132 L 326 112 Q 326 83 360 83 L 360 132 Z", kLgMouseBtn, kLvEdge, 1.3f, on(LK_BASE + BIND_MOUSE_LEFT));
-    lv_gshape(v, "M 366 132 L 366 83 Q 400 83 400 112 L 400 132 Z", kLgMouseBtn, kLvEdge, 1.3f, on(LK_BASE + BIND_MOUSE_RIGHT));
-    v.dl->AddRectFilled(lv_p(v, 357, 90), lv_p(v, 369, 124), kLvWell, 6 * v.s);
-    v.dl->AddRect(lv_p(v, 357, 90), lv_p(v, 369, 124), kLvWellEdge, 6 * v.s, 0, 1 * v.s);
-    lv_grect(v, 359, 94, 8, 24, 4, kLgMouseBtn, kLvEdge, 1.2f,
-             on(LK_BASE + BIND_MOUSE_MIDDLE) || on(LK_BASE + BIND_WHEEL_UP) || on(LK_BASE + BIND_WHEEL_DOWN));
-}
-// a keyboard part's anchor (SVG units of keyboard-mouse-simple.svg; x < 0: not on the drawing)
-static ImVec2 lv_key_anchor(int code) {
-    switch (code) {
-    case BIND_MOUSE_LEFT: return ImVec2(343, 112);
-    case BIND_MOUSE_RIGHT: return ImVec2(383, 112);
-    case BIND_MOUSE_MIDDLE: case BIND_WHEEL_UP: case BIND_WHEEL_DOWN: return ImVec2(363, 106);
-    case BIND_MOUSE_X1: return ImVec2(323.75f, 153.5f);
-    case BIND_MOUSE_X2: return ImVec2(323.75f, 135.5f);
+// The keyboard and mouse (owner 2026-12-11: overlay-menu/keyboard-mockup-3.html): the whole main block with the names of the
+// keys the cards use, the others plain; a used key that isn't in the block (number pad, arrows, F keys...) below it, in its
+// group's own shape; the mouse beside those. In the mockup's units (a 1920 x 1080 picture).
+#define KB_K 0.62833f
+#define KB_X(x) (((x) - 164) * KB_K)
+#define KB_Y(y) (((y) - 248.5f) * KB_K)
+enum { KB_PITCH = 39 };
+struct LKeyDef { int sc; float w; };  // (w: in keys; a row is 15)
+static const std::vector<LKeyDef> k_lrows[5] = {
+    {{SDL_SCANCODE_ESCAPE, 1}, {SDL_SCANCODE_1, 1}, {SDL_SCANCODE_2, 1}, {SDL_SCANCODE_3, 1}, {SDL_SCANCODE_4, 1}, {SDL_SCANCODE_5, 1},
+     {SDL_SCANCODE_6, 1}, {SDL_SCANCODE_7, 1}, {SDL_SCANCODE_8, 1}, {SDL_SCANCODE_9, 1}, {SDL_SCANCODE_0, 1}, {SDL_SCANCODE_MINUS, 1},
+     {SDL_SCANCODE_EQUALS, 1}, {SDL_SCANCODE_BACKSPACE, 2}},
+    {{SDL_SCANCODE_TAB, 1.5f}, {SDL_SCANCODE_Q, 1}, {SDL_SCANCODE_W, 1}, {SDL_SCANCODE_E, 1}, {SDL_SCANCODE_R, 1}, {SDL_SCANCODE_T, 1},
+     {SDL_SCANCODE_Y, 1}, {SDL_SCANCODE_U, 1}, {SDL_SCANCODE_I, 1}, {SDL_SCANCODE_O, 1}, {SDL_SCANCODE_P, 1},
+     {SDL_SCANCODE_LEFTBRACKET, 1}, {SDL_SCANCODE_RIGHTBRACKET, 1}, {SDL_SCANCODE_BACKSLASH, 1.5f}},
+    {{SDL_SCANCODE_CAPSLOCK, 1.75f}, {SDL_SCANCODE_A, 1}, {SDL_SCANCODE_S, 1}, {SDL_SCANCODE_D, 1}, {SDL_SCANCODE_F, 1},
+     {SDL_SCANCODE_G, 1}, {SDL_SCANCODE_H, 1}, {SDL_SCANCODE_J, 1}, {SDL_SCANCODE_K, 1}, {SDL_SCANCODE_L, 1},
+     {SDL_SCANCODE_SEMICOLON, 1}, {SDL_SCANCODE_APOSTROPHE, 1}, {SDL_SCANCODE_RETURN, 2.25f}},
+    {{SDL_SCANCODE_LSHIFT, 2.25f}, {SDL_SCANCODE_Z, 1}, {SDL_SCANCODE_X, 1}, {SDL_SCANCODE_C, 1}, {SDL_SCANCODE_V, 1},
+     {SDL_SCANCODE_B, 1}, {SDL_SCANCODE_N, 1}, {SDL_SCANCODE_M, 1}, {SDL_SCANCODE_COMMA, 1}, {SDL_SCANCODE_PERIOD, 1},
+     {SDL_SCANCODE_SLASH, 1}, {SDL_SCANCODE_RSHIFT, 2.75f}},
+    {{SDL_SCANCODE_LCTRL, 1.25f}, {SDL_SCANCODE_LGUI, 1.25f}, {SDL_SCANCODE_LALT, 1.25f}, {SDL_SCANCODE_SPACE, 6.25f},
+     {SDL_SCANCODE_RALT, 1.25f}, {0, 1.25f}, {SDL_SCANCODE_APPLICATION, 1.25f}, {SDL_SCANCODE_RCTRL, 1.25f}}};  // (0: Fn)
+// the keys in their places, the loose ones (below the block) only when used
+struct LKey { int sc; float x, y, w, h; bool loose, used; };
+static bool lv_is_numpad(int sc) { return (sc >= SDL_SCANCODE_NUMLOCKCLEAR && sc <= SDL_SCANCODE_KP_PERIOD) || sc == SDL_SCANCODE_KP_EQUALS; }
+static bool lv_is_arrow(int sc) { return sc >= SDL_SCANCODE_RIGHT && sc <= SDL_SCANCODE_UP; }
+template <class Used> static std::vector<LKey> lv_keys(const Used &used, ImVec2 *num_label) {
+    std::vector<LKey> out;
+    bool block[SDL_SCANCODE_COUNT] = {};
+    for (int j = 0; j < 5; j++) {
+        float x = 668;
+        for (const LKeyDef &k : k_lrows[j]) {
+            out.push_back({k.sc, x, 353.0f + j * KB_PITCH, k.w * KB_PITCH - 3, KB_PITCH - 3, false, k.sc && used(LK_BASE + k.sc)});
+            if (k.sc) block[k.sc] = true;
+            x += k.w * KB_PITCH;
+        }
     }
-    for (const LKey &k : k_lkeys)
-        if (k.sc && k.sc == code) return ImVec2(k.x + k.w / 2, k.y + 11);
-    return ImVec2(-1, -1);
+    // the groups: the number pad, the arrows, the rest (in lines of four); each cut to the cells it uses
+    struct Cell { int sc; float x, y; };
+    std::vector<Cell> g[3];
+    for (int sc = 1; sc < SDL_SCANCODE_COUNT; sc++) {
+        if (block[sc] || !used(LK_BASE + sc)) continue;
+        if (lv_is_numpad(sc)) {
+            float x = 3, y = 4;  // (=, anything else)
+            if (sc == SDL_SCANCODE_KP_0) x = 0;
+            else if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) x = (float)((sc - SDL_SCANCODE_KP_1) % 3), y = 3.0f - (sc - SDL_SCANCODE_KP_1) / 3;
+            else if (sc >= SDL_SCANCODE_NUMLOCKCLEAR && sc <= SDL_SCANCODE_KP_MINUS) x = (float)(sc - SDL_SCANCODE_NUMLOCKCLEAR), y = 0;
+            else if (sc == SDL_SCANCODE_KP_PLUS) y = 1;
+            else if (sc == SDL_SCANCODE_KP_ENTER) y = 3;
+            else if (sc == SDL_SCANCODE_KP_PERIOD) x = 2;
+            g[0].push_back({sc, x, y});
+        } else if (lv_is_arrow(sc))
+            g[1].push_back({sc, sc == SDL_SCANCODE_LEFT ? 0.0f : sc == SDL_SCANCODE_RIGHT ? 2.0f : 1.0f, sc == SDL_SCANCODE_UP ? 0.0f : 1.0f});
+        else g[2].push_back({sc, (float)(g[2].size() % 4), (float)(g[2].size() / 4)});
+    }
+    float lo[3][2], hi[3][2], tot = 0, tall = 0;
+    for (int i = 0; i < 3; i++) {
+        lo[i][0] = lo[i][1] = 99, hi[i][0] = hi[i][1] = -1;
+        for (const Cell &c : g[i]) {
+            lo[i][0] = fminf(lo[i][0], c.x), lo[i][1] = fminf(lo[i][1], c.y);
+            hi[i][0] = fmaxf(hi[i][0], c.x), hi[i][1] = fmaxf(hi[i][1], c.y);
+        }
+        if (g[i].empty()) continue;
+        tot += (tot > 0 ? 34 : 0) + (hi[i][0] - lo[i][0] + 1) * KB_PITCH - 3;
+        tall = fmaxf(tall, (hi[i][1] - lo[i][1] + 1) * KB_PITCH - 3);
+    }
+    // (the room: from the block's left to the mouse, between Walk's line and Aim's)
+    float k = tot > 0 ? fminf(1, fminf(388 / tot, 150 / tall)) : 1, x = 862 - tot * k / 2;
+    for (int i = 0; i < 3; i++) {
+        if (g[i].empty()) continue;
+        float w = ((hi[i][0] - lo[i][0] + 1) * KB_PITCH - 3) * k, h = ((hi[i][1] - lo[i][1] + 1) * KB_PITCH - 3) * k, y = 694 - h / 2;
+        for (const Cell &c : g[i])
+            out.push_back({c.sc, x + (c.x - lo[i][0]) * KB_PITCH * k, y + (c.y - lo[i][1]) * KB_PITCH * k, (KB_PITCH - 3) * k, (KB_PITCH - 3) * k, true, true});
+        if (i == 0) *num_label = ImVec2(x + w / 2, y + h + 18);
+        x += w + 34 * k;
+    }
+    return out;
+}
+// a key's name on the drawing: short ("Keypad 8": 8, its group says the rest)
+static const char *lv_key_name(int sc) {
+    switch (sc) {
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: return tr("Enter");
+    case SDL_SCANCODE_ESCAPE: return "Esc";
+    case SDL_SCANCODE_CAPSLOCK: return "Caps";
+    case SDL_SCANCODE_LSHIFT: case SDL_SCANCODE_RSHIFT: return "Shift";
+    case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: return "Ctrl";
+    case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT: return "Alt";
+    case SDL_SCANCODE_LGUI: case SDL_SCANCODE_RGUI: return "Win";
+    case SDL_SCANCODE_APPLICATION: return "Menu";
+    case SDL_SCANCODE_DELETE: return "Del";
+    case SDL_SCANCODE_INSERT: return "Ins";
+    case SDL_SCANCODE_PAGEUP: return "PgUp";
+    case SDL_SCANCODE_PAGEDOWN: return "PgDn";
+    case SDL_SCANCODE_PRINTSCREEN: return "PrtSc";
+    case SDL_SCANCODE_SCROLLLOCK: return "ScrLk";
+    case SDL_SCANCODE_NUMLOCKCLEAR: return "NumLk";
+    }
+    const char *n = bind_key_label(sc);
+    return !strncmp(n, "Keypad ", 7) ? n + 7 : n;
+}
+static const LGrad kLgKey = {IM_COL32(0x42, 0x4a, 0x5c, 255), 0, IM_COL32(0x27, 0x2c, 0x38, 255), 0};  // (a used one; a plain one)
+static const LGrad kLgKeyIdle = {IM_COL32(0x1b, 0x1e, 0x26, 255), 0, IM_COL32(0x13, 0x15, 0x1b, 255), 0};
+static const ImU32 kLvKeyEdge = IM_COL32(0xaa, 0xb3, 0xc5, 255), kLvKeyEdgeIdle = IM_COL32(0x3d, 0x44, 0x52, 255);
+// text centred at a point, made smaller to fit `room`
+static void lv_text(const LView &v, float x, float y, float size, float room, ImU32 col, const char *t, bool bold) {
+    ImFont *f = ImGui::GetFont();
+    float fs = size * v.s, w = f->CalcTextSizeA(fs, FLT_MAX, 0, t).x;
+    if (w > room * v.s) fs *= room * v.s / w, w = room * v.s;
+    ImVec2 c = lv_p(v, x, y);
+    ov_text(v.dl, f, fs, ImVec2(c.x - w * 0.5f, c.y - fs * 0.5f), col, t, 0, bold);
+}
+static LView lv_kb_view(const LView &v) {
+    LView k = v;
+    k.s *= KB_K, k.tx = -164, k.ty = -248.5f, k.lw = 1 / KB_K;
+    return k;
+}
+template <class On, class Used> static void lv_keyboard(LView v0, On on, Used used, const std::vector<LKey> &keys, ImVec2 num_label) {
+    lv_halo(v0, 500, 195, 215, 130);
+    LView v = lv_kb_view(v0);
+    lv_grect(v, 655, 339, 609, 221, 15, kLgShell, kLvEdge, 2.8f);
+    v.dl->AddRectFilled(lv_p(v, 662, 346), lv_p(v, 1257, 553), kLvWell, 10 * v.s);
+    v.dl->AddRect(lv_p(v, 662, 346), lv_p(v, 1257, 553), kLvWellEdge, 10 * v.s, 0, 1.5f * v.s);
+    bool num = false;
+    for (int pass = 0; pass < 2; pass++)  // (the lit ones last: their outline over the others')
+        for (const LKey &k : keys) {
+            bool o = k.sc && on(LK_BASE + k.sc);
+            if (o != (pass == 1)) continue;
+            lv_grect(v, k.x, k.y, k.w, k.h, 6, k.used ? kLgKey : kLgKeyIdle, k.used ? kLvKeyEdge : kLvKeyEdgeIdle, k.used ? 2 : 1.5f, o);
+            if (!k.used) continue;
+            num |= k.loose && lv_is_numpad(k.sc);
+            ImU32 col = o ? IM_COL32_WHITE : IM_COL32(0xf0, 0xf2, 0xf7, 255);
+            float cx = k.x + k.w / 2, cy = k.y + k.h / 2, z = k.h / (KB_PITCH - 3);
+            if (lv_is_arrow(k.sc)) {
+                static const float dir[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};  // (right, left, down, up: their scancodes' order)
+                float dx = dir[k.sc - SDL_SCANCODE_RIGHT][0] * 6 * z, dy = dir[k.sc - SDL_SCANCODE_RIGHT][1] * 6 * z;
+                ImVec2 tip = lv_p(v, cx + dx, cy + dy);
+                v.dl->AddLine(lv_p(v, cx - dx, cy - dy), tip, col, 2.4f * v.s);
+                ImVec2 head[3] = {lv_p(v, cx + dx * 0.15f - dy * 0.85f, cy + dy * 0.15f + dx * 0.85f), tip,
+                                  lv_p(v, cx + dx * 0.15f + dy * 0.85f, cy + dy * 0.15f - dx * 0.85f)};
+                v.dl->AddPolyline(head, 3, col, 0, 2.4f * v.s);
+            } else {
+                const char *t = lv_key_name(k.sc);
+                lv_text(v, cx, cy, (strlen(t) > 1 ? 14 : 19) * z, k.w - 6, col, t, o);
+            }
+        }
+    if (num) lv_text(v, num_label.x, num_label.y, 15, 200, IM_COL32(0x8b, 0x92, 0xa1, 255), "Num", false);
+    // the mouse: its side buttons, body (moved: its outline in gold), buttons and wheel
+    LView m = v;
+    ImVec2 c = lv_p(v, 1162, 712);
+    m.ox = c.x, m.oy = c.y, m.s *= 0.96f, m.tx = -1182, m.ty = -516;
+    auto part = [&](int code, auto draw) {
+        bool u = used(LK_BASE + code);
+        draw(u ? kLgKey : kLgKeyIdle, u ? kLvKeyEdge : IM_COL32(0x6b, 0x73, 0x84, 255), on(LK_BASE + code));
+    };
+    part(BIND_MOUSE_X2, [&](const LGrad &g, ImU32 e, bool o) { lv_grect(m, 1110, 478, 12, 34, 4, g, e, 1.8f, o); });
+    part(BIND_MOUSE_X1, [&](const LGrad &g, ImU32 e, bool o) { lv_grect(m, 1110, 518, 12, 34, 4, g, e, 1.8f, o); });
+    const char *body = "M1182 392 C1225 392 1247 420 1248 466 C1249 500 1245 530 1246 560 C1247 610 1222 640 1182 640 C1142 640 "
+                       "1116 612 1116 566 C1116 540 1122 525 1120 496 C1118 440 1130 392 1182 392 Z";
+    lv_gshape(m, body, kLgShell, on(LP_MOUSE_MOVE) ? kLvAccStroke : kLvEdge, 3);
+    part(BIND_MOUSE_LEFT, [&](const LGrad &g, ImU32 e, bool o) {
+        lv_gshape(m, "M1176 398 C1136 399 1124 440 1125 494 C1140 506 1158 510 1176 510 Z", g, e, 2.2f, o); });
+    part(BIND_MOUSE_RIGHT, [&](const LGrad &g, ImU32 e, bool o) {
+        lv_gshape(m, "M1188 398 C1226 400 1242 430 1242 494 C1226 506 1208 510 1188 510 Z", g, e, 2.2f, o); });
+    lv_grect(m, 1172, 424, 20, 52, 10, kLgDsCore, kLvWellEdge, 1.8f);
+    bool wheel = on(LK_BASE + BIND_MOUSE_MIDDLE) || on(LK_BASE + BIND_WHEEL_UP) || on(LK_BASE + BIND_WHEEL_DOWN);
+    lv_grect(m, 1176, 432, 12, 36, 6, kLgKeyIdle, kLvEdge, 1.8f, wheel);
+    for (float y : {441.f, 450.f, 459.f}) m.dl->AddLine(lv_p(m, 1179, y), lv_p(m, 1185, y), wheel ? IM_COL32_WHITE : kLvEdge, 1.6f * m.s);
+    lv_line(m, "M1140 590 C1152 612 1166 620 1182 620 C1198 620 1212 612 1224 590", kLvWellEdge, 1.8f);
+}
+// The keyboard's leader lines, only for what matters most and none across another (owner 2026-12-11): Walk and Run from the
+// walking keys, the mouse moved, its left and right buttons. Empty: no line, its keys light up all the same. cy: the card's.
+static std::vector<ImVec2> lv_kb_leader(int in, float cy, const std::vector<LKey> &keys) {
+    std::vector<ImVec2> p;
+    if (in == LP_MOUSE_MOVE) return {{KB_X(1134), KB_Y(760)}, {KB_X(1074), KB_Y(760)}, {KB_X(1074), cy}, {296, cy}};
+    if (in == LP_MOUSE_TOUCH) return {{KB_X(1133), KB_Y(640)}, {KB_X(1133), KB_Y(576)}, {KB_X(1274), KB_Y(576)}, {KB_X(1274), cy}, {704, cy}};
+    if (in == LP_MOUSE_DRAG) return {{KB_X(1193), KB_Y(640)}, {KB_X(1254), KB_Y(640)}, {KB_X(1254), cy}, {704, cy}};
+    if (in != LP_LSTICK) return p;
+    const LKey *w[4] = {};
+    for (const LKey &k : keys)
+        for (int i = 0; i < 4; i++)
+            if (k.sc && k.sc == g_bind_key[BIND_LS_UP + i]) w[i] = &k;
+    float x0 = 1e9f, x1 = 0, y0 = 1e9f, y1 = 0;
+    const LKey *first = NULL, *top = NULL;
+    for (const LKey *k : w) {
+        if (!k || k->loose != w[0]->loose) return p;
+        x0 = fminf(x0, k->x), x1 = fmaxf(x1, k->x + k->w), y0 = fminf(y0, k->y), y1 = fmaxf(y1, k->y);
+        if (!first || k->x < first->x) first = k;
+        if (!top || k->y < top->y) top = k;
+    }
+    if (x1 - x0 > 3.6f * KB_PITCH || y1 - y0 > 1.5f * KB_PITCH) return p;  // (not side by side: the line would show just one)
+    const float lane = KB_X(645);
+    if (!first->loose) {  // along its row to the left of the keyboard, then to the card
+        for (const LKey &k : keys)
+            if (k.used && !k.loose && k.y == first->y && k.x < first->x) return p;
+        float y = KB_Y(first->y + first->h / 2);
+        return {{KB_X(first->x), y}, {lane, y}, {lane, cy}, {296, cy}};
+    }
+    for (const LKey &k : keys)  // from its top, between the keyboard and the loose keys
+        if (k.loose && (k.y < 610 || (k.y < top->y && k.x < top->x + top->w / 2 && k.x + k.w > top->x + top->w / 2))) return p;
+    float x = KB_X(top->x + top->w / 2), y = KB_Y(601);
+    p = {{x, KB_Y(top->y)}, {x, y}, {lane, y}};
+    if (fabsf(cy - y) > 2) p.push_back(ImVec2(lane, cy));
+    p.push_back(ImVec2(296, cy));
+    return p;
 }
 
 // where a leader line meets each part (SVG units, the whole stage): the mockup's anchors, the others at the part's
@@ -900,14 +1048,6 @@ static ImVec2 lv_anchor(int style, int host) {
         {LP_RSTICK, JC_XR(777), JC_Y(332)}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK, JC_XR(777), JC_Y(332)},
         {SDL_GAMEPAD_BUTTON_NORTH, JC_XR(777), JC_Y(120)}, {SDL_GAMEPAD_BUTTON_EAST, JC_XR(824.5f), JC_Y(165.5f)},
         {SDL_GAMEPAD_BUTTON_SOUTH, JC_XR(777), JC_Y(211.5f)}, {SDL_GAMEPAD_BUTTON_WEST, JC_XR(729.5f), JC_Y(165.5f)}, {-1, 0, 0}};
-    if (style == LS_KEYBOARD) {  // (the drawing translated by (290, 50))
-        ImVec2 a(-1, -1);
-        if (host >= LK_BASE) a = lv_key_anchor(host - LK_BASE);
-        else if (host == LP_MOUSE_MOVE) a = ImVec2(363, 172);
-        else if (host == LP_MOUSE_DRAG) a = lv_key_anchor(BIND_MOUSE_RIGHT);  // (owner 2026-12-08: the line to the right button)
-        else if (host == LP_LSTICK || host == LP_RSTICK) a = lv_key_anchor(g_bind_key[host == LP_LSTICK ? BIND_LS_UP : BIND_RS_UP]);
-        return a.x < 0 ? a : ImVec2(a.x + 290, a.y + 50);
-    }
     const A *t = style == LS_XBOX ? xb : style == LS_DUALSENSE ? ds : jc;
     for (; t->host >= 0; t++)
         if (t->host == host) return ImVec2(t->x, t->y);
@@ -944,20 +1084,28 @@ static int lv_host(int in) {
     }
     return in == LP_TOUCH || in == LP_TOUCH_PRESS ? SDL_GAMEPAD_BUTTON_TOUCHPAD : in >= LP_LSTICK ? in : in >= 0 ? g_bind_pad[in] : -1;
 }
-// a stick's four keys (up, down, left, right) as one label: "W A S D"
+// a stick's four keys (up, down, left, right) as one label: "W A S D", "Num 8 4 5 6", "Arrow keys"
 static const char *lv_stick_keys(bool left) {
     static char buf[2][64];
     char *o = buf[left];
-    int base = left ? BIND_LS_UP : BIND_RS_UP;
-    o[0] = 0;
+    int base = left ? BIND_LS_UP : BIND_RS_UP, pads = 0, arrows = 0;
     static const int order[4] = {0, 2, 1, 3};  // (W A S D)
+    for (int k : order) {
+        const int sc = g_bind_key[base + k];
+        arrows += sc > 0 && lv_is_arrow(sc), pads += sc > 0 && !strncmp(bind_key_label(sc), "Keypad ", 7);
+    }
+    if (arrows == 4) return tr("Arrow keys");
+    snprintf(o, 64, "%s", pads == 4 ? "Num" : "");
     for (int k : order) {
         int sc = g_bind_key[base + k];
         if (!sc) continue;
+        const char *n = bind_key_label(sc);
+        bool pad = !strncmp(n, "Keypad ", 7);
         if (*o) strncat(o, " ", 63 - strlen(o));
-        strncat(o, bind_key_label(sc), 63 - strlen(o));
+        if (pad && pads < 4) strncat(o, "Num ", 63 - strlen(o));
+        strncat(o, pad ? n + 7 : n, 63 - strlen(o));
     }
-    return *o ? o : "(none)";
+    return *o ? o : tr("(none)");
 }
 
 extern "C" int kbprompts_resolved(void);  // runtime/nvn/kbprompts.c (the PROMPTS_* shown now)
@@ -1094,18 +1242,23 @@ extern "C" void controls_layout_page(void) {
     }
     if (hovered >= 0) active = hovered;
     const LAct &act = acts[active];
-    auto lit = [&](int host) {
-        for (int in : act.in) {
+    auto has = [&](const LAct &c, int host) {  // (a card's button, key or stick: that part of the drawing)
+        for (int in : c.in) {
             if (in < 0) continue;
             if (lv_host(in) == host) return true;
             if (style != LS_KEYBOARD) continue;
-            if (in == LP_MOUSE_DRAG && (host == LK_BASE + BIND_MOUSE_RIGHT || host == LP_MOUSE_MOVE)) return true;
+            if (in == LP_MOUSE_DRAG && host == LK_BASE + BIND_MOUSE_RIGHT) return true;
             if ((in == LP_LSTICK || in == LP_RSTICK) && host >= LK_BASE) {  // (the stick's four keys)
                 int base = in == LP_LSTICK ? BIND_LS_UP : BIND_RS_UP;
                 for (int k = 0; k < 4; k++)
                     if (g_bind_key[base + k] && LK_BASE + g_bind_key[base + k] == host) return true;
             }
         }
+        return false;
+    };
+    auto lit = [&](int host) { return has(act, host); };
+    auto used = [&](int host) {
+        for (int i = 0; i < LACT_COUNT; i++) if (!hidden[i] && has(acts[i], host)) return true;
         return false;
     };
 
@@ -1151,11 +1304,14 @@ extern "C" void controls_layout_page(void) {
 
     // ---- the controller
     LView v = {dl, so.x, so.y, s, 0, 0};
+    std::vector<LKey> keys;
+    ImVec2 num_label(0, 0);
+    if (style == LS_KEYBOARD) keys = lv_keys(used, &num_label);
     dl->PushClipRect(ImVec2(so.x - 40 * s, so.y - 40 * s), ImVec2(so.x + sw + 40 * s, so.y + sh + 40 * s), true);
     if (style == LS_XBOX) lv_xbox(v, lit);
     else if (style == LS_DUALSENSE) lv_dualsense(v, lit);
     else if (style == LS_JOYCON) lv_joycon(v, lit);
-    else lv_keyboard(v, lit);
+    else lv_keyboard(v, lit, used, keys, num_label);
     dl->PopClipRect();
 
     // ---- the leader lines: from the button across to a lane, then along to the card (lanes kept apart so the lines don't cross: owner's mockup look)
@@ -1167,6 +1323,7 @@ extern "C" void controls_layout_page(void) {
         for (int i = 0; i < LACT_COUNT; i++) {
             if (hidden[i]) continue;
             const LAct &c = acts[i];
+            if (style == LS_KEYBOARD) { lines[i] = lv_kb_leader(c.in[0], c.top / 100 * 410, keys); continue; }
             int h = lv_host(c.in[0]);
             ImVec2 an = h >= 0 ? lv_anchor(style, h) : ImVec2(-1, -1);
             if (an.x < 0 && c.in[1] >= 0 && (h = lv_host(c.in[1])) >= 0) an = lv_anchor(style, h);  // (the gyro: the touchpad)
@@ -1176,7 +1333,7 @@ extern "C" void controls_layout_page(void) {
             dashed[i] = h == PADB_LTRIGGER || h == PADB_RTRIGGER;
             float cy = c.top / 100 * 410, ex = c.left ? 296 : 704;
             lines[i].push_back(an);
-            if (style != LS_KEYBOARD && !c.left) {  // (not across another button: it looked like that one's line)
+            if (!c.left) {  // (not across another button: it looked like that one's line)
                 if (h == SDL_GAMEPAD_BUTTON_START && style != LS_DUALSENSE && cy < an.y)
                     lines[i][0].y = an.y -= style == LS_XBOX ? 16.5f * XB_K : 16 * JC_K;
                 if ((h == SDL_GAMEPAD_BUTTON_START && cy < an.y) || ((h == LP_RSTICK || h == SDL_GAMEPAD_BUTTON_RIGHT_STICK) && cy > an.y)) {
@@ -1343,7 +1500,7 @@ extern "C" void controls_layout_page(void) {
             int h = lv_host(in);
             if (style == LS_KEYBOARD)
                 btns += in == LP_LSTICK || in == LP_RSTICK ? lv_stick_keys(in == LP_LSTICK) : in == LP_MOUSE_MOVE ? tr("Mouse")
-                      : in == LP_MOUSE_DRAG ? tr("Right button + mouse") : h < LK_BASE ? tr("(none)") : bind_key_label(h - LK_BASE);
+                      : in == LP_MOUSE_DRAG ? tr("Right button + mouse") : h < LK_BASE ? tr("(none)") : !strcmp(bind_key_label(h - LK_BASE), "Return") ? tr("Enter") : bind_key_label(h - LK_BASE);
             else
                 btns += in == LP_LSTICK ? tr("Left stick") : in == LP_RSTICK ? tr("Right stick") : in == LP_GYRO ? tr("Gyro") : in == LP_TOUCH ? tr("Touchpad") : in == LP_TOUCH_PRESS ? tr("Touchpad press") : h < 0 ? tr("(none)") : tr(bind_pad_label(h, fam));
         }
