@@ -266,7 +266,7 @@ MetalFX. ||| MetalFX.
 Smooths jagged edges. ||| Suaviza bordas serrilhadas.
 Off (the default). FXAA or SMAA for smoother edges. ||| Desligado (o padrão). FXAA ou SMAA para bordas mais suaves.
 Draws fewer pixels and rebuilds a sharp picture from them, for more FPS. ||| Desenha menos pixels e reconstrói uma imagem nítida a partir deles, para mais FPS.
-Off on a fast PC (the default). NVIDIA DLSS on an RTX card, or AMD FSR, when you need more FPS. ||| Desligado num PC rápido (o padrão). NVIDIA DLSS numa placa RTX, ou AMD FSR, quando precisar de mais FPS.
+Off on a fast PC (the default). When you need more FPS: AMD FSR 1 for a sharper picture, Mitchell-Netravali for a softer one. ||| Desligado em um PC rápido (o padrão). Quando precisar de mais FPS: AMD FSR 1 para uma imagem mais nítida, Mitchell-Netravali para uma mais suave.
 Adds a made-up frame between each two real ones, for smoother motion. ||| Acrescenta um quadro criado entre cada dois reais, para um movimento mais suave.
 Off (the default). Only with a 120 Hz or faster screen, at 60 FPS. ||| Desligado (o padrão). Só com uma tela de 120 Hz ou mais, a 60 FPS.
 Shortens the delay between pressing a button and seeing it (NVIDIA cards). ||| Diminui o atraso entre apertar um botão e ver o resultado (placas NVIDIA).

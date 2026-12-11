@@ -44,7 +44,7 @@ left page, and the right page shows the game itself and what the selected option
 
 - **Display**: windowed, borderless or exclusive fullscreen, display resolution, VSync (the game always runs as docked
   to a TV: the mode its cursor, the mouse and the touchpad are made for)
-- **Graphics**: internal resolution, anti-aliasing, upscaling (AMD FSR 1), texture filtering and detail, shadow
+- **Graphics**: internal resolution, anti-aliasing, upscaling (AMD FSR 1 or Mitchell-Netravali), texture filtering and detail, shadow
   quality, smooth gradients
 - **Performance**, **Overlay** (FPS counter, performance overlay), **Audio**, **Controls**, **Language**, **Updates**
 

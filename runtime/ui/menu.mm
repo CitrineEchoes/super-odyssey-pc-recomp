@@ -1625,18 +1625,19 @@ static void tab_graphics(void) {
                "(MSAA isn't offered: the game lights its scene in several full-screen passes after the geometry, where "
                "MSAA has nothing to work on - a higher internal resolution, 2x and up, is the supersampling that works.)");
 #ifndef __APPLE__  // (macOS: MetalFX, above)
-    {  // (Off / AMD FSR 1: the temporal upscalers and frame generation need the game's camera, which this port doesn't
+    {  // (Off / AMD FSR 1 / Mitchell-Netravali: the temporal upscalers and frame generation need the game's camera, which this port doesn't
         // hand over - settings.c keeps them off)
         opt_section("Upscaling");
-        static const char *methods[] = {"Off", "AMD FSR 1"};
-        int m = g_settings.upscaler == UPSCALE_FSR1 ? 1 : 0;
+        static const char *methods[] = {"Off", "AMD FSR 1", "Mitchell-Netravali"};
+        int m = g_settings.upscaler == UPSCALE_FSR1 ? 1 : g_settings.upscaler == UPSCALE_MITCHELL ? 2 : 0;
         opt_next_dropdown();
-        if (opt_choice("Upscale method", &m, methods, 2, 0,
+        if (opt_choice("Upscale method", &m, methods, 3, 0,
                        "How the picture is upscaled to the window. Off: the game renders plainly at the internal "
                        "resolution and is scaled with plain bilinear filtering. AMD FSR 1: edge-aware upscaling and "
-                       "sharpening of each frame - set Internal resolution below your screen's (75% for example); at your "
+                       "sharpening of each frame. Mitchell-Netravali: a smooth bicubic filter, softer and without added "
+                       "sharpening. For either, set Internal resolution below your screen's (75% for example); at your "
                        "screen's resolution there is nothing to scale. Changes during play.", false))
-            g_settings.upscaler = m == 1 ? UPSCALE_FSR1 : UPSCALE_BILINEAR;
+            g_settings.upscaler = m == 1 ? UPSCALE_FSR1 : m == 2 ? UPSCALE_MITCHELL : UPSCALE_BILINEAR;
         if (g_settings.upscaler == UPSCALE_FSR1) {
             float amount = (float)g_settings.fsr1_sharpness;
             if (opt_slider("Sharpness", &amount, 0, 100, 10, 90, "%g%%", "FSR 1 RCAS sharpening. 0% bypasses the pass."))
@@ -3044,7 +3045,8 @@ static void draw_performance(void) {
         if (s.cpu_name && *s.cpu_name) ImGui::TextColored(white, "%s", s.cpu_name);
     }
     if (g_settings.overlay_render) {
-        const char *up = g_settings.res_mode == RES_MATCH ? "Off" : g_settings.upscaler == UPSCALE_FSR1 ? "FSR 1" : "Bilinear";
+        const char *up = g_settings.res_mode == RES_MATCH ? "Off" : g_settings.upscaler == UPSCALE_FSR1 ? "FSR 1" :
+                         g_settings.upscaler == UPSCALE_MITCHELL ? "Mitchell" : "Bilinear";
         const char *aa = g_settings.antialias == AA_SMAA ? "SMAA" : g_settings.antialias == AA_FXAA ? "FXAA" : "Off";
 #ifndef __APPLE__  // (temporal upscaling: Windows, and FSR 2 on Linux)
         char name[48];

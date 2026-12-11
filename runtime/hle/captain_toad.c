@@ -1091,7 +1091,7 @@ void ct_settings(void) {  // (also after the menu's Restore defaults)
     g_settings.frame_gen = FG_OFF;
     g_settings.ambient_occlusion = 0;      // (the same camera)
 #ifndef __APPLE__
-    if (g_settings.upscaler != UPSCALE_FSR1) g_settings.upscaler = UPSCALE_BILINEAR;
+    if (g_settings.upscaler != UPSCALE_FSR1 && g_settings.upscaler != UPSCALE_MITCHELL) g_settings.upscaler = UPSCALE_BILINEAR;
 #endif
     g_settings.bloom_quality = 0;
     g_settings.motion_blur = true;

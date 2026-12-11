@@ -5,7 +5,8 @@
 
 enum { RES_MATCH = 0, /* 1..8 = 1x..8x */ RES_DYNAMIC = 9, RES_Q75 = 10, RES_Q25 = 11, RES_Q50 = 12, RES_1440 = 13,
        RES_DISPLAY = 14 /* 100%: the window's own pixels, no floor at the Switch's 900 lines */ };
-enum { UPSCALE_BILINEAR = 0, UPSCALE_METALFX = 1 /* macOS */, UPSCALE_FSR1 = 2 /* Windows: AMD FSR 1 */ };
+enum { UPSCALE_BILINEAR = 0, UPSCALE_METALFX = 1 /* macOS */, UPSCALE_FSR1 = 2 /* Windows, Linux: AMD FSR 1 */,
+       UPSCALE_MITCHELL = 3 /* Windows, Linux: the Mitchell-Netravali bicubic filter (nvn/vulkan/shaders.c) */ };
 #ifdef __APPLE__
 #define UPSCALE_SHARP UPSCALE_METALFX  // each OS's non-bilinear upscaler (the default)
 #else
@@ -79,7 +80,7 @@ typedef struct {
     int vsync;           // VSYNC_*: how frames reach the screen
     int monitor;         // 0: current display; 1..N: SDL's current display enumeration
     int res_mode;        // RES_MATCH, 1..4 (N x the Switch's 1080p), RES_DYNAMIC, RES_Q75/50/25 (share of the display)
-    int upscaler;        // UPSCALE_*: how a lower internal resolution reaches the window (MetalFX: macOS, FSR 1: Windows)
+    int upscaler;        // UPSCALE_*: how a lower internal resolution reaches the window (MetalFX: macOS; FSR 1, Mitchell: Windows, Linux)
     int antialias;       // AA_*: anti-aliasing of the game image before it is scaled to the window
     int dlss_mode, dlss_preset;  // Windows NVIDIA modes and model hints, applied during play
     bool temporal_off;   // the menu's Upscale method: Off (the default) - no temporal upscaler, whatever the modes below

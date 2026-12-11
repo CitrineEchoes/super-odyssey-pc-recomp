@@ -27,7 +27,7 @@ static const OptionNote k_option_notes[] = {
     {"Spatial upscaler", "How a lower resolution is stretched to the window.", "MetalFX."},
     {"Anti-aliasing", "Smooths jagged edges.", "Off (the default). FXAA or SMAA for smoother edges."},
     {"Upscale method", "Draws fewer pixels and rebuilds a sharp picture from them, for more FPS.",
-     "Off on a fast PC (the default). NVIDIA DLSS on an RTX card, or AMD FSR, when you need more FPS."},
+     "Off on a fast PC (the default). When you need more FPS: AMD FSR 1 for a sharper picture, Mitchell-Netravali for a softer one."},
     {"Frame generation", "Adds a made-up frame between each two real ones, for smoother motion.",
      "Off (the default). Only with a 120 Hz or faster screen, at 60 FPS."},
     {"Low latency (NVIDIA Reflex)", "Shortens the delay between pressing a button and seeing it (NVIDIA cards).",

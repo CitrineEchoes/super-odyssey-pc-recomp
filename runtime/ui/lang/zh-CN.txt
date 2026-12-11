@@ -266,7 +266,7 @@ MetalFX. ||| MetalFX。
 Smooths jagged edges. ||| 平滑锯齿边缘。
 Off (the default). FXAA or SMAA for smoother edges. ||| 关（默认）。需要更平滑的边缘时用 FXAA 或 SMAA。
 Draws fewer pixels and rebuilds a sharp picture from them, for more FPS. ||| 绘制更少的像素并由此重建清晰的画面，以获得更高 FPS。
-Off on a fast PC (the default). NVIDIA DLSS on an RTX card, or AMD FSR, when you need more FPS. ||| 快速 PC 上关闭（默认）。需要更高 FPS 时，RTX 显卡用 NVIDIA DLSS，或用 AMD FSR。
+Off on a fast PC (the default). When you need more FPS: AMD FSR 1 for a sharper picture, Mitchell-Netravali for a softer one. ||| 高性能电脑请关闭（默认）。需要更高 FPS 时：想要更清晰的画面用 AMD FSR 1，想要更柔和的画面用 Mitchell-Netravali。
 Adds a made-up frame between each two real ones, for smoother motion. ||| 在每两帧真实画面之间插入一帧生成画面，使动作更流畅。
 Off (the default). Only with a 120 Hz or faster screen, at 60 FPS. ||| 关（默认）。仅限 120 Hz 或更快的屏幕，且帧率为 60 FPS。
 Shortens the delay between pressing a button and seeing it (NVIDIA cards). ||| 缩短按下按键到看到效果的延迟（NVIDIA 显卡）。

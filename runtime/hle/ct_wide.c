@@ -32,11 +32,28 @@ static float lay_x(float k) { return k > 1 ? k : 1; }
 static float lay_y(float k) { return k < 1 ? 1 / k : 1; }
 
 // ---- the camera
+// The game has two views, each with its projection: the picture's and the cursor's (al::calcWorldPosFromScreenPosSub,
+// what it points at). The second, with no camera of its own, takes the first one's field of view as it is now
+// (al::CameraPoseUpdater::exeDeactive): the taller one already. Made taller again, the cursor touched things further from
+// the middle than it was drawn (16:10, owner 2026-12-10): so a field of view just given to another projection stays.
+static struct { uint64_t of; float fovy; } taller[4];
+static float taller_fovy(uint64_t of, float fovy, float k) {
+    int at = -1;
+    bool copied = false;
+    for (int i = 0; i < 4; i++) {
+        if (taller[i].of == of) at = i;
+        else if (taller[i].of && fabsf(taller[i].fovy - fovy) < 1e-5f) copied = true;
+    }
+    if (copied) return fovy;
+    if (at < 0) { static int next; at = next++ % 4; }
+    taller[at].of = of;
+    return taller[at].fovy = 2 * atanf(tanf(fovy / 2) / k);
+}
 void ct_wide_projection(Cpu *c, GuestFn original) {  // PerspectiveProjection::set(near, far, fovy, aspect)
     float k = now, *fovy = (float *)&c->v[2], *aspect = (float *)&c->v[3];
     if (k != 1 && fabsf(*aspect - 16.0f / 9) < 0.08f && *fovy > 0.01f && *fovy < 3.0f) {
         *aspect *= k;
-        if (k < 1) *fovy = 2 * atanf(tanf(*fovy / 2) / k);
+        if (k < 1) *fovy = taller_fovy(c->x[0], *fovy, k);
     }
     original(c);
 }
@@ -154,6 +171,7 @@ static void player_id_icon(Cpu *c) { edge_control(c, 1); }
 
 void ct_wide_boot(void) {
     ninfos = 0;
+    memset(taller, 0, sizeof taller);
     static const char *const en[2] = {"_ZN13GuideFrameOut7controlEv", "_ZN12PlayerIDIcon7controlEv"};
     static const HostFn ef[2] = {guide_frame_out, player_id_icon};
     for (int i = 0; i < 2; i++) {

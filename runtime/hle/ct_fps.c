@@ -340,6 +340,27 @@ static void picture_calculate(Cpu *c) {  // nn::ui2d::Picture::Calculate: the cu
     }
     original_picture(c);
 }
+// The title's version ("Ver. 1.4.2": TitleLogo's TxtVer., a text box): as high as the counters beside it (hud_shift),
+// and the copyright line (TxtNintendo) down to the bottom (owner 2026-12-10). The text boxes have two Calculates, the second for the fonts that scale.
+static GuestFn original_text[2];
+static void text_calculate(Cpu *c, int which) {
+    extern float ct_wide_shape(void);
+    uint64_t self = c->x[0];
+    static _Thread_local bool moved;  // (the second runs the first)
+    const char *name = ptr_ok(self, 0xC8) ? (const char *)(uintptr_t)(self + 0xB0) : "";
+    const bool version = !strcmp(name, "TxtVer.");
+    // (TxtNintendo: the staff roll has one too, in the middle)
+    if (moved || (!version && (strcmp(name, "TxtNintendo") || GF(self + 0x30)[1] > -300))) { original_text[which](c); return; }
+    float *at = GF(self + 0x30), y = at[1], k = ct_wide_shape();
+    if (k < 1) at[1] = version ? y + (360 / k - 360) : y - (360 / k - 360);
+    *(uint8_t *)(uintptr_t)(self + 0x58) |= 0x10;
+    moved = true;
+    original_text[which](c);
+    moved = false;
+    at[1] = y;
+}
+static void text_calculate_0(Cpu *c) { text_calculate(c, 0); }
+static void text_calculate_1(Cpu *c) { text_calculate(c, 1); }
 static void book_calculate(Cpu *c) {
     extern float ct_wide_shape(void);
     static struct { uint64_t pane; uint32_t tick; float prev, curr; } book;  // (pane: 0 until one is seen parked)
@@ -479,6 +500,10 @@ void ct_fps_boot(void) {
     else LOG("[ct] frame rate: the transitions' masks stay at 60 a second\n");
     uint64_t pic = loader_find_symbol("_ZN2nn4ui2d7Picture9CalculateERNS0_8DrawInfoERNS0_4Pane16CalculateContextEb");
     if (pic && (original_picture = dispatch_lookup(pic))) hle_override(pic, picture_calculate, "Captain Toad picture shape: the curtain's pictures");
+    uint64_t t0 = loader_find_symbol("_ZN2nn4ui2d7TextBox9CalculateERNS0_8DrawInfoERNS0_4Pane16CalculateContextEb");
+    uint64_t t1 = loader_find_symbol("_ZN3eui21ScalableFontTextBoxEx9CalculateERN2nn4ui2d8DrawInfoERNS2_4Pane16CalculateContextEb");
+    if (t0 && (original_text[0] = dispatch_lookup(t0))) hle_override(t0, text_calculate_0, "Captain Toad picture shape: the title's version and copyright");
+    if (t1 && (original_text[1] = dispatch_lookup(t1))) hle_override(t1, text_calculate_1, "Captain Toad picture shape: the title's version and copyright");
     uint64_t b = loader_find_symbol("_ZN2nn4ui2d4Pane9CalculateERNS0_8DrawInfoERNS1_16CalculateContextEb");
     if (b && (original_pane = dispatch_lookup(b))) hle_override(b, book_calculate, "Captain Toad picture shape: the layouts that slide");
     hooks_ok = ok;

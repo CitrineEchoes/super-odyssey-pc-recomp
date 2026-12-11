@@ -946,6 +946,32 @@ static const char *builtin_src(const char *name, int *stage) {
                "  o = vec4(textureLod(src, fu, 0.0).rgb, 1);\n"
                "}\n";
     }
+    // The Mitchell-Netravali filter (B = C = 1/3; "Reconstruction Filters in Computer Graphics", 1988): a bicubic upscale,
+    // each pixel the weighted 4 x 4 around it - smooth, without FSR 1's edge search or sharpening. The push constants are
+    // EASU's: a.xy = input / output size, a.zw = the first pixel's place, b.xy = the input's size. The weights add up to 1.
+    if (!strcmp(name, "mitchell.frag")) {
+        *stage = STAGE_FRAGMENT;
+        return "#version 450\n"
+               "layout(set = 0, binding = 0) uniform sampler2D t;\n"
+               "layout(push_constant) uniform P { vec4 a; vec4 b; } pc;\n"
+               "layout(location = 0) out vec4 o;\n"
+               "vec4 weights(float f) {\n"  // (of the pixels at -1, 0, 1, 2; f: from 0 towards 1)
+               "  vec2 n = vec2(f, 1.0 - f), d = vec2(1.0 + f, 2.0 - f);\n"
+               "  vec2 wn = (7.0 * n * n * n - 12.0 * n * n + 16.0 / 3.0) / 6.0;\n"
+               "  vec2 wd = (-7.0 / 3.0 * d * d * d + 12.0 * d * d - 20.0 * d + 32.0 / 3.0) / 6.0;\n"
+               "  return vec4(wd.x, wn.x, wn.y, wd.y);\n"
+               "}\n"
+               "void main() {\n"
+               "  vec2 p = floor(gl_FragCoord.xy) * pc.a.xy + pc.a.zw, f = fract(p);\n"
+               "  ivec2 ip = ivec2(floor(p)), hi = ivec2(pc.b.xy) - 1;\n"
+               "  vec4 wx = weights(f.x), wy = weights(f.y);\n"
+               "  vec3 c = vec3(0.0);\n"
+               "  for (int y = 0; y < 4; y++)\n"
+               "    for (int x = 0; x < 4; x++)\n"
+               "      c += wx[x] * wy[y] * texelFetch(t, clamp(ip + ivec2(x - 1, y - 1), ivec2(0), hi), 0).rgb;\n"
+               "  o = vec4(max(c, vec3(0.0)), 1.0);\n"
+               "}\n";
+    }
     // FSR 1 RCAS: contrast-adaptive sharpening of the EASU output (same size). a.x = sharpness (exp2(-stops)),
     // b.xy = image size. The lobe is limited so the result stays inside the neighbours' range; noise is damped.
     if (!strcmp(name, "rcas.frag") || !strcmp(name, "dlss_rcas.frag")) {

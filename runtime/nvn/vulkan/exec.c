@@ -11751,7 +11751,7 @@ static VkImageView raw_view(TexBackend *b) {
 
 // ---- post passes (Video tab "Anti-aliasing" / "Upscaler"): SMAA 1x at the game image's size, then AMD FSR 1 (EASU
 // upscale to the image's size in the window, RCAS sharpen) when it is smaller than its place in the window, as
-// metal.m does with MetalFX. Each pass: a fullscreen triangle into an RGBA8 image (gamma-encoded, like the input);
+// metal.m does with MetalFX; or the Mitchell-Netravali filter in FSR 1's place, one pass (owner 2026-12-10). Each pass: a fullscreen triangle into an RGBA8 image (gamma-encoded, like the input);
 // up to three inputs (bindings 0-2), sampled linear / clamp.
 static VkPipelineLayout post_layout;
 static VkDescriptorSetLayout post_set_layout;
@@ -11855,7 +11855,7 @@ static void hud_flush(VkCommandBuffer cb, NvnTexture *t) {
 
 static void prewarm_post_pipelines(void) {
     static const char *const filters[] = {
-        "smaa_edge.frag", "smaa_weight.frag", "smaa_blend.frag", "easu.frag", "rcas.frag",
+        "smaa_edge.frag", "smaa_weight.frag", "smaa_blend.frag", "easu.frag", "rcas.frag", "mitchell.frag",
 #ifdef _WIN32
         "cas.frag",
         "dlss_rcas.frag",
@@ -11999,9 +11999,10 @@ static VkImageView post_process(VkCommandBuffer cb, TexBackend *b, double ow_d, 
         return dlss;
     }
 #endif
-    bool fsr = g_settings.upscaler == UPSCALE_FSR1 && (ow > b->width + 1 || oh > b->height + 1);  // (an upscale only)
+    bool larger = ow > b->width + 1 || oh > b->height + 1;  // (an upscale only)
+    bool fsr = larger && g_settings.upscaler == UPSCALE_FSR1, mitchell = larger && g_settings.upscaler == UPSCALE_MITCHELL;
     bool fxaa = g_settings.antialias == AA_FXAA;
-    if (!smaa && !fsr && !fxaa) return v;
+    if (!smaa && !fsr && !mitchell && !fxaa) return v;
     extern void vk_frame_suspend(void);
     extern void vk_frame_resume(void);
     vk_frame_suspend();
@@ -12039,14 +12040,23 @@ static VkImageView post_process(VkCommandBuffer cb, TexBackend *b, double ow_d, 
             v = post_view(r);
         }
     }
+    if (mitchell) {
+        float iw = (float)b->width, ih = (float)b->height;
+        TexBackend *e = post_image(3, ow, oh);  // (EASU's image: only one of them runs)
+        float pe[8] = {iw / ow, ih / oh, 0.5f * iw / ow - 0.5f, 0.5f * ih / oh - 0.5f, iw, ih};
+        VkImageView ei[3] = {v};
+        post_pass(cb, "mitchell.frag", ei, 1, e, pe, false);
+        v = post_view(e);
+    }
     vk_full_barrier(cb);
     vk_frame_resume();
     {
         static uint32_t piw, pih, pow_, poh;
-        static int psm = -1, pfs = -1;
-        if (b->width != piw || b->height != pih || ow != pow_ || oh != poh || smaa != psm || fsr != pfs)
-            LOG("[post] %ux%u%s%s -> %ux%u\n", b->width, b->height, smaa ? " smaa" : "", fsr ? " fsr1" : "", ow, oh);
-        piw = b->width; pih = b->height; pow_ = ow; poh = oh; psm = smaa; pfs = fsr;
+        static int psm = -1, pup = -1, up;
+        up = fsr ? 1 : mitchell ? 2 : 0;
+        if (b->width != piw || b->height != pih || ow != pow_ || oh != poh || smaa != psm || up != pup)
+            LOG("[post] %ux%u%s%s -> %ux%u\n", b->width, b->height, smaa ? " smaa" : "", fsr ? " fsr1" : mitchell ? " mitchell" : "", ow, oh);
+        piw = b->width; pih = b->height; pow_ = ow; poh = oh; psm = smaa; pup = up;
     }
     return v;
 }
