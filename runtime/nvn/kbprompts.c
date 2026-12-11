@@ -2012,8 +2012,14 @@ static bool mode_pic(const char *pn, int style, const uint8_t *blocks, uint32_t 
         for (int p = 0; p < players && ok; p++) {
             if (styles[p] == STYLE_GAME) continue;
             const KPic *kp = console_kpic(styles[p], false);
-            ok = kp && kenney_layers(kp, W, H, (cx[p] - half_w) * f, (cy - half_h) * f, (cx[p] + half_w) * f, (cy + half_h) * f, 0, A, L);
-            for (size_t i = 0; i < n && ok; i++) c[i] = fmaxf(c[i], A[i]);
+            // (worked out in the icon's own box, not in the whole card: 10 times less)
+            int bw = (int)(2 * half_w) * (int)f, bh = (int)(2 * half_h) * (int)f, bx = (cx[p] - (int)half_w) * (int)f, by = (int)(cy - half_h) * (int)f;
+            ok = kp && bx >= 0 && by >= 0 && bx + bw <= W && by + bh <= H && kenney_layers(kp, bw, bh, 0, 0, bw, bh, 0, A, L);
+            for (int y = 0; y < bh && ok; y++)
+                for (int x = 0; x < bw; x++) {
+                    float *o = &c[(size_t)(by + y) * W + bx + x];
+                    *o = fmaxf(*o, A[y * bw + x]);
+                }
         }
         pthread_mutex_unlock(&g_build_lock);
     }
@@ -2039,14 +2045,33 @@ uint32_t kbprompts_scale(int which, uint32_t window_h) {
     uint32_t f = (window_h + 719) / 720;  // (the game's layouts are 720 lines tall, these pictures a texel a line)
     return f < 1 ? 1 : f > 4 ? 4 : f;
 }
+// The last drawing of each picture is kept (owner 2026-12-11): the game uploads its layouts' pictures again every time a
+// book opens or closes, and drawing the two players' cards took 80 ms of the render thread each - two frozen frames.
+static struct { uint8_t *px; uint32_t gen, f; } g_scaled[NPICS];
+static pthread_mutex_t g_scaled_lock = PTHREAD_MUTEX_INITIALIZER;
 bool kbprompts_draw_scaled(int which, const uint8_t *blocks, uint32_t wb, uint32_t hb, uint32_t f, uint8_t *out) {
-    int k = which - 2, style = (int)(kbprompts_generation() & 3);
+    uint32_t gen = kbprompts_generation();
+    int k = which - 2, style = (int)(gen & 3);
     if (k < 0 || k >= NPICS || wb != pics.wb[k] || hb != pics.hb[k] || style == STYLE_GAME) return false;
+    size_t size = (size_t)wb * hb * pics.bpb[k] * f * f;
+    pthread_mutex_lock(&g_scaled_lock);
+    bool kept = g_scaled[k].px && g_scaled[k].gen == gen && g_scaled[k].f == f;
+    if (kept) memcpy(out, g_scaled[k].px, size);
+    pthread_mutex_unlock(&g_scaled_lock);
+    if (kept) return true;
     bool ok = k_pics[k].slot == SLOT_PAD_PIC && pics.bpb[k] == 16 ? pad_pic(k_pics[k].name, style, blocks, wb, hb, f, out) :
               k_pics[k].slot == SLOT_CONSOLE_PIC && pics.bpb[k] == 8 ? console_pic(style, wb, hb, f, out) :
               k_pics[k].slot == SLOT_MODE_PIC && pics.bpb[k] == 16 ? mode_pic(k_pics[k].name, style, blocks, wb, hb, f, out) : false;
     if (ok) LOG("[prompts] %s: %s icon drawn (%ux)\n", k_pics[k].name, style == STYLE_KEYBOARD ? "keyboard" :
                 style == STYLE_XBOX ? "Xbox" : "PlayStation", f);
+    uint8_t *px = ok ? malloc(size) : NULL;
+    if (px) {
+        memcpy(px, out, size);
+        pthread_mutex_lock(&g_scaled_lock);
+        free(g_scaled[k].px);
+        g_scaled[k].px = px, g_scaled[k].gen = gen, g_scaled[k].f = f;
+        pthread_mutex_unlock(&g_scaled_lock);
+    }
     return ok;
 }
 
