@@ -919,7 +919,8 @@ static void load_fonts(void) {
     static ImVector<ImWchar> xranges;
     static char xfont[600];
     xranges.clear(), xfont[0] = 0;  // (again: the language changed)
-    if (const char *all = strcmp(i18n_lang(), "pt-BR") ? i18n_all_text() : NULL) {  // (Portuguese: Latin-1, already in the fonts)
+    const bool cjk = !strcmp(i18n_lang(), "ko") || !strcmp(i18n_lang(), "zh-CN") || !strcmp(i18n_lang(), "ja");
+    if (const char *all = cjk ? i18n_all_text() : NULL) {  // (the others: Latin-1, already in the fonts)
         ImFontGlyphRangesBuilder b;
         b.AddRanges(io.Fonts->GetGlyphRangesDefault());
         b.AddText(all);
@@ -940,6 +941,15 @@ static void load_fonts(void) {
             cands[nc++] = steam2;
             cands[nc++] = "/usr/share/fonts/noto/NotoSansCJK-Regular.ttc";
             cands[nc++] = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
+        } else if (!strcmp(i18n_lang(), "ja")) {  // (Noto Sans CJK's first face is the Japanese one)
+            cands[nc++] = "C:/Windows/Fonts/meiryo.ttc";
+            cands[nc++] = "C:/Windows/Fonts/YuGothM.ttc";
+            cands[nc++] = "C:/Windows/Fonts/msgothic.ttc";
+            cands[nc++] = "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc";
+            cands[nc++] = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
+            cands[nc++] = "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc";
+            cands[nc++] = steam1;
+            cands[nc++] = steam2;
         } else {
             cands[nc++] = "C:/Windows/Fonts/malgun.ttf";
             cands[nc++] = steam1;
@@ -1048,9 +1058,8 @@ static void drain_events(ImGuiIO &io) {
 static void header(const char *t) {
     t = tr(t);
     char up[96];
-    int i = 0;
-    for (; t[i] && i < (int)sizeof up - 1; i++) up[i] = (char)toupper((unsigned char)t[i]);
-    up[i] = 0;
+    snprintf(up, sizeof up, "%s", t);
+    tr_upper(up);
     ImGui::Dummy(ImVec2(0, 4));
     ImGui::TextColored(kTextDimV, "%s", up);
     ImGui::Separator();
@@ -1914,11 +1923,10 @@ static void camera_speed(const char *label, int *value) {
 static void tab_language(void) {
     opt_begin("##language", ImGui::GetFontSize() / 34);
     opt_section("Menu language");
-    // the same list as the game's language (names in English, so they show in any menu language); only Korean and
-    // Brazilian Portuguese have a translation (runtime/ui/lang/): the others show the menu in English. Until one is
-    // picked: the language the menu shows now (the game's when there's a translation for it, else English).
-    // (owner 2026-12-06: only the languages with a translation - the others come at the end of the port)
-    static const char *const has_tr[] = {"en-US", "ko", "zh-CN", "pt-BR"};
+    // the languages with a translation (runtime/ui/lang/), names in English so they show in any menu language: all the
+    // game's (owner 2026-12-10; Canadian French takes French's), and Korean, Chinese and Brazilian Portuguese. Until one
+    // is picked: the language the menu shows now (the game's when there's a translation for it, else English).
+    static const char *const has_tr[] = {"en-US", "es", "es-419", "fr", "de", "it", "nl", "ja", "ko", "zh-CN", "pt-BR"};
     static int vals[MENU_LANG_COUNT];
     const char *names[MENU_LANG_COUNT];
     int nl = 0;
@@ -2452,7 +2460,7 @@ static void tabs_body(float scale, void (*prelaunch)(float)) {
         ImFont *f = ImGui::GetFont();
         for (int k = 0; k < ntabs; k++) {
             snprintf(upn[k], sizeof upn[k], "%s", tr(tabs[k].name));
-            for (char *c = upn[k]; *c; c++) *c = (char)toupper((unsigned char)*c);
+            tr_upper(upn[k]);
             float tw = ov_text_w(f, 13 * u, upn[k], 0.06f);
             if (tw > colw - 16 * u && tw > 0) ov_fs = fminf(ov_fs, fmaxf(0.7f * 13 * u, 13 * u * (colw - 16 * u) / tw));
         }

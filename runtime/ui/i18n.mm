@@ -68,7 +68,11 @@ static void pick(void) {
     int m = g_settings.menu_language;
     // (Auto: the game's text language - and with that on Auto too, the system's, which the game may not have)
     const char *want = m > 0 && m < N_LANGUAGES ? g_language_codes[m] : g_settings.language == LANG_AUTO ? settings_host_language() : settings_language();
-    if (want && strcmp(want, "en") && strncmp(want, "en-", 3) && load(want)) g_lang = want;
+    if (!want || !strcmp(want, "en") || !strncmp(want, "en-", 3)) return;
+    if (load(want)) { g_lang = want; return; }
+    // (a country's variant without a file of its own: the language's - fr-CA -> fr)
+    std::string base(want, strcspn(want, "-"));
+    if (base != want && load(base.c_str())) g_lang = base;
 }
 static void init(void) {
     if (const char *d = getenv("CTOAD_I18N_DUMP")) g_dump = fopen(d, "ab");
@@ -132,6 +136,16 @@ extern "C" const char *tr(const char *en) {
         }
     }
     return en;
+}
+
+extern "C" void tr_upper(char *s) {
+    for (unsigned char *p = (unsigned char *)s; *p; p++) {
+        if (*p >= 'a' && *p <= 'z') *p -= 32;
+        else if (*p == 0xC3 && p[1]) {  // (U+00C0..U+00FF: à..þ are 0x20 above À..Þ, but for the division sign and ÿ)
+            p++;
+            if (*p >= 0xA0 && *p <= 0xBE && *p != 0xB7) *p -= 0x20;
+        }
+    }
 }
 
 extern "C" const char *i18n_lang(void) {

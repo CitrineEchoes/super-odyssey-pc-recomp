@@ -17,6 +17,8 @@ const char *i18n_lang(void);
 const char *i18n_all_text(void);
 // the menu's language setting changed: load its texts again (render thread, between frames; menu.mm rebuilds the fonts)
 void i18n_reload(void);
+// s in capitals, in place: ASCII and the accented letters of Latin-1 (é -> É); every other character stays as it is
+void tr_upper(char *s);
 #ifdef __cplusplus
 }
 #endif

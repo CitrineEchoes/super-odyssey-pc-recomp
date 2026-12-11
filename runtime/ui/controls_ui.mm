@@ -998,7 +998,7 @@ extern "C" void controls_layout_page(void) {
         char up[LS_COUNT][64];
         for (int k = 0; k < LS_COUNT; k++) {  // (the names in capitals, fitted down to 70%, as the menu's tabs)
             snprintf(up[k], sizeof up[k], "%s", tr(names[k]));
-            for (char *c = up[k]; *c; c++) *c = (char)toupper((unsigned char)*c);
+            tr_upper(up[k]);
             float tw = ov_text_w(f, fs_max, up[k], 0.06f);
             if (tw > colw - 16 * u && tw > 0) fs = fminf(fs, fmaxf(0.7f * fs_max, fs_max * (colw - 16 * u) / tw));
         }
@@ -1208,7 +1208,7 @@ extern "C" void controls_layout_page(void) {
                 btns += in == LP_LSTICK ? tr("Left stick") : in == LP_RSTICK ? tr("Right stick") : in == LP_GYRO ? tr("Gyro") : in == LP_TOUCH ? tr("Touchpad") : in == LP_TOUCH_PRESS ? tr("Touchpad press") : h < 0 ? tr("(none)") : tr(bind_pad_label(h, fam));
         }
         std::string tag = tr(act.title), desc = tr(act.desc);
-        for (char &ch2 : tag) ch2 = (char)toupper((unsigned char)ch2);
+        tr_upper(tag.data());
         // (the mockup's em dash between the buttons and the words is drawn: the menu font has none)
         float fs = 12.5f * u, tagw = ov_text_w(f, fs, tag.c_str(), 0.05f), bw = f->CalcTextSizeA(fs, FLT_MAX, 0, btns.c_str()).x;
         float dw = fs * 0.9f, dg = fs * 0.3f, rw = bw + dg + dw + dg + f->CalcTextSizeA(fs, FLT_MAX, 0, desc.c_str()).x;

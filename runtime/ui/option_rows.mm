@@ -112,9 +112,6 @@ void opt_begin(const char *id, float scale) {
 }
 
 void opt_section(const char *title) {
-    std::string t = tr(title);
-    for (char &c : t) c = (char)toupper((unsigned char)c);
-    (void)t;
     std::string n = tr(title);  // (as written, centred between two hairlines)
     if (g_ov) {  // the mockup's .category-tab: a dark tab on a hairline (owner: grey, no bar on its left, no slant)
         float u = g_u, fs = 12.5f * u, lh = fs * 1.33f;
@@ -398,7 +395,7 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
             // the label (padding 16 px; 14 in an indented row), fitted into the room left of the control
             std::string t = label;
             if (upper)
-                for (char &c : t) c = (char)toupper((unsigned char)c);
+                tr_upper(t.data());
             float lx = p.x + (g_indent ? 14 : 16) * u, lroom = ctl - 12 * u - lx;
             float lw = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()).x, ls = 1;
             if (lw > lroom && lw > 0) {
@@ -426,7 +423,7 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
     }
     std::string t = label;
     if (upper)
-        for (char &c : t) c = (char)toupper((unsigned char)c);
+        tr_upper(t.data());
     ImU32 label_col = off ? kTextOff : kText;  // (greyed out: clearly dim)
     ImFont *font = ImGui::GetFont();
     // the label fitted into its band: drawn smaller where it doesn't fit (down to 70%), as before (owner 2026-11-16)
@@ -778,7 +775,7 @@ void opt_bind_legend(const char *pad, const char *key) {
     ImFont *f = ImGui::GetFont();
     for (int k = 0; k < 2; k++) {
         std::string s = tr(t[k]);
-        for (char &c : s) c = (char)toupper((unsigned char)c);
+        tr_upper(s.data());
         float em = 0.09f, tw = f->CalcTextSizeA(fs, FLT_MAX, 0, s.c_str()).x + em * fs * (float)s.size();
         ov_text(ImGui::GetWindowDrawList(), f, fs, ImVec2(cx[k] - tw * 0.5f, p.y), ov_col(122, 125, 130), s.c_str(), em);
     }
