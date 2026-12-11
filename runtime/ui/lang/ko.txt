@@ -738,5 +738,5 @@ The DLC's levels are being copied.\n\nYou can keep playing meanwhile. ||| DLC의
 That folder isn't the DLC Special Episode.\n\nNothing was changed. You can choose another one. ||| DLC 스페셜 에피소드의 폴더가 아닙니다.\n\n변경된 것은 없습니다. 다른 폴더를 선택할 수 있습니다.
 The DLC couldn't be copied. Make sure there's about 1 GB free and try again. ||| DLC를 복사하지 못했습니다. 약 1 GB의 여유 공간을 확보하고 다시 시도하세요.
 The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| DLC 스페셜 에피소드를 복사했습니다. 다음에 게임을 열면 타이틀 메뉴에 나타납니다.
-The DLC Special Episode is added. It is the last button of the title menu. ||| DLC 스페셜 에피소드가 추가되었습니다. 타이틀 메뉴의 마지막 버튼입니다.
+The DLC Special Episode is added. You'll find it in the title menu. ||| DLC 스페셜 에피소드가 추가되었습니다. 타이틀 메뉴에 있습니다.
 Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| 게임을 종료하고 DLC가 적용된 상태로 다시 엽니다.\n\n마지막 저장 이후의 진행 상황은 사라집니다.

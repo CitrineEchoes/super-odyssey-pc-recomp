@@ -564,5 +564,5 @@ The DLC's levels are being copied.\n\nYou can keep playing meanwhile. ||| DLCの
 That folder isn't the DLC Special Episode.\n\nNothing was changed. You can choose another one. ||| DLC「特別編」のフォルダーではありません。\n\n何も変更していません。別のフォルダーを選べます。
 The DLC couldn't be copied. Make sure there's about 1 GB free and try again. ||| DLCをコピーできませんでした。約1 GBの空き容量を確保して、もう一度お試しください。
 The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| DLC「特別編」をコピーしました。次にゲームを起動すると、タイトルメニューに表示されます。
-The DLC Special Episode is added. It is the last button of the title menu. ||| DLC「特別編」は追加済みです。タイトルメニューの一番下のボタンです。
+The DLC Special Episode is added. You'll find it in the title menu. ||| DLC「特別編」は追加済みです。タイトルメニューにあります。
 Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| ゲームを終了し、DLCを入れた状態で起動し直します。\n\n最後のセーブ以降の進行は失われます。

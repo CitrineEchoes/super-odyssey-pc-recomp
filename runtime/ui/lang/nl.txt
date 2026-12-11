@@ -564,5 +564,5 @@ The DLC's levels are being copied.\n\nYou can keep playing meanwhile. ||| De lev
 That folder isn't the DLC Special Episode.\n\nNothing was changed. You can choose another one. ||| Die map is niet van de DLC Speciaal boek.\n\nEr is niets gewijzigd. Je kunt een andere kiezen.
 The DLC couldn't be copied. Make sure there's about 1 GB free and try again. ||| De DLC kon niet worden gekopieerd. Zorg voor ongeveer 1 GB vrije ruimte en probeer het opnieuw.
 The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| De DLC Speciaal boek is gekopieerd. Hij staat in het titelmenu als je het spel weer opent.
-The DLC Special Episode is added. It is the last button of the title menu. ||| De DLC Speciaal boek is toegevoegd. Het is de laatste knop van het titelmenu.
+The DLC Special Episode is added. You'll find it in the title menu. ||| De DLC Speciaal boek is toegevoegd. Je vindt hem in het titelmenu.
 Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| Sluit het spel en opent het weer, met de DLC.\n\nVoortgang sinds de laatste keer opslaan gaat verloren.

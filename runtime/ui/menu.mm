@@ -1892,7 +1892,7 @@ static void dlc_rows(void) {
     } else if (s == DLC_RESTART) {
         what = "Ready after a restart", desc = "The DLC Special Episode is copied. It will be in the title menu the next time you open the game.";
     } else if (s == DLC_ON) {
-        what = "Added", desc = "The DLC Special Episode is added. It is the last button of the title menu.";
+        what = "Added", desc = "The DLC Special Episode is added. You'll find it in the title menu.";
     }
     opt_section("DLC");
     if (opt_action("Special Episode", what, desc) && (s == DLC_NONE || s == DLC_BAD || s == DLC_FAILED)) g_want_dlc_dialog = true;

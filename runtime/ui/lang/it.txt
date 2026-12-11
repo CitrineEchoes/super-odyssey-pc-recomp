@@ -564,5 +564,5 @@ The DLC's levels are being copied.\n\nYou can keep playing meanwhile. ||| Copia 
 That folder isn't the DLC Special Episode.\n\nNothing was changed. You can choose another one. ||| Quella cartella non è del DLC Episodio speciale.\n\nNon è stato cambiato nulla. Puoi sceglierne un'altra.
 The DLC couldn't be copied. Make sure there's about 1 GB free and try again. ||| Impossibile copiare il DLC. Assicurati che ci sia circa 1 GB libero e riprova.
 The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| Il DLC Episodio speciale è stato copiato. Sarà nel menu del titolo la prossima volta che apri il gioco.
-The DLC Special Episode is added. It is the last button of the title menu. ||| Il DLC Episodio speciale è stato aggiunto. È l'ultimo pulsante del menu del titolo.
+The DLC Special Episode is added. You'll find it in the title menu. ||| Il DLC Episodio speciale è stato aggiunto. Lo trovi nel menu del titolo.
 Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| Chiude il gioco e lo riapre, con il DLC.\n\nI progressi dall'ultimo salvataggio andranno persi.

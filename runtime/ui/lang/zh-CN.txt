@@ -693,5 +693,5 @@ The DLC's levels are being copied.\n\nYou can keep playing meanwhile. ||| 正在
 That folder isn't the DLC Special Episode.\n\nNothing was changed. You can choose another one. ||| 该文件夹不是 DLC 特别篇。\n\n未做任何更改。您可以选择其他文件夹。
 The DLC couldn't be copied. Make sure there's about 1 GB free and try again. ||| 无法复制 DLC。请确保有约 1 GB 可用空间，然后重试。
 The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| DLC 特别篇已复制。下次打开游戏时会出现在标题菜单中。
-The DLC Special Episode is added. It is the last button of the title menu. ||| DLC 特别篇已添加。它是标题菜单的最后一个按钮。
+The DLC Special Episode is added. You'll find it in the title menu. ||| DLC 特别篇已添加。可在标题菜单中找到。
 Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| 关闭游戏并重新打开，届时 DLC 已生效。\n\n上次保存之后的进度将会丢失。
