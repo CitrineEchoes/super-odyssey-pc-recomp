@@ -525,6 +525,7 @@ static void season_dlc_places(Cpu *c, uint64_t self) {
         season_place(c, self + 8, pane[k], top - pitch * (float)(k + (k == n - 1)) - s * own, s);
     }
     season_place(c, self + 8, "ButtonDLC", top - pitch * (float)(n - 1), six ? 0.866f : 0.9f);
+    season_place(c, self + 8, "ButtonEshop", -291.f, s);  // (Quit: its own place, the list's size - owner 2026-12-10)
     c->x[0] = self + 8, c->x[1] = (uint64_t)(uintptr_t)"eShop";
     guest_call(c, fn_show_pane);
 }
