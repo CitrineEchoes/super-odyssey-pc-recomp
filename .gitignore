@@ -46,3 +46,8 @@ crash-*.txt
 # local assistant settings
 /.claude/settings.local.json
 tools/release.local.sh
+
+# AI agents files: local only
+/CLAUDE.md
+/AGENTS.md
+/docs/AI-HANDOFF.md
