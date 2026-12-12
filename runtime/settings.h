@@ -147,6 +147,8 @@ typedef struct {
     char dsu_host[64];   // its address (default 127.0.0.1)
     int dsu_port, dsu_slot;  // its port (26760) and the controller slot read (0-3)
     int motion_shake_threshold;  // tenths of a G, 0..20: smaller jolts than this are not passed on (rumble, #107)
+    bool pad_speaker;        // Captain Toad: the chosen sounds from player 1's DualSense's speaker (hle/ct_sounds.c, hle/renhdrum.c)
+    int pad_speaker_volume;  // 0..100 (%): its volume
     bool adaptive_triggers;  // Captain Toad: a DualSense's R2 answers what its cursor touches (hle/renhdrum.c, hle/input.c input_ct_triggers)
     bool touchpad_cursor;  // Captain Toad: a PlayStation controller's touchpad moves the gyro cursor, pressing it in touches (hle/input.c)
     int cursor_aim;        // Captain Toad, player 1: what moves the cursor - 0 the gyro, 1 the right stick with ZL held, 2 the touchpad (hle/input.c input_ct_aim)

@@ -9,8 +9,15 @@
 //   vibrates and 2 s after.
 // - USB: the controller's own 4-channel 48 kHz audio device (channels 2 and 3 are the actuators), fed by the library
 //   from SDL's audio thread; looked for again every 2 s while it hasn't appeared (it comes up after the HID device).
-// As on the Switch (goal G2): the motors only - not the library's "HD Haptics+" (the controller's speaker and the
-// adaptive triggers: speaker 0, no trigger blocks, the plain 0x32 report). Strength: Controls > Vibration strength
+// The controller's speaker (owner 2026-12-11; Controls > DualSense > Controller speaker, Speaker volume): the sounds
+// the owner chose (hle/ct_sounds.c) come from player 1's DualSense - only that one - instead of the PC's: audio.c
+// pushes their voices here (renhdrum_speaker_push), class DEVICE. As in the owner's SuperWonders integration, where
+// the speaker never beeped: set_speaker is an on/off gate of 1 (higher also mixes the rumble's taps into the speaker),
+// the volume scales the pushed sound by (volume/100)^2, and over Bluetooth the library's report 0x36 (rumble + speaker)
+// replaces 0x32, sent only when the library returns 1; once a 0x36 went to a controller, its rumble stays on 0x36
+// until it is taken again (a 0x32 after a 0x36 came out as a beep, 2026-12-06). USB: the speaker is channel 1 of the
+// controller's audio device. Off: speaker 0, the plain 0x32 report, as before.
+// Strength: Controls > Vibration strength
 // (the library's volume); Vibration off sends nothing. SDL's rumble is stopped on the controller while the library
 // drives it. CTOAD_RENHDRUM=0 turns it off; CTOAD_LOG_RUMBLE=1 logs what it does.
 // Captain Toad's touch pointer on the R2 trigger: triggers_frame.
@@ -35,6 +42,9 @@ static struct {
     int32_t (*speaker)(RenHdcDualSenseDsp *dsp, int32_t percent);
     int32_t (*fill)(RenHdcDualSenseDsp *dsp, float *out_interleaved_4ch, size_t frame_count);
     int32_t (*bt_report)(RenHdcDualSenseDsp *dsp, uint8_t buffer_length, uint8_t *out_report142);
+    int32_t (*bt36_report)(RenHdcDualSenseDsp *dsp, const uint8_t *state47_or_null, uint8_t seq, uint8_t *out_report398);
+    int32_t (*audio_push)(RenHdcDualSenseDsp *dsp, uint32_t voice_id, int32_t cls, const float *pcm, size_t frames,
+                          int32_t channels, int32_t rate);
     RenHdcTriggerPreset *(*preset_create)(void);
     void (*preset_destroy)(RenHdcTriggerPreset *h);
     void (*preset_set)(RenHdcTriggerPreset *h, uint8_t preset_id, float level, uint32_t now_ms);
@@ -55,6 +65,8 @@ static _Atomic bool bt_stop;
 static _Atomic uint64_t last_active_ns;  // (the last value with an amplitude: Bluetooth sends 2 s after it)
 static SDL_AudioStream *stream;       // USB: the controller's audio device
 static uint64_t audio_tried_ns;
+static _Atomic bool speaker_live;     // (the speaker plays the chosen sounds now: the setting, a DualSense, its link)
+static _Atomic uint32_t bt36_id;      // (Bluetooth: the controller a 0x36 went to - its reports stay 0x36 while it's taken)
 static int log_on = -1;
 
 static bool load(void) {
@@ -80,6 +92,8 @@ static bool load(void) {
     SYM(speaker, "renhdrum_dualsense_dsp_set_speaker");
     SYM(fill, "renhdrum_dualsense_dsp_fill_f32");
     SYM(bt_report, "renhdrum_dualsense_dsp_build_bt_report");
+    SYM(bt36_report, "renhdrum_dualsense_dsp_build_bt36_report");
+    SYM(audio_push, "renhdrum_game_audio_push");
     SYM(preset_create, "renhdrum_trigger_preset_create");
     SYM(preset_destroy, "renhdrum_trigger_preset_destroy");
     SYM(preset_set, "renhdrum_trigger_preset_set");
@@ -108,7 +122,7 @@ static int strength(void) {
 // wait and on (the controller gone: the event thread stops this)
 static int SDLCALL bt_main(void *arg) {
     (void)arg;
-    uint8_t rep[RENHDRUM_DS5_BT_REPORT_SIZE];
+    uint8_t rep[RENHDRUM_DS5_BT_REPORT_SIZE], rep36[RENHDRUM_DS5_BT36_REPORT_SIZE];
     uint64_t next = SDL_GetTicksNS();
     unsigned fails = 0;
     while (!atomic_load(&bt_stop)) {
@@ -117,11 +131,14 @@ static int SDLCALL bt_main(void *arg) {
         next += RENHDRUM_DS5_BT_PERIOD_NS;
         if (SDL_GetTicksNS() > next + 50000000ull) next = SDL_GetTicksNS();  // (fell behind: from now on)
         if (plat_now_ns() - atomic_load(&last_active_ns) > 2000000000ull) continue;  // (quiet: the radio stays idle)
+        uint32_t me = atomic_load(&driven_id);
+        bool use36 = rh.bt36_report && (atomic_load(&speaker_live) || (me && atomic_load(&bt36_id) == me));
         SDL_LockMutex(lock);
-        int32_t r = dsp ? rh.bt_report(dsp, RENHDRUM_DS5_BT_BUFFER_LENGTH_DEFAULT, rep) : -1;
+        int32_t r = !dsp ? -1 : use36 ? rh.bt36_report(dsp, NULL, 0, rep36) : rh.bt_report(dsp, RENHDRUM_DS5_BT_BUFFER_LENGTH_DEFAULT, rep);
         SDL_UnlockMutex(lock);
-        if (r < 0) continue;
-        if (SDL_hid_write(hid, rep, sizeof rep) < 0) {
+        if (r < 0 || (use36 && r != 1)) continue;
+        if (use36 && atomic_exchange(&bt36_id, me) != me) LOG("[rumble] RenHDrum: the speaker on: report 0x36 from now on (Bluetooth)\n");
+        if (SDL_hid_write(hid, use36 ? rep36 : rep, use36 ? sizeof rep36 : sizeof rep) < 0) {
             if (fails++ % 200 == 0) LOG("[rumble] RenHDrum: the Bluetooth write failed (%s)\n", SDL_GetError());
             SDL_Delay(100);
         } else fails = 0;
@@ -328,6 +345,7 @@ static void triggers_frame(int player, SDL_Gamepad *p) {
 }
 
 static void stop(void) {
+    atomic_store(&speaker_live, false);
     uint32_t id = atomic_exchange(&driven_id, 0);
     triggers_release(0, id ? SDL_GetGamepadFromID(id) : NULL);
     if (bt_thread) { atomic_store(&bt_stop, true); SDL_WaitThread(bt_thread, NULL); bt_thread = NULL; }
@@ -373,7 +391,11 @@ void renhdrum_frame(void) {
     bool ds = p && SDL_GetGamepadType(p) == SDL_GAMEPAD_TYPE_PS5;
     static uint32_t tried;  // (a controller it didn't open: not again until another is player 1)
     if (have && (have != id || !ds || strength() != volume)) stop(), have = 0, tried = 0;  // (a new strength: again)
-    if (!have && ds && tried != id) { tried = id; start(p); }
+    if (!have && ds && tried != id) {
+        if (atomic_load(&bt36_id) != id) atomic_store(&bt36_id, 0);  // (another controller: 0x32 until its speaker plays)
+        tried = id;
+        start(p);
+    }
     if (!ds) tried = 0;
     triggers_frame(0, atomic_load(&driven_id) ? p : NULL);
     {   // (player 2's R2, if its controller is a DualSense too; its vibration is SDL's)
@@ -397,6 +419,17 @@ void renhdrum_frame(void) {
             mic_id = id, mic_ns = 0;
         }
     }
+    {   // the speaker: on while the setting says so and the controller can play it (USB: its audio device is open)
+        bool want = g_settings.pad_speaker && g_settings.pad_speaker_volume > 0 && atomic_load(&driven_id) && dsp &&
+                    rh.audio_push && (wired ? stream != NULL : hid && rh.bt36_report);
+        if (want != atomic_load(&speaker_live)) {
+            SDL_LockMutex(lock);
+            if (dsp) rh.speaker(dsp, want ? 1 : 0);
+            SDL_UnlockMutex(lock);
+            atomic_store(&speaker_live, want);
+            LOG("[rumble] RenHDrum: the controller's speaker %s (%s)\n", want ? "on" : "off", wired ? "USB" : "Bluetooth");
+        }
+    }
     if (atomic_load(&driven_id) && wired && !stream && plat_now_ns() - audio_tried_ns > 2000000000ull) {
         audio_tried_ns = plat_now_ns();
         audio_open();
@@ -418,6 +451,28 @@ bool renhdrum_vibration(uint32_t id, int side, const float v[4]) {
     if (dsp) rh.half_target(dsp, side == 1, a[0], a[1], a[2], a[3]);
     SDL_UnlockMutex(lock);
     if (log_on > 0) LOG("[rumble] RenHDrum side %d: %.2f @ %.0f Hz, %.2f @ %.0f Hz\n", side, a[0], a[1], a[2], a[3]);
+    return true;
+}
+
+// (ct_sounds.c, the game's thread) the chosen sounds go to the speaker now
+bool renhdrum_speaker_wanted(void) { return atomic_load(&speaker_live); }
+
+// (audio.c, its thread) one voice's sound for the speaker, mono, -1..1: false when the speaker isn't playing (the PC's
+// speakers play it then)
+bool renhdrum_speaker_push(uint32_t voice, const float *pcm, size_t frames, int rate) {
+    if (!atomic_load(&speaker_live)) return false;
+    float p = g_settings.pad_speaker_volume / 100.0f, gain = p * p, buf[1024];
+    for (size_t off = 0; off < frames;) {
+        size_t n = frames - off < 1024 ? frames - off : 1024;
+        for (size_t i = 0; i < n; i++) buf[i] = pcm[off + i] * gain;
+        SDL_LockMutex(lock);
+        int32_t r = dsp ? rh.audio_push(dsp, voice, RENHDRUM_SND_DEVICE, buf, n, 1, rate) : -1;
+        SDL_UnlockMutex(lock);
+        static int logged;
+        if (!logged++ || (r < 0 && logged < 20)) LOG("[rumble] RenHDrum: speaker sound pushed (%zu frames, %d Hz): %d\n", n, rate, r);
+        off += n;
+    }
+    atomic_store(&last_active_ns, plat_now_ns());
     return true;
 }
 

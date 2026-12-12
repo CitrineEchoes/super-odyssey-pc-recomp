@@ -110,8 +110,12 @@ static void refresh_displays(void) {
     g_displays.swap(choices);
     pthread_mutex_unlock(&g_displays_mutex);
 }
+static bool stats_wanted(void) { return g_settings.show_fps || g_settings.performance_overlay; }
+extern "C" bool ct_sounds_on(void);  // (runtime/hle/ct_sounds.c: CTOAD_SOUND_LOG=1, the sounds heard in a corner)
+extern "C" int ct_sounds_recent(char (*names)[64], int *numbers, int *counts, bool *holds, double *ago, int max);
+// (anything drawn over the game while the menu is closed: the FPS counter, the performance overlay, the sound log)
 extern "C" bool menu_stats_visible(void) {
-    return g_settings.show_fps || g_settings.performance_overlay;
+    return stats_wanted() || ct_sounds_on();
 }
 
 struct QEvent {
@@ -846,6 +850,35 @@ static void theme_captain_toad(void) {
 // picture and the zoom into it stay (owner: the picture at the bottom right).
 bool g_ov;
 static bool overlay_mode(void) { return game_is_captain_toad() || g_setup.load(); }  // (the start pages too, setup.mm: no game is loaded yet)
+// CTOAD_SOUND_LOG=1 (owner 2026-12-11, choosing the DualSense speaker's sounds): the sounds the game plays, the most
+// recent first, top left. "#n" is the order each was first heard in (the log's "[sound] #n" line); xN, times started;
+// "held", a sound the game holds (loops) while something lasts. White: in the last 1.5 s; then fading to grey.
+static void sound_log_overlay(float scale) {
+    static char names[24][64];
+    static int numbers[24], counts[24];
+    static bool holds[24];
+    static double ago[24];
+    int n = ct_sounds_recent(names, numbers, counts, holds, ago, 24);
+    float margin = 16 * scale;
+    ImGui::SetNextWindowPos(ImVec2(margin, margin), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.7f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 1));
+    ImGui::Begin("##sounds", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                       ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::PushFont(g_menu_font);
+    ImGui::SetWindowFontScale(0.8f);
+    if (!n) ImGui::TextUnformatted("Sounds: none yet");
+    for (int i = 0; i < n; i++) {
+        float t = ago[i] < 1.5 ? 1.0f : ago[i] > 10 ? 0.45f : 1.0f - 0.55f * (float)((ago[i] - 1.5) / 8.5);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(t, t, ago[i] < 1.5 ? 0.55f : t, 1));
+        ImGui::Text("#%-4d %s  x%d%s", numbers[i], names[i], counts[i], holds[i] ? "  held" : "");
+        ImGui::PopStyleColor();
+    }
+    ImGui::PopFont();
+    ImGui::End();
+    ImGui::PopStyleColor();
+}
+
 static void theme_overlay(void) {
     Theme &t = g_theme;
     t.Panel = THEME_RGB(0, 0, 0, 1);              // --bg
@@ -2187,6 +2220,13 @@ static void tab_about(void) {
                "DualSense controllers: R2 vibrates and resists with what the cursor touches - enemies, coins, switches. For "
                "each player with a DualSense who moves the cursor with the gyro or the right stick: not with the touchpad, "
                "the mouse or another controller. Needs Vibration on. Off: R2 stays loose.");
+    // (owner 2026-12-11: the sounds the owner chose, hle/ct_sounds.c; played by hle/renhdrum.c)
+    opt_toggle("Controller speaker", &g_settings.pad_speaker, true,
+               "Some of the game's sounds - the level book, the touch panels, items, power-ups, damage - come from the "
+               "DualSense's speaker instead of the PC's. Player 1's controller only.");
+    if (!g_settings.pad_speaker) opt_disable_next();
+    opt_int_slider("Speaker volume", &g_settings.pad_speaker_volume, 0, 100, 5, 60, "%d%%",
+                   "How loud the DualSense's speaker plays those sounds.");
 
     opt_section("Sticks");
     opt_int_slider("Left stick deadzone", &g_settings.stick_deadzone_l, 0, 50, 1, 5, "%d%%",
@@ -3261,7 +3301,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     if (setup) {
         setup_draw(scale, g_menu_font, g_menu_font_big);
         open = false;
-    } else if (menu_stats_visible() && (!open || !g_settings.performance_overlay)) {
+    } else if (stats_wanted() && (!open || !g_settings.performance_overlay)) {
         bool advanced = g_settings.performance_overlay;
         float margin = 16 * scale;
         // the overlay's corner, size and background are the player's choice; the plain FPS counter stays top right
@@ -3292,6 +3332,8 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImGui::PopStyleColor(3);
         if (advanced) ImGui::PopStyleVar(4);
     }
+
+    if (!setup && !open && ct_sounds_on()) sound_log_overlay(scale);
 
     if (!setup) {  // a new release found at start: a note in the corner for a few seconds (the menu's Updates page has it)
         static double shown_at = -1;

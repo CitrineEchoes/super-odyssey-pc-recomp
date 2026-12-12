@@ -737,3 +737,7 @@ The DLC couldn't be copied. Make sure there's about 1 GB free and try again. |||
 The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| DLC 스페셜 에피소드를 복사했습니다. 다음에 게임을 열면 타이틀 메뉴에 나타납니다.
 The DLC Special Episode is added. You'll find it in the title menu. ||| DLC 스페셜 에피소드가 추가되었습니다. 타이틀 메뉴에 있습니다.
 Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| 게임을 종료하고 DLC가 적용된 상태로 다시 엽니다.\n\n마지막 저장 이후의 진행 상황은 사라집니다.
+Controller speaker ||| 컨트롤러 스피커
+Some of the game's sounds - the level book, the touch panels, items, power-ups, damage - come from the DualSense's speaker instead of the PC's. Player 1's controller only. ||| 게임의 일부 소리(코스 북, 터치 패널, 아이템, 파워업, 대미지)가 PC 대신 DualSense의 스피커에서 나옵니다. 1P 컨트롤러만 해당됩니다.
+Speaker volume ||| 스피커 음량
+How loud the DualSense's speaker plays those sounds. ||| DualSense의 스피커가 그 소리들을 재생하는 크기입니다.

@@ -58,6 +58,8 @@ typedef struct {
     uint8_t bq_on[2], bq_reset[2];
     float bq[2][5];  // a0 a1 a2 b1 b2
     WaveBuf wb[WB_COUNT];
+    uint64_t pad_lo, pad_hi;  // the wave it plays for the DualSense's speaker (render_frame; 0: none)
+    uint8_t pad_checked;      // (its wave looked up: once, when it starts)
 } Voice;
 
 typedef struct {
@@ -68,6 +70,7 @@ typedef struct {
     uint32_t dest_splitter;
     float vol[MIXBUF_MAX * MIXBUF_MAX];
     float *buf;  // bufs * sample_count
+    float *sbuf; // the same for the DualSense speaker's mix (render_frame)
 } Mix;
 
 typedef struct Effect Effect;
@@ -235,6 +238,7 @@ static int voice_prepare(Renderer *r, Voice *v) {
         }
         v->prev_volume = v->volume;
         v->is_new = 0;
+        v->pad_lo = v->pad_hi = 0, v->pad_checked = 0;
     }
     if (v->flush) {
         uint32_t wi = 0;
@@ -727,8 +731,56 @@ static void apply_effects(Renderer *r, int32_t mix_id, Mix *m) {
     }
 }
 
+// The speaker's mix (sbuf) through the mixes' effects: the game's own effects on an aux bus run as copies
+// (ct_sounds.c); the renderer's own reverb and delay (not used by Captain Toad) pass it dry.
+int ct_speaker_fx(float *const *in, float *const *out, int ch, uint32_t n);
+static void speaker_effects(Renderer *r, int32_t mix_id, Mix *m) {
+    uint32_t N = r->sample_count;
+    for (uint32_t order = 0; order < r->effects; order++)
+        for (uint32_t i = 0; i < r->effects; i++) {
+            Effect *fx = &r->fx[i];
+            if (fx->mix_id != mix_id || fx->order != order || fx->type != 2 || !fx->enabled) continue;
+            float *in[24], *out[24];
+            uint32_t ch = fx->aux_ch < 24 ? fx->aux_ch : 24;
+            int ok = ch > 0;
+            for (uint32_t c = 0; c < ch; c++) {
+                if (fx->aux_in[c] >= m->bufs || fx->aux_out[c] >= m->bufs) ok = 0;
+                in[c] = m->sbuf + (fx->aux_in[c] % MIXBUF_MAX) * N, out[c] = m->sbuf + (fx->aux_out[c] % MIXBUF_MAX) * N;
+            }
+            if (ok && ct_speaker_fx(in, out, (int)ch, N)) continue;
+            for (uint32_t c = 0; c < ch; c++)
+                if (in[c] != out[c]) memcpy(out[c], in[c], N * sizeof(float));
+        }
+}
+
 static int hf_log = -1;
 static double hf[1024];
+
+// The DualSense's speaker (owner 2026-12-11): the voices of the sounds the owner chose (hle/ct_sounds.c finds their
+// waves when they start) are mixed to mono - each channel at the voice's volume and its loudest send - and pushed to
+// the controller (hle/renhdrum.c) instead of the game's mixes. A voice is looked up once, when it starts (its first
+// frame with a wave buffer: a voice already playing the same shared wave doesn't take a chosen note's), and keeps its
+// wave's range while it reads from it.
+bool ct_speaker_wave(uint64_t addr, uint64_t *lo, uint64_t *hi);
+bool renhdrum_speaker_wanted(void);
+bool ct_speaker_test(void);
+bool renhdrum_speaker_push(uint32_t voice, const float *pcm, size_t frames, int rate);
+enum { SPEAKER_VOICE = 0x7fff };  // (the speaker's mix, to the library as one voice)
+#define SPEAKER_GAIN 2.0f  // (the game's own level: peaks ~0.4 in the menus - the owner found it quiet)
+static bool voice_to_speaker(Renderer *r, Voice *v) {
+    ChanState *cs = &r->chst[v->chan_ids[0] % r->voices];
+    uint64_t a = v->wb[cs->wb_index % WB_COUNT].addr;
+    if (a && a >= v->pad_lo && a < v->pad_hi) return true;
+    if (!a || v->pad_checked) { v->pad_lo = v->pad_hi = 0; return false; }
+    v->pad_checked = 1;
+    if (ct_speaker_wave(a, &v->pad_lo, &v->pad_hi)) {
+        if (ct_speaker_test()) LOG("[speaker] voice %ld: wave %llx (%llu bytes)\n", (long)(v - r->voice),
+                                   (unsigned long long)v->pad_lo, (unsigned long long)(v->pad_hi - v->pad_lo));
+        return true;
+    }
+    v->pad_lo = v->pad_hi = 0;
+    return false;
+}
 
 static void render_frame(Renderer *r, float *stereo, int nch) {
     if (hf_log < 0) hf_log = getenv("CTOAD_AUDIO_HF") ? 1 : 0;
@@ -742,12 +794,23 @@ static void render_frame(Renderer *r, float *stereo, int nch) {
     static float clk_last[1024];
     static uint8_t clk_seen[1024];
     if (clk < 0) clk = getenv("CTOAD_AUDIO_CLICKS") != NULL;
+    // The DualSense's speaker: the chosen sounds' voices (voice_to_speaker) leave the PC's mix for a mix of their own
+    // (each mix's sbuf), through the same mixes, volumes and effects - the game's balance and reverb, owner
+    // 2026-12-11: sent as each voice alone they sounded dry, missing effects -, its final mix in mono to the speaker.
+    // Kept running 3 s after the last of them, for the reverb's tail.
+    bool speaker = renhdrum_speaker_wanted() || ct_speaker_test();
+    static uint32_t spk_tail;  // (frames left of the speaker's mix)
+    bool spk_mix = speaker && spk_tail > 0;
+    for (uint32_t m = 0; speaker && m < r->nmix; m++)
+        if (r->mix[m].sbuf) memset(r->mix[m].sbuf, 0, sizeof(float) * MIXBUF_MAX * N);
     for (uint32_t vi = 0; vi < r->voices; vi++) {
         Voice *v = &r->voice[vi];
         if (!v->in_use) continue;
         int play = voice_prepare(r, v);
         if (!play || v->wb_count == 0 || v->drop) continue;
         Mix *dst = find_mix(r, v->mix_id);
+        bool to_pad = speaker && voice_to_speaker(r, v);
+        if (to_pad) spk_mix = true, spk_tail = r->sample_rate * 3 / (N ? N : 1);
         float ratio = (float)v->rate / r->sample_rate * v->pitch;
         if (!(ratio > 0) || ratio > 8) ratio = 1;
         int nch = v->chans > 6 ? 6 : v->chans;
@@ -814,13 +877,15 @@ static void render_frame(Renderer *r, float *stereo, int nch) {
                 clk_frame[vi] = r->elapsed_frames, clk_last[vi] = smp[N - 1] * g, clk_seen[vi] = 1;
             }
             if (!dst) continue;
+            float *mixbuf = to_pad ? dst->sbuf : dst->buf;
+            if (!mixbuf) continue;
             static int solo = -2;
             if (solo == -2) solo = getenv("CTOAD_AUDIO_SOLO") ? atoi(getenv("CTOAD_AUDIO_SOLO")) : -1;
             if (solo >= 0 && (int)vi != solo) continue;
             for (uint32_t b = 0; b < dst->bufs && b < MIXBUF_MAX; b++) {
                 float g0 = v->prev_volume * cr->prev[b], g1 = v->volume * cr->mix[b];
                 if (g0 == 0 && g1 == 0) continue;
-                float *o = dst->buf + b * N, dg = (g1 - g0) / N;
+                float *o = mixbuf + b * N, dg = (g1 - g0) / N;
                 for (uint32_t i = 0; i < N; i++) o[i] += smp[i] * (g0 + dg * i);
             }
         }
@@ -864,6 +929,7 @@ static void render_frame(Renderer *r, float *stereo, int nch) {
             Mix *s = &r->mix[m];
             if (!s->used || depth[m] != d) continue;
             apply_effects(r, (int32_t)m, s);
+            if (spk_mix && s->sbuf) speaker_effects(r, (int32_t)m, s);
             Mix *t = find_mix(r, s->dest);
             if (!t || t == s) continue;
             for (uint32_t i = 0; i < s->bufs; i++)
@@ -872,12 +938,59 @@ static void render_frame(Renderer *r, float *stereo, int nch) {
                     if (g == 0) continue;
                     float *src = s->buf + i * N, *o = t->buf + j * N;
                     for (uint32_t k = 0; k < N; k++) o[k] += src[k] * g;
+                    if (!spk_mix || !s->sbuf || !t->sbuf) continue;
+                    src = s->sbuf + i * N, o = t->sbuf + j * N;
+                    for (uint32_t k = 0; k < N; k++) o[k] += src[k] * g;
                 }
         }
     }
     // final mix -> device sink (FL FR FC LFE BL BR) -> stereo
     Mix *f = find_mix(r, 0);
     if (f) apply_effects(r, 0, f);
+    if (spk_mix && f && f->sbuf && r->sink_used && N <= 4096) {  // (the speaker's final mix: mono, as the PC's stereo)
+        speaker_effects(r, 0, f);
+        static float pad[4096];
+        for (uint32_t i = 0; i < N; i++) {
+            float ch[6] = {0};
+            for (int c = 0; c < r->sink_inputs && c < 6; c++)
+                if (r->sink_input[c] < f->bufs) ch[c] = f->sbuf[r->sink_input[c] * N + i] * f->volume;
+            float L = ch[0], R = ch[1];
+            if (r->sink_inputs >= 6) L += 0.707f * ch[2] + 0.707f * ch[4], R += 0.707f * ch[2] + 0.707f * ch[5];
+            pad[i] = (L + R) * SPEAKER_GAIN / 2 / 32768.f;
+        }
+        if (ct_speaker_test()) {  // (the level sent, for tests)
+            static float pk;
+            static uint32_t n;
+            for (uint32_t i = 0; i < N; i++) pk = fmaxf(pk, fabsf(pad[i]));
+            if (++n % 200 == 0 && pk > 0.001f) LOG("[speaker] mix peak %.3f\n", pk), pk = 0;
+        }
+        renhdrum_speaker_push(SPEAKER_VOICE, pad, N, (int)r->sample_rate);
+        spk_tail--;
+        {   // CTOAD_SPEAKER_WAV=<file>: what the speaker is sent (its mix, before the speaker volume), mono 16-bit,
+            // every frame it plays - to listen to on the PC
+            static FILE *wf;
+            static int wf_on = -1;
+            static uint32_t wf_bytes;
+            if (wf_on < 0) {
+                const char *pth = getenv("CTOAD_SPEAKER_WAV");
+                wf_on = pth && *pth && (wf = fopen(pth, "wb")) != NULL;
+                if (wf_on) { uint8_t h[44] = {0}; fwrite(h, 1, 44, wf); }
+            }
+            if (wf_on) {
+                int16_t o[4096];
+                for (uint32_t i = 0; i < N; i++) o[i] = (int16_t)clampf(pad[i] * 32767.f, -32768.f, 32767.f);
+                fwrite(o, 2, N, wf);
+                wf_bytes += N * 2;
+                uint32_t sr = r->sample_rate, br = sr * 2, riff = 36 + wf_bytes;
+                uint8_t h[44] = {'R','I','F','F', riff, riff >> 8, riff >> 16, riff >> 24, 'W','A','V','E','f','m','t',' ', 16,0,0,0, 1,0, 1,0,
+                                 sr, sr >> 8, sr >> 16, sr >> 24, br, br >> 8, br >> 16, br >> 24, 2,0, 16,0, 'd','a','t','a',
+                                 wf_bytes, wf_bytes >> 8, wf_bytes >> 16, wf_bytes >> 24};
+                long pos = ftell(wf);
+                fseek(wf, 0, SEEK_SET), fwrite(h, 1, 44, wf), fseek(wf, pos, SEEK_SET);
+                fflush(wf);
+            }
+        }
+    }
     for (uint32_t i = 0; i < N; i++) {
         float ch[6] = {0};
         if (f && r->sink_used)
@@ -1204,6 +1317,7 @@ static void update_mix(Renderer *r, const uint8_t *p, int id) {
     memcpy(&m->dest_splitter, p + 0x928, 4);
     memcpy(m->vol, p + 0x24, sizeof m->vol);
     if (!m->buf) m->buf = calloc(MIXBUF_MAX * r->sample_count, sizeof(float));
+    if (!m->sbuf) m->sbuf = calloc(MIXBUF_MAX * r->sample_count, sizeof(float));
     // (logged when it changes: some games send every mix with every update)
     if (was.buf && was.volume == m->volume && was.bufs == m->bufs && was.used == m->used && was.dest == m->dest &&
         !memcmp(was.vol, m->vol, sizeof m->vol))
@@ -1548,7 +1662,7 @@ RT_ON_RESET(audio_reset) {
             renderer_stop(r);  // (the reboot's quiesce already did: runtime/main.c)
             if (r->stream) SDL_DestroyAudioStream(r->stream);
             if (r->wav) { wav_header(r->wav, r->wav_bytes); fclose(r->wav); }
-            for (uint32_t m = 0; m < r->nmix; m++) free(r->mix[m].buf);
+            for (uint32_t m = 0; m < r->nmix; m++) free(r->mix[m].buf), free(r->mix[m].sbuf);
             free(r->voice), free(r->chres), free(r->chst), free(r->mix), free(r->fx);  // (reverb delay lines leak)
             free(r);
             g_rens[i] = NULL;

@@ -1580,10 +1580,12 @@ static void guide_appear_install(Module *m) {
 
 void ct_fps_boot(void);  // (ct_fps.c)
 void ct_wide_boot(void);  // (ct_wide.c)
+void ct_sounds_boot(void);  // (ct_sounds.c)
 void ct_boot(void) {
     ct_settings();
     ct_fps_boot();
     ct_wide_boot();
+    ct_sounds_boot();
     {   // (the names and the "VR" string checked: another build leaves the menu as it is)
         Module *mm = loader_module("main");
         static const char *const gfn[6] = {"_ZNK11ButtonGroup21getSelectedButtonNameEv", "_ZN11ButtonGroup5resetEv",

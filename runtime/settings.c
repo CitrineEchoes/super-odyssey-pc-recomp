@@ -78,6 +78,8 @@ Settings g_settings = {
     .shot_pad = -1, .shot_key = 69,   // (SDL_SCANCODE_F12)
     .mouse_menus = true,
     .adaptive_triggers = true,
+    .pad_speaker = true,
+    .pad_speaker_volume = 60,
     .touchpad_cursor = true,
     .cursor_aim = 0,  // (owner 2026-12-07: one way at a time, chosen in Accessibility; the gyro first)
     .fov = 100,
@@ -509,6 +511,8 @@ void settings_load(void) {
         else if (!strcmp(key, "check_updates")) g_settings.check_updates = atoi(val) != 0;
         else if (!strcmp(key, "mouse_menus")) g_settings.mouse_menus = atoi(val) != 0;
         else if (!strcmp(key, "adaptive_triggers")) g_settings.adaptive_triggers = atoi(val) != 0;
+        else if (!strcmp(key, "controller_speaker")) g_settings.pad_speaker = atoi(val) != 0;
+        else if (!strcmp(key, "controller_speaker_volume")) { int v = atoi(val); g_settings.pad_speaker_volume = v >= 0 && v <= 100 ? v : 60; }
         else if (!strcmp(key, "touchpad_cursor")) g_settings.touchpad_cursor = atoi(val) != 0;
         else if (!strcmp(key, "cursor_aim")) { int v = atoi(val); g_settings.cursor_aim = v >= 0 && v <= 2 ? v : 0; }
         else if (!strcmp(key, "mouse_sensitivity")) {
@@ -676,6 +680,8 @@ void settings_save(void) {
     fprintf(f, "check_updates = %d\n", g_settings.check_updates);
     fprintf(f, "mouse_menus = %d\n", g_settings.mouse_menus);
     fprintf(f, "adaptive_triggers = %d\n", g_settings.adaptive_triggers);
+    fprintf(f, "controller_speaker = %d\n", g_settings.pad_speaker);
+    fprintf(f, "controller_speaker_volume = %d\n", g_settings.pad_speaker_volume);
     fprintf(f, "touchpad_cursor = %d\n", g_settings.touchpad_cursor);
     fprintf(f, "cursor_aim = %d\n", g_settings.cursor_aim);
     fprintf(f, "mouse_sensitivity = %d\n", g_settings.mouse_sensitivity);
@@ -768,7 +774,7 @@ __attribute__((constructor)) static void keep_first_start(void) { g_first_start 
 void settings_restore_controls(void) {
     const Settings *d = &g_first_start;
 #define DEF(f) g_settings.f = d->f
-    DEF(motion); DEF(adaptive_triggers); DEF(touchpad_cursor); DEF(cursor_aim); DEF(motion_invert_x); DEF(motion_invert_y); DEF(motion_gyro_sens); DEF(motion_shake_threshold);
+    DEF(motion); DEF(adaptive_triggers); DEF(pad_speaker); DEF(pad_speaker_volume); DEF(touchpad_cursor); DEF(cursor_aim); DEF(motion_invert_x); DEF(motion_invert_y); DEF(motion_gyro_sens); DEF(motion_shake_threshold);
     DEF(dsu); DEF(rumble); DEF(rumble_strength); DEF(switch2);
     DEF(stick_deadzone_l); DEF(stick_deadzone_r); DEF(stick_range_l); DEF(stick_range_r);
     DEF(amiibo);
@@ -814,7 +820,7 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     g_settings.early_fences = 0;
     // the player's own
 #define KEEP(f) g_settings.f = keep.f
-    KEEP(motion); KEEP(adaptive_triggers); KEEP(touchpad_cursor); KEEP(cursor_aim); KEEP(motion_shake_pad); KEEP(motion_invert_x); KEEP(motion_invert_y); KEEP(motion_shake_key);
+    KEEP(motion); KEEP(adaptive_triggers); KEEP(pad_speaker); KEEP(pad_speaker_volume); KEEP(touchpad_cursor); KEEP(cursor_aim); KEEP(motion_shake_pad); KEEP(motion_invert_x); KEEP(motion_invert_y); KEEP(motion_shake_key);
     memcpy(g_settings.motion_gyro_bias, keep.motion_gyro_bias, sizeof keep.motion_gyro_bias);
     KEEP(spin_pad); KEEP(spin_key); KEEP(shot_pad); KEEP(shot_key); KEEP(amiibo);
     KEEP(up_pad); KEEP(up_key); KEEP(down_pad); KEEP(down_key);

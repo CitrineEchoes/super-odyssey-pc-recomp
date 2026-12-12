@@ -563,3 +563,7 @@ The DLC couldn't be copied. Make sure there's about 1 GB free and try again. |||
 The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| Le DLC Épisode spécial est copié. Il sera dans le menu titre au prochain lancement du jeu.
 The DLC Special Episode is added. You'll find it in the title menu. ||| Le DLC Épisode spécial est ajouté. Il se trouve dans le menu titre.
 Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| Ferme le jeu et le rouvre, avec le DLC.\n\nLa progression depuis votre dernière sauvegarde sera perdue.
+Controller speaker ||| Haut-parleur de la manette
+Some of the game's sounds - the level book, the touch panels, items, power-ups, damage - come from the DualSense's speaker instead of the PC's. Player 1's controller only. ||| Certains sons du jeu (le livre des niveaux, les panneaux tactiles, les objets, les bonus, les dégâts) sortent du haut-parleur de la DualSense au lieu de ceux du PC. Seulement la manette du joueur 1.
+Speaker volume ||| Volume du haut-parleur
+How loud the DualSense's speaker plays those sounds. ||| Le volume auquel le haut-parleur de la DualSense joue ces sons.

@@ -563,3 +563,7 @@ The DLC couldn't be copied. Make sure there's about 1 GB free and try again. |||
 The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| De DLC Speciaal boek is gekopieerd. Hij staat in het titelmenu als je het spel weer opent.
 The DLC Special Episode is added. You'll find it in the title menu. ||| De DLC Speciaal boek is toegevoegd. Je vindt hem in het titelmenu.
 Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| Sluit het spel en opent het weer, met de DLC.\n\nVoortgang sinds de laatste keer opslaan gaat verloren.
+Controller speaker ||| Luidspreker van de controller
+Some of the game's sounds - the level book, the touch panels, items, power-ups, damage - come from the DualSense's speaker instead of the PC's. Player 1's controller only. ||| Sommige geluiden van het spel (het levelboek, de aanraakpanelen, voorwerpen, power-ups, schade) komen uit de luidspreker van de DualSense in plaats van die van de pc. Alleen de controller van speler 1.
+Speaker volume ||| Volume van de luidspreker
+How loud the DualSense's speaker plays those sounds. ||| Hoe luid de luidspreker van de DualSense die geluiden afspeelt.

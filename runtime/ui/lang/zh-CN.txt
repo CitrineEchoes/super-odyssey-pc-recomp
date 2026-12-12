@@ -692,3 +692,7 @@ The DLC couldn't be copied. Make sure there's about 1 GB free and try again. |||
 The DLC Special Episode is copied. It will be in the title menu the next time you open the game. ||| DLC 特别篇已复制。下次打开游戏时会出现在标题菜单中。
 The DLC Special Episode is added. You'll find it in the title menu. ||| DLC 特别篇已添加。可在标题菜单中找到。
 Closes the game and opens it again, with the DLC.\n\nProgress since your last save will be lost. ||| 关闭游戏并重新打开，届时 DLC 已生效。\n\n上次保存之后的进度将会丢失。
+Controller speaker ||| 手柄扬声器
+Some of the game's sounds - the level book, the touch panels, items, power-ups, damage - come from the DualSense's speaker instead of the PC's. Player 1's controller only. ||| 游戏的部分声音（关卡书、触控面板、道具、强化、受伤）从DualSense的扬声器发出，而不是电脑的扬声器。仅限1P的手柄。
+Speaker volume ||| 扬声器音量
+How loud the DualSense's speaker plays those sounds. ||| DualSense扬声器播放这些声音的音量。
